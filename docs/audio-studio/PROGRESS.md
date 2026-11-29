@@ -40,3 +40,5 @@
 - Microsoft documents a 90-day Windows 11 Enterprise evaluation with registration and no product key. Evaluation registration or a separately licensed guest is needed to continue from the retail product-key screen.
 
 - The accelerated guest reached an audit-mode desktop after switching to VBoxSVGA with 128 MB VRAM. Took the clean powered-off snapshot before changing driver policy. Microsoft activated the 90-day evaluation through temporary NAT. Disconnected guest networking and enabled guest-only test signing. No host security policy changed.
+
+- Implemented bounded cyclic WaveRT buffer support alongside the notification path. The test-signed revision passed three shared render initialization probes and two live playback/capture passes in the Windows guest.

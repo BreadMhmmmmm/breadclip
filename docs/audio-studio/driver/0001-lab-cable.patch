@@ -348,7 +348,7 @@ index 7c19130..1bb98de 100644
  
      return ntStatus;
 diff --git a/audio/simpleaudiosample/Source/Main/minwavertstream.cpp b/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
-index c189c93..d34f026 100644
+index c189c93..b2b96b1 100644
 --- a/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
 +++ b/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
 @@ -33,11 +33,30 @@ Return Value:
@@ -593,7 +593,7 @@ index c189c93..d34f026 100644
      //
      // Register this stream.
      //
-@@ -469,33 +341,16 @@ NTSTATUS CMiniportWaveRTStream::AllocateBufferWithNotification
+@@ -469,38 +341,27 @@ NTSTATUS CMiniportWaveRTStream::AllocateBufferWithNotification
  {
      PAGED_CODE();
  
@@ -605,15 +605,13 @@ index c189c93..d34f026 100644
 -    }
 -    
 -    if ((NotificationCount_ == 0) || (RequestedSize_ % NotificationCount_ != 0))
-+    const ULONG frameBytes = BreadClipPcmQueue::FrameBytes;
-+    // shortcut: event-driven buffers up to 100 ms, extend after measuring guest formats.
-+    if (!NotificationCount_ || RequestedSize_ > BreadClipPcmQueue::BytesPerSecond / 10 ||
-+        RequestedSize_ % NotificationCount_ ||
-+        (RequestedSize_ / NotificationCount_) % frameBytes ||
-+        RequestedSize_ / NotificationCount_ < BreadClipPcmQueue::BytesPerSecond / 1000)
-     {
+-    {
++    if (!NotificationCount_)
          return STATUS_INVALID_PARAMETER;
-     }
+-    }
++    return AllocateCyclicBuffer(NotificationCount_, RequestedSize_, AudioBufferMdl_, ActualSize_,
++        OffsetFromFirstPage_, CacheType_);
++}
  
 -    RequestedSize_ -= RequestedSize_ % (m_pWfExt->Format.nBlockAlign);
 -    
@@ -629,28 +627,52 @@ index c189c93..d34f026 100644
 -            return ntStatus;
 -        }
 -    }
--
++NTSTATUS CMiniportWaveRTStream::AllocateCyclicBuffer(
++    ULONG notifications, ULONG bytes, PMDL* mdl, ULONG* size, ULONG* offset, MEMORY_CACHING_TYPE* cache)
++{
++    PAGED_CODE();
++    const ULONG frameBytes = BreadClipPcmQueue::FrameBytes;
++    // shortcut: bound DMA work to 100 ms until guest engine periods are measured.
++    if (!bytes || bytes > BreadClipPcmQueue::BytesPerSecond / 10 || bytes % frameBytes ||
++        (notifications && (bytes % notifications || (bytes / notifications) % frameBytes)))
++        return STATUS_INVALID_PARAMETER;
+ 
      PHYSICAL_ADDRESS highAddress;
      highAddress.HighPart = 0;
      highAddress.LowPart = MAXULONG;
-@@ -523,10 +378,14 @@ NTSTATUS CMiniportWaveRTStream::AllocateBufferWithNotification
+ 
+-    PMDL pBufferMdl = m_pPortStream->AllocatePagesForMdl (highAddress, RequestedSize_);
++    PMDL pBufferMdl = m_pPortStream->AllocatePagesForMdl (highAddress, bytes);
+ 
+     if (NULL == pBufferMdl)
+     {
+@@ -523,21 +384,25 @@ NTSTATUS CMiniportWaveRTStream::AllocateBufferWithNotification
      //  A WaveRT miniport driver should not require software access to the audio buffer itself."
      //   
      m_pDmaBuffer = (BYTE*)m_pPortStream->MapAllocatedPages(pBufferMdl, MmCached);
+-    m_ulNotificationsPerBuffer = NotificationCount_;
+-    m_ulDmaBufferSize = RequestedSize_;
+-    ulBufferDurationMs = (RequestedSize_ * 1000) / m_ulDmaMovementRate;
+-    m_ulNotificationIntervalMs = ulBufferDurationMs / NotificationCount_;
 +    if (!m_pDmaBuffer)
 +    {
 +        m_pPortStream->FreePagesFromMdl(pBufferMdl);
 +        return STATUS_INSUFFICIENT_RESOURCES;
 +    }
-+    RtlZeroMemory(m_pDmaBuffer, RequestedSize_);
-     m_ulNotificationsPerBuffer = NotificationCount_;
-     m_ulDmaBufferSize = RequestedSize_;
--    ulBufferDurationMs = (RequestedSize_ * 1000) / m_ulDmaMovementRate;
--    m_ulNotificationIntervalMs = ulBufferDurationMs / NotificationCount_;
++    RtlZeroMemory(m_pDmaBuffer, bytes);
++    m_ulNotificationsPerBuffer = notifications;
++    m_ulDmaBufferSize = bytes;
  
-     *AudioBufferMdl_ = pBufferMdl;
-     *ActualSize_ = RequestedSize_;
-@@ -537,7 +396,7 @@ NTSTATUS CMiniportWaveRTStream::AllocateBufferWithNotification
+-    *AudioBufferMdl_ = pBufferMdl;
+-    *ActualSize_ = RequestedSize_;
+-    *OffsetFromFirstPage_ = 0;
+-    *CacheType_ = MmCached;
++    *mdl = pBufferMdl;
++    *size = bytes;
++    *offset = 0;
++    *cache = MmCached;
+ 
+     return STATUS_SUCCESS;
  }
  
  //=============================================================================
@@ -659,7 +681,7 @@ index c189c93..d34f026 100644
  VOID CMiniportWaveRTStream::FreeBufferWithNotification
  (
      _In_        PMDL    Mdl_,
-@@ -548,95 +407,83 @@ VOID CMiniportWaveRTStream::FreeBufferWithNotification
+@@ -548,95 +413,83 @@ VOID CMiniportWaveRTStream::FreeBufferWithNotification
  
      PAGED_CODE();
  
@@ -797,7 +819,33 @@ index c189c93..d34f026 100644
      return STATUS_NOT_FOUND;
  }
  
-@@ -724,51 +571,12 @@ _Out_   MEMORY_CACHING_TYPE    *CacheType_
+@@ -693,23 +546,9 @@ _In_opt_    PMDL        Mdl_,
+ _In_        ULONG       Size_
+ )
+ {
+-    UNREFERENCED_PARAMETER(Size_);
+-
+     PAGED_CODE();
+-
+-    if (Mdl_ != NULL)
+-    {
+-        if (m_pDmaBuffer != NULL)
+-        {
+-            m_pPortStream->UnmapAllocatedPages(m_pDmaBuffer, Mdl_);
+-            m_pDmaBuffer = NULL;
+-        }
+-
+-        m_pPortStream->FreePagesFromMdl(Mdl_);
+-    }
+-
+-    m_ulDmaBufferSize = 0;
+-    m_ulNotificationsPerBuffer = 0;
++    if (Mdl_)
++        FreeBufferWithNotification(Mdl_, Size_);
+ }
+ 
+ //=============================================================================
+@@ -724,51 +563,9 @@ _Out_   MEMORY_CACHING_TYPE    *CacheType_
  )
  {
      PAGED_CODE();
@@ -846,16 +894,13 @@ index c189c93..d34f026 100644
 -    *CacheType_ = MmCached;
 -
 -    return STATUS_SUCCESS;
-+    UNREFERENCED_PARAMETER(RequestedSize_);
-+    UNREFERENCED_PARAMETER(AudioBufferMdl_);
-+    UNREFERENCED_PARAMETER(ActualSize_);
-+    UNREFERENCED_PARAMETER(OffsetFromFirstPage_);
-+    UNREFERENCED_PARAMETER(CacheType_);
-+    return STATUS_NOT_SUPPORTED;
++    RequestedSize_ -= RequestedSize_ % BreadClipPcmQueue::FrameBytes;
++    return AllocateCyclicBuffer(0, RequestedSize_, AudioBufferMdl_, ActualSize_,
++        OffsetFromFirstPage_, CacheType_);
  }
  
  //=============================================================================
-@@ -828,78 +636,36 @@ NTSTATUS CMiniportWaveRTStream::GetReadPacket
+@@ -828,78 +625,36 @@ NTSTATUS CMiniportWaveRTStream::GetReadPacket
      _Out_ BOOL* MoreData
  )
  {
@@ -953,7 +998,7 @@ index c189c93..d34f026 100644
      return STATUS_SUCCESS;
  }
  
-@@ -913,77 +679,42 @@ NTSTATUS CMiniportWaveRTStream::SetWritePacket
+@@ -913,77 +668,42 @@ NTSTATUS CMiniportWaveRTStream::SetWritePacket
  )
  {
      UNREFERENCED_PARAMETER(EosPacketLength);
@@ -1061,7 +1106,7 @@ index c189c93..d34f026 100644
  }
  
  //=============================================================================
-@@ -1111,13 +842,6 @@ NTSTATUS CMiniportWaveRTStream::SetCurrentWritePositionInternal(_In_  ULONG _ulC
+@@ -1111,13 +831,6 @@ NTSTATUS CMiniportWaveRTStream::SetCurrentWritePositionInternal(_In_  ULONG _ulC
  {
      DPF_ENTER(("[CMiniportWaveRTStream::SetCurrentWritePositionInternal]"));
  
@@ -1075,7 +1120,7 @@ index c189c93..d34f026 100644
      if (_ulCurrentWritePosition > m_ulDmaBufferSize)
      {
          return STATUS_INVALID_DEVICE_REQUEST;
-@@ -1139,7 +863,7 @@ NTSTATUS CMiniportWaveRTStream::SetCurrentWritePositionInternal(_In_  ULONG _ulC
+@@ -1139,7 +852,7 @@ NTSTATUS CMiniportWaveRTStream::SetCurrentWritePositionInternal(_In_  ULONG _ulC
  //
  // Check for eMINIPORT_GLITCH_REPORT - Same WaveRT buffer write during event driven mode.
  //
@@ -1084,7 +1129,7 @@ index c189c93..d34f026 100644
      {
          if (m_ulCurrentWritePosition == _ulCurrentWritePosition)
          {
-@@ -1169,111 +893,56 @@ NTSTATUS CMiniportWaveRTStream::SetState
+@@ -1169,111 +882,56 @@ NTSTATUS CMiniportWaveRTStream::SetState
      _In_    KSSTATE State_
  )
  {
@@ -1096,7 +1141,7 @@ index c189c93..d34f026 100644
 -    //Event type: eMINIPORT_PIN_STATE
 -    switch (State_)
 +    KeAcquireSpinLock(&m_PositionSpinLock, &oldIrql);
-+    if (running && (!m_pDmaBuffer || !m_ulNotificationsPerBuffer))
++    if (running && (!m_pDmaBuffer || !m_ulDmaBufferSize))
      {
 -        case KSSTATE_STOP:
 -            if (m_KsState == KSSTATE_ACQUIRE)
@@ -1239,7 +1284,7 @@ index c189c93..d34f026 100644
  }
  
  //=============================================================================
-@@ -1287,11 +956,6 @@ NTSTATUS CMiniportWaveRTStream::SetFormat
+@@ -1287,11 +945,6 @@ NTSTATUS CMiniportWaveRTStream::SetFormat
  
      PAGED_CODE();
  
@@ -1251,7 +1296,7 @@ index c189c93..d34f026 100644
      return STATUS_NOT_SUPPORTED;
  }
  
-@@ -1307,70 +971,18 @@ VOID CMiniportWaveRTStream::UpdatePosition
+@@ -1307,70 +960,20 @@ VOID CMiniportWaveRTStream::UpdatePosition
      // Convert ticks to 100ns units.
      LONGLONG  hnsCurrentTime = KSCONVERT_PERFORMANCE_TIME(m_ullPerformanceCounterFrequency.QuadPart, ilQPC);
      
@@ -1293,6 +1338,8 @@ index c189c93..d34f026 100644
 -    }
 -    else
 -    {
++    else if (!m_bCapture && !m_ulNotificationsPerBuffer && !m_CableProtected && ByteDisplacement)
++        ReadCyclicRender(ByteDisplacement);
  
 -        if (m_bEoSReceived)
 -        {
@@ -1330,7 +1377,7 @@ index c189c93..d34f026 100644
      // Increment the DMA position by the number of bytes displaced since the last
      // call to UpdatePosition() and ensure we properly wrap at buffer length.
      //
-@@ -1389,71 +1001,38 @@ VOID CMiniportWaveRTStream::UpdatePosition
+@@ -1389,71 +992,63 @@ VOID CMiniportWaveRTStream::UpdatePosition
  
  //=============================================================================
  #pragma code_seg()
@@ -1352,18 +1399,6 @@ index c189c93..d34f026 100644
 +VOID CMiniportWaveRTStream::WriteBytes(ULONGLONG bytes)
  {
 -    ULONG bufferOffset = m_ullLinearPosition % m_ulDmaBufferSize;
--
--    // Normally this will loop no more than once for a single wrap, but if
--    // many bytes have been displaced then this may loops many times.
--    while (ByteDisplacement > 0)
--    {
--        ULONG runWrite = min(ByteDisplacement, m_ulDmaBufferSize - bufferOffset);
--        
--        m_ToneGenerator.GenerateSine(m_pDmaBuffer + bufferOffset, runWrite);
--           	
--        bufferOffset = (bufferOffset + runWrite) % m_ulDmaBufferSize;
--        ByteDisplacement -= runWrite;
--    }
 +    auto* cable = m_pMiniport->GetAdapterCommObj()->GetCable();
 +    const ULONG keep = static_cast<ULONG>(min(bytes, m_ulDmaBufferSize));
 +    const ULONGLONG skipped = bytes - keep;
@@ -1374,6 +1409,40 @@ index c189c93..d34f026 100644
 +    cable->Queue.Discard(static_cast<unsigned>(min(skipped, BreadClipPcmQueue::Capacity)));
 +    cable->Queue.Read(m_pDmaBuffer + offset, first);
 +    cable->Queue.Read(m_pDmaBuffer, keep - first);
++    KeReleaseSpinLockFromDpcLevel(&cable->Lock);
++}
+ 
+-    // Normally this will loop no more than once for a single wrap, but if
+-    // many bytes have been displaced then this may loops many times.
+-    while (ByteDisplacement > 0)
++// The shared engine owns writes to the cyclic buffer. Copy only the interval just consumed.
++VOID CMiniportWaveRTStream::ReadCyclicRender(ULONGLONG bytes)
++{
++    auto* cable = m_pMiniport->GetAdapterCommObj()->GetCable();
++    KeAcquireSpinLockAtDpcLevel(&cable->Lock);
++    if (cable->CaptureRunning)
+     {
+-        ULONG runWrite = min(ByteDisplacement, m_ulDmaBufferSize - bufferOffset);
+-        
+-        m_ToneGenerator.GenerateSine(m_pDmaBuffer + bufferOffset, runWrite);
+-           	
+-        bufferOffset = (bufferOffset + runWrite) % m_ulDmaBufferSize;
+-        ByteDisplacement -= runWrite;
++        if (bytes >= m_ulDmaBufferSize)
++        {
++            // The producer may have overwritten the elapsed interval after a full wrap.
++            cable->Queue.Clear();
++        }
++        else
++        {
++            const ULONG offset = static_cast<ULONG>(m_ullWritePosition);
++            const ULONG count = static_cast<ULONG>(bytes);
++            const ULONG first = min(count, m_ulDmaBufferSize - offset);
++            cable->Queue.Write(m_pDmaBuffer + offset, first);
++            if (count > first)
++                cable->Queue.Write(m_pDmaBuffer, count - first);
++        }
+     }
 +    KeReleaseSpinLockFromDpcLevel(&cable->Lock);
  }
  
@@ -1427,7 +1496,7 @@ index c189c93..d34f026 100644
  CMiniportWaveRTStream::SetContentId
  (
      _In_  ULONG                   contentId,
-@@ -1481,64 +1060,25 @@ Return Value:
+@@ -1481,64 +1076,25 @@ Return Value:
  
      DPF_ENTER(("[CMiniportWaveRT::SetContentId]"));
  
@@ -1508,7 +1577,7 @@ index c189c93..d34f026 100644
  } // SetContentId
  
  //=============================================================================
-@@ -1550,10 +1090,6 @@ TimerNotifyRT
+@@ -1550,10 +1106,6 @@ TimerNotifyRT
      _In_opt_  PVOID        DeferredContext
  )
  {
@@ -1519,7 +1588,7 @@ index c189c93..d34f026 100644
      UNREFERENCED_PARAMETER(Timer);
  
      _IRQL_limited_to_(DISPATCH_LEVEL);
-@@ -1568,46 +1104,26 @@ TimerNotifyRT
+@@ -1568,46 +1120,31 @@ TimerNotifyRT
      KIRQL oldIrql;
      KeAcquireSpinLock(&_this->m_PositionSpinLock, &oldIrql);
  
@@ -1534,26 +1603,29 @@ index c189c93..d34f026 100644
 -    ULONG TimeElapsedInMS = (ULONG)(hnsCurrentTime - _this->m_ullLastDPCTimeStamp + _this->m_hnsDPCTimeCarryForward)/10000;
 -
 -    if (TimeElapsedInMS >= _this->m_ulNotificationIntervalMs)
--    {
++    if (_this->m_KsState != KSSTATE_RUN)
+     {
 -        // Carry forward the time greater than notification interval to adjust time to signal next buffer completion event accordingly.
 -        _this->m_hnsDPCTimeCarryForward = hnsCurrentTime - _this->m_ullLastDPCTimeStamp + _this->m_hnsDPCTimeCarryForward - (_this->m_ulNotificationIntervalMs * 10000);
 -        // Save the last time DPC ran at notification interval
 -        _this->m_ullLastDPCTimeStamp = hnsCurrentTime;
 -        bufferCompleted = TRUE;
--    }
--
++        KeReleaseSpinLock(&_this->m_PositionSpinLock, oldIrql);
++        return;
+     }
+ 
 -    if (!bufferCompleted && !_this->m_bEoSReceived)
-+    if (_this->m_KsState != KSSTATE_RUN)
++    _this->UpdatePosition(KeQueryPerformanceCounter(NULL));
++    if (!_this->m_ulNotificationsPerBuffer)
      {
 -        goto End;
 +        KeReleaseSpinLock(&_this->m_PositionSpinLock, oldIrql);
 +        return;
      }
- 
+-
 -    _this->UpdatePosition(qpc);
 -
 -    if (!_this->m_bEoSReceived)
-+    _this->UpdatePosition(KeQueryPerformanceCounter(NULL));
 +    const ULONG packetSize = _this->m_ulDmaBufferSize / _this->m_ulNotificationsPerBuffer;
 +    const LONGLONG completePackets = _this->m_ullLinearPosition / packetSize;
 +    if (completePackets == _this->m_llPacketCounter)
@@ -1577,7 +1649,7 @@ index c189c93..d34f026 100644
      {
          //Event type: eMINIPORT_GLITCH_REPORT
          //Parameter 1: Current linear buffer position 
-@@ -1621,29 +1137,13 @@ TimerNotifyRT
+@@ -1621,29 +1158,13 @@ TimerNotifyRT
                                      0); 
      }
  
@@ -1612,7 +1684,7 @@ index c189c93..d34f026 100644
      return;
  }
 diff --git a/audio/simpleaudiosample/Source/Main/minwavertstream.h b/audio/simpleaudiosample/Source/Main/minwavertstream.h
-index 0124cab..b2f0f4d 100644
+index 0124cab..eb06d7c 100644
 --- a/audio/simpleaudiosample/Source/Main/minwavertstream.h
 +++ b/audio/simpleaudiosample/Source/Main/minwavertstream.h
 @@ -14,9 +14,6 @@ Abstract:
@@ -1670,7 +1742,7 @@ index 0124cab..b2f0f4d 100644
  
  public:
  
-@@ -161,15 +140,7 @@ private:
+@@ -161,15 +140,10 @@ private:
      
  #pragma code_seg()
  
@@ -1683,11 +1755,14 @@ index 0124cab..b2f0f4d 100644
 -    (
 -        _In_ ULONG ByteDisplacement
 -    );
++    NTSTATUS AllocateCyclicBuffer(ULONG notifications, ULONG bytes, PMDL* mdl,
++        ULONG* size, ULONG* offset, MEMORY_CACHING_TYPE* cache);
 +    VOID WriteBytes(ULONGLONG bytes);
++    VOID ReadCyclicRender(ULONGLONG bytes);
      
      VOID UpdatePosition
      (
-@@ -188,7 +159,7 @@ private:
+@@ -188,7 +162,7 @@ private:
          _Out_opt_  LARGE_INTEGER *  _pliQPCTime
      );
  
