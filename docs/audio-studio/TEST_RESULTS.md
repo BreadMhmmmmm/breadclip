@@ -56,3 +56,5 @@ Hardware evidence is limited to the local Windows 11 x64 Ryzen/RTX reference PC 
 - Recovered access to the guest command prompt from Windows setup and confirmed C:/BreadClipAudio.etl survived the restart (69,828,608 bytes). Get-WinEvent found no matches for Microsoft-Windows-Audio event IDs 18, 19, 26-49 and 142 in that file. Evidence: artifacts/audio-studio-cable-prototype/guest-trace-events-1795995177988.png. The filtered result does not establish whether the required events were enabled or whether the driver reported buffer loss.
 
 - EWDK x64 Debug built with lab counters for capture queue underrun bytes, capture ring skips, and render full-wrap bytes. The diagnostic format string is present in the SYS. The patch reverse check passed against the build source. The driver logs a per-capture summary when capture stops. The build is unsigned and guest collection is pending.
+
+- Recovered provider events 123 and 124 from the previous ETL, confirming Get-WinEvent could read Microsoft-Windows-Audio events from the file. The earlier glitch-ID query still returned no matches.
