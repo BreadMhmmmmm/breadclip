@@ -30,3 +30,5 @@
 - WDK InfVerif passed in Windows Driver mode. Inf2Cat generated the Windows 11 x64 catalog with zero errors and warnings. The catalog and driver remain unsigned. The read-only AudioStudioGuestTest.viso stages that package and the self-contained verifier.
 
 - Booted the original Windows ISO from the headless UEFI Boot Manager and answered the DVD prompt. VirtualBox recorded 632 MB read from the DVD. Saved the VM at the splash screen. Windows Setup remains unobserved. See artifacts/audio-studio-cable-prototype/guest-direct.log.
+
+- Found Windows Hypervisor Platform disabled even though Virtual Machine Platform and the host hypervisor were active. Enabled HypervisorPlatform from elevated PowerShell with NoRestart. Windows reported RestartNeeded=True. After reboot, retry the native backend with a clean probe before changing the saved lab.
