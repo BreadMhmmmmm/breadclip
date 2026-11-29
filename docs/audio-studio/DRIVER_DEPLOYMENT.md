@@ -40,4 +40,26 @@ The initial cable smoke uses explicit device IDs and the exact friendly names `B
 
 For production, validate INF, HLK, Microsoft dashboard signature, Secure Boot and Memory Integrity on supported Windows versions. Microsoft account enrollment, certificate, eligible signing path and test hardware are open. [Signing offerings](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/driver-signing-offerings) · [Test signing](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/the-testsigning-boot-configuration-option) · [Hyper-V requirements](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/get-started/Install-Hyper-V).
 
+## Build the Bread Clip lab patch
+
+Apply `driver/0001-lab-cable.patch` to a writable checkout of Microsoft’s Windows-driver-samples at `d49bb7d72f3651952b2b6e4ad28d14fe2247eb69`. Keep the upstream license and Git attributes so Git preserves the INF encoding. From the Microsoft repository root:
+
+```powershell
+git apply --check --index "<Bread Clip source>/docs/audio-studio/driver/0001-lab-cable.patch"
+git apply "<Bread Clip source>/docs/audio-studio/driver/0001-lab-cable.patch"
+cd audio/simpleaudiosample
+```
+
+From the x64 EWDK build environment:
+
+```bat
+msbuild SimpleAudioSample.sln /m:1 /nr:false /p:Configuration=Debug /p:Platform=x64 /p:SignMode=Off /p:EnableInf2cat=false
+```
+
+The output under `x64/Debug/package` is compile-only. The prototype ID is `ROOT\BreadClipLabCable` and the service is `BreadClipLabCable`. Verify the advertised endpoint names against MMDevice in the guest before supplying IDs to the smoke. The prototype forwards accepted event-driven stereo PCM16 packets at 48 kHz, clears queued PCM on state changes, zero-fills capture underruns and drops oldest data on overflow. It rejects polling buffers and partial end-of-stream packets. A nonzero DRM content ID or restrictive rights block transport until the render pin is reopened. The queue self-test can be compiled with MSVC `/W4 /WX /EHsc` and `audio/simpleaudiosample/Source/Inc` on the include path.
+
+The local lab’s headless boot reached its virtual TPM firmware, with no framebuffer or Windows Setup observed after about five minutes. The VM is saved so it can resume without repeating firmware startup. Its disk remains at the 2 MiB empty allocation. Headless boot evidence is in `artifacts/audio-studio-cable-prototype/guest-boot.log`.
+
+A self-contained x64 verifier ZIP is staged at `artifacts/audio-studio-cable-prototype/GuestVerifier-win-x64.zip`. Extract the entire folder before running BufferChecks.exe. It includes .NET and Windows Desktop runtimes. `E:\BreadClip-Lab\Media\AudioStudioVerifier.viso` references only that ZIP for future read-only transfer. Guest media attachment and reading are pending.
+
 The portable updater cannot silently install or replace this package. An explicit driver setup/uninstall and compatible version check are required. No driver installed or signed.

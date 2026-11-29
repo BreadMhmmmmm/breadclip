@@ -9,7 +9,7 @@
 ## Phase 2: read-only Core Audio discovery, in progress
 
 - Implemented on-demand MMDevice endpoint discovery for both flows and every available state, Windows default roles, active shared mix formats, and session identity/state/volume/mute. Snapshots contain values only, with optional COM failure codes for unavailable format/session details. Work runs outside the UI thread, with cancellation. Nothing polls, opens a running PCM stream or changes Windows settings.
-- Live Windows discovery passed against a session created by the test without playback. The driver, native real-time engine and notifications are not implemented. No Studio controls appear in the app yet.
+- Live Windows discovery passed against a session created by the test without playback. At the discovery milestone, the driver, native real-time engine and notifications were pending. No Studio controls appear in the app yet.
 - No new packages or background services. No changes to the recorder, settings schema, device defaults or portable updater.
 - Prepared the official Microsoft Simple Audio Sample at pinned revision `d49bb7d72f3651952b2b6e4ad28d14fe2247eb69` in `artifacts/audio-studio-wavert-upstream`. DRIVER_DEPLOYMENT.md now records the guest setup and baseline x64 build command. No host installation or test driver was run.
 - Verified Oracle VirtualBox 7.2.22 and created `BreadClip Audio Studio Lab` on E:. The default hardware backend failed at `WHvSetupPartition` with access denied. The per-VM software recompiler booted the empty guest. The Microsoft WaveRT sample ZIP and verified Oracle installer are staged in `E:\BreadClip-Lab\Media`. Windows and EWDK setup remain pending.
@@ -20,3 +20,8 @@
 - The user reported loss of keyboard and mouse control during lab setup. Confirmed the guest disk was still uninitialized and powered off only the lab VM. VirtualBox reported `poweroff`. Confirm host input with the user before resuming work in the guest.
 - The user confirmed host input returned and approved the Microsoft Enterprise WDK license and lab input changes. Verified per-user automatic keyboard capture off, lab mouse capture disabled, USB tablet pointing and headless default with the VM powered off.
 - Downloaded and mounted EWDK 28000.3231 read-only, verified its Microsoft-signed x64 MSBuild, and attached it to guest SATA port 3. Built the pinned, unmodified Microsoft Simple Audio Sample in x64 Debug on the host with driver signing and catalog generation off. The lab VM is still powered off. Guest Windows setup and live driver testing remain pending.
+
+- Added the reproducible WaveRT lab cable patch and a native queue check. One event-driven 48 kHz stereo PCM16 render pin feeds one capture pin. Transport is preallocated per adapter and discards stale data on stream changes. The sample's synthetic capture and disk writes were removed.
+- Verified the patch against the pinned upstream Git index. EWDK 28000.3231 compiled x64 Debug with signing and catalog generation disabled. The queue checks and existing signal analyzer passed. Guest loading, live transport and latency are still pending.
+
+- Published the verifier self-contained for Windows x64 and ran its analyzer. Saved the headless guest while it was in virtual TPM firmware. Live testing is blocked on a bootable isolated Windows guest.
