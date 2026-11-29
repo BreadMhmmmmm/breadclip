@@ -11,6 +11,21 @@
 
 Host inspection found Windows 11 Home 26H2 (26300.9974), no standard WDK/VS installation and no usable disposable Windows guest. WSL2/Docker is not a Windows driver guest. Use a disposable Windows 11 x64 VM with checkpoints and matching [WDK or EWDK](https://learn.microsoft.com/windows-hardware/drivers/download-the-wdk). Develop an isolated test package with unique hardware IDs. Use [DevGen/PnPUtil](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/devcon-migration) and guest-only test signing. Do not install experimental drivers on the host or change host boot settings.
 
+### Set up this machine
+
+1. Use [VirtualBox for Windows](https://www.virtualbox.org/wiki/Downloads), or an existing Windows VM with snapshots. Windows Home has no supported full Hyper-V role. VirtualBox can coexist with the running Windows hypervisor, with a possible performance penalty. If it cannot boot with the host's current protections, use another lab machine or existing guest. [Oracle host and hypervisor guidance](https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/troubleshooting.html)
+2. Use [Windows 11 x64 installation media](https://www.microsoft.com/en-us/software-download/windows11) with a suitable guest license, or [Microsoft's Enterprise evaluation](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-11-enterprise) if eligible. Suggested local setup: 4 vCPU, 8 GB RAM, 100 GB dynamically allocated disk, UEFI and TPM 2.0. Put the VM, snapshots and ISOs on `E:\BreadClip-Lab` to keep them off the system disk. The host has 31.1 GiB RAM and the E: drive had 635.5 GiB free when checked.
+3. Take a clean snapshot. Mount Microsoft's [Enterprise WDK ISO](https://learn.microsoft.com/en-us/windows-hardware/drivers/download-the-wdk#enterprise-wdk-ewdk) in the guest from a local volume. It includes the matching SDK, WDK and C++ build tools. From the mounted ISO run `LaunchBuildEnv.cmd`.
+4. Copy the prepared Microsoft sample into the guest, keeping the upstream license. The local sparse checkout is `artifacts/audio-studio-wavert-upstream`, verified at commit `d49bb7d72f3651952b2b6e4ad28d14fe2247eb69`. From the EWDK shell, in the copied `audio\simpleaudiosample` directory, run:
+
+   ```bat
+   msbuild SimpleAudioSample.sln /m /p:Configuration=Debug /p:Platform=x64
+   ```
+
+   This is the baseline compilation check. The upstream sample alone does not pass audio between render and capture. Record the exact EWDK version and build output before adapting the sample.
+
+This setup requires host administrator access if a local hypervisor needs installing. The Windows guest setup requires its own license or applicable evaluation terms. The sample and license were staged. The hypervisor and guest were not provisioned, and the build command has not run.
+
 Before touching routes, record the guest default endpoint IDs and roles. Test first with explicit endpoint selection only. Verify that an independent WASAPI client receives channel-tagged PCM, stop/restart yields silence without stale data, and app/guest restart and unplug recover. Record added latency and test multiple simultaneous readers. Roll back by returning apps to their original inputs/outputs, removing only the known test device/package, and comparing defaults or restoring the guest checkpoint.
 
 For production, validate INF, HLK, Microsoft dashboard signature, Secure Boot and Memory Integrity on supported Windows versions. Microsoft account enrollment, certificate, eligible signing path and test hardware are open. [Signing offerings](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/driver-signing-offerings) · [Test signing](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/the-testsigning-boot-configuration-option) · [Hyper-V requirements](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/get-started/Install-Hyper-V).
