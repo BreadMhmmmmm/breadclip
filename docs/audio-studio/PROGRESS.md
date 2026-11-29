@@ -28,3 +28,4 @@
 
 - Resumed the lab headlessly. It passed TPM initialization and reached UEFI boot selection. The no-prompt optical wrapper failed with UEFI “No mapping.” Reattached the original verified Microsoft ISO to SATA port 1.
 - WDK InfVerif passed in Windows Driver mode. Inf2Cat generated the Windows 11 x64 catalog with zero errors and warnings. The catalog and driver remain unsigned. The read-only AudioStudioGuestTest.viso stages that package and the self-contained verifier.
+`n- Booted the original Windows ISO from the headless UEFI Boot Manager and answered the DVD prompt. VirtualBox recorded 632 MB read from the DVD. Saved the VM at the splash screen. Windows Setup remains unobserved. See artifacts/audio-studio-cable-prototype/guest-direct.log.
