@@ -9,15 +9,38 @@ internal static class AudioStudioCableChecks
     private const string RenderName = "Bread Clip Lab Render";
     private const string CaptureName = "Bread Clip Lab Capture";
 
+    internal static void ListEndpoints()
+    {
+        using var enumerator = new MMDeviceEnumerator();
+        var found = false;
+        foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.All, DeviceState.Active))
+        {
+            using (device)
+            {
+                if (!IsLabEndpoint(device, DataFlow.Render, RenderName) &&
+                    !IsLabEndpoint(device, DataFlow.Capture, CaptureName))
+                    continue;
+
+                Console.WriteLine($"{device.DataFlow}: \"{device.ID}\"");
+                found = true;
+            }
+        }
+
+        if (!found)
+            Console.WriteLine("No active Bread Clip lab endpoints found.");
+    }
+
+    private static bool IsLabEndpoint(MMDevice device, DataFlow flow, string name) =>
+        device.DataFlow == flow && device.State == DeviceState.Active &&
+        device.FriendlyName.Equals(name, StringComparison.Ordinal);
+
     internal static async Task RunAsync(string renderId, string captureId)
     {
         using var endpoints = new MMDeviceEnumerator();
         using var render = endpoints.GetDevice(renderId);
         using var input = endpoints.GetDevice(captureId);
-        if (render.DataFlow != DataFlow.Render || input.DataFlow != DataFlow.Capture ||
-            render.State != DeviceState.Active || input.State != DeviceState.Active ||
-            !render.FriendlyName.Equals(RenderName, StringComparison.Ordinal) ||
-            !input.FriendlyName.Equals(CaptureName, StringComparison.Ordinal))
+        if (!IsLabEndpoint(render, DataFlow.Render, RenderName) ||
+            !IsLabEndpoint(input, DataFlow.Capture, CaptureName))
             throw new InvalidOperationException($"Select the active {RenderName} and {CaptureName} lab endpoints explicitly.");
 
         using var capture = new WasapiCapture(input, true, 50);

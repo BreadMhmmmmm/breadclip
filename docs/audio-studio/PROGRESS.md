@@ -32,3 +32,5 @@
 - Booted the original Windows ISO from the headless UEFI Boot Manager and answered the DVD prompt. VirtualBox recorded 632 MB read from the DVD. Saved the VM at the splash screen. Windows Setup remains unobserved. See artifacts/audio-studio-cable-prototype/guest-direct.log.
 
 - Found Windows Hypervisor Platform disabled even though Virtual Machine Platform and the host hypervisor were active. Enabled HypervisorPlatform from elevated PowerShell with NoRestart. Windows reported RestartNeeded=True. After reboot, retry the native backend with a clean probe before changing the saved lab.
+
+- Deferred the host restart while the PC is in use. Added and packaged read-only lab endpoint identification for use after the guest driver is installed.

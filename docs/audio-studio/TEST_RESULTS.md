@@ -22,3 +22,5 @@ Hardware evidence is limited to the local Windows 11 x64 Ryzen/RTX reference PC 
 - The patched INF passed WDK InfVerif /w. Inf2Cat generated the 10_GE_X64 catalog with zero errors and warnings from the compiled package in artifacts/audio-studio-cable-prototype/guest-driver-catalog. Signing, driver loading and the live WASAPI check remain pending.
 
 - Retested acceleration with a fresh, diskless and network-disabled VirtualBox probe using the native Windows hypervisor backend. WHvSetupPartition returned E_ACCESSDENIED again. The probe was unregistered, the lab remains saved, and host Memory Integrity stayed enabled.
+
+- The self-contained endpoint-list verifier ran on the host and reported no active lab devices. The existing analyzer self-test passed and invalid arguments exited with status 1. The positive endpoint-list case requires the installed guest driver.

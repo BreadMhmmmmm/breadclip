@@ -67,3 +67,5 @@ The portable updater cannot silently install or replace this package. An explici
 On the subsequent headless resume, UEFI rejected the no-prompt wrapper with “No mapping.” SATA port 1 now holds the verified original Microsoft ISO. The UEFI menu went black following optical media replacement, and the VM is saved. See artifacts/audio-studio-cable-prototype/guest-resume.log. Windows Setup was not observed.
 
 The unsigned SYS, validated INF and generated x64 catalog are in artifacts/audio-studio-cable-prototype/guest-driver-catalog. The read-only E:/BreadClip-Lab/Media/AudioStudioGuestTest.viso stages the package and self-contained verifier. Use them only after Windows setup and a clean guest checkpoint.
+
+After installing the test driver in the isolated guest, run BufferChecks.exe audio-studio-cable list to find the exact render and capture IDs. The command reports only active endpoints with the expected lab names and directions. Use the IDs explicitly for playback and capture. The updated self-contained verifier archive is artifacts/audio-studio-cable-prototype/GuestVerifier-endpoint-list-win-x64.zip.
