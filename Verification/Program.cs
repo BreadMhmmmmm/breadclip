@@ -7,6 +7,11 @@ using InstantReplay.Poc.Diagnostics;
 using InstantReplay.Poc.Encoding;
 using InstantReplay.Poc.Platform;
 
+if (args.SequenceEqual(new[] { "audio-studio-discovery" }))
+{
+    try { await AudioStudioDiscoveryChecks.RunAsync(); return 0; }
+    catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+}
 if (args.SequenceEqual(new[] { "gaming-mode-core" }))
 {
     try { GamingModeChecks.State(); return 0; }

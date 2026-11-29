@@ -126,6 +126,8 @@ Low CPU/RAM/GPU is the top priority.
 
 ## 8. Change log
 
+- Audio Studio on `feature/audio-studio`: local source checkpoint `d19d526`, public Sonar parity audit, baseline reference measurements and verified read-only Core Audio discovery. No persistent processing or third-party dependency added. Guest driver proof, engine integration and production qualification are open. See [Audio Studio handoff](docs/audio-studio/HANDOFF.md).
+
 - 0.336.0-preview: Main-window reveal explicitly restores minimized state, raises the HWND and requests foreground activation so tray/second-instance return refreshes Alt+Tab MRU. A one-time taskbar flash indicates Windows-denied activation. Native UI checks passed background-to-foreground, minimize/restore, hide/show and maximized-state cases.
 
 - 0.335.0-preview: Editor compression renders pending edits to a guarded temporary input outside the clips library, keeps the original preview selected, and cleans up the temporary media and notes after compression. Self-contained portable package includes the .NET 10 runtime; no separate .NET installation is required. Focused UI regression passed a real 20 MB compression and checked original selection, temporary cleanup and no permanent edited copy. Package integrity passed all 508 file checks.
@@ -281,8 +283,10 @@ Low CPU/RAM/GPU is the top priority.
 
 ### Prior backlog
 
+- [ ] Audio Studio: validate a real render/capture virtual cable in a disposable Windows guest with WDK/EWDK before connecting routing, DSP or replay. See [milestones](docs/audio-studio/IMPLEMENTATION_PLAN.md).
+
 - [x] Backup zip made (see change log). [x] Release build + default suite verified (87/87).
-- [ ] Install git (needs user approval, e.g. `winget install Git.Git`) and make a baseline commit; keep `artifacts/` and `gameplay-validation/` out of git (add to `.gitignore`).
+- [x] Created a local source baseline commit. Build artifacts, SDK/tool binaries, and gameplay evidence were left outside the checkpoint using explicit staging.
 - [ ] Free disk space: `artifacts/` is ≈141 GB. Ask the user before deleting anything.
 - [x] Reconcile .NET 8 vs 10 notes and DISTRIBUTION version line (README/Packaging `README.txt` changelog still lags: top entry Build 106 vs source 0.280).
 - [ ] P1: High-refresh capture shortfall investigation (needs per-frame compositor stimulus).

@@ -1,0 +1,13 @@
+# Audio Studio progress
+
+## Phase 1: repository and reference audit
+
+- Source baseline: audio-studio-baseline (`d19d526`). Feature branch: feature/audio-studio. The source ZIP is artifacts/audio-studio-source-baseline.zip. Historical evidence, tooling binaries and existing portable installs remain outside the checkpoint and were left in place.
+- Completed the repository audit, public Sonar review, reference architecture, driver path review and initial reference measurements. Controlled gameplay, path latency and matched GPU performance remain unmeasured. See PERFORMANCE.md.
+- GG was installed and running background processes. Native automation found no Sonar window. No local GG audio behavior was tested or changed.
+
+## Phase 2: read-only Core Audio discovery, in progress
+
+- Implemented on-demand MMDevice endpoint discovery for both flows and every available state, Windows default roles, active shared mix formats, and session identity/state/volume/mute. Snapshots contain values only, with optional COM failure codes for unavailable format/session details. Work runs outside the UI thread, with cancellation. Nothing polls, opens a running PCM stream or changes Windows settings.
+- Live Windows discovery passed against a session created by the test without playback. The driver, native real-time engine and notifications are not implemented. No Studio controls appear in the app yet.
+- No new packages or background services. No changes to the recorder, settings schema, device defaults or portable updater.
