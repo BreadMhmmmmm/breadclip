@@ -37,6 +37,24 @@ internal static class AudioStudioCableChecks
         device.DataFlow == flow && device.State == DeviceState.Active &&
         (device.FriendlyName.Equals(name, StringComparison.Ordinal) || device.FriendlyName.Equals(windowsName, StringComparison.Ordinal));
 
+    internal static void ListDefaults()
+    {
+        using var enumerator = new MMDeviceEnumerator();
+        foreach (var flow in new[] { DataFlow.Render, DataFlow.Capture })
+        foreach (var role in Enum.GetValues<Role>())
+        {
+            try
+            {
+                using var device = enumerator.GetDefaultAudioEndpoint(flow, role);
+                Console.WriteLine($"{flow} {role}: {device.ID} ({device.FriendlyName})");
+            }
+            catch (System.Runtime.InteropServices.COMException error) when (error.HResult == unchecked((int)0x80070490))
+            {
+                Console.WriteLine($"{flow} {role}: no default");
+            }
+        }
+    }
+
     internal static void ProbeRender(string renderId)
     {
         using var endpoints = new MMDeviceEnumerator();
@@ -169,6 +187,8 @@ internal static class AudioStudioCableChecks
         var firstGood = -1;
         var lastGood = -1;
         var good = 0;
+        var lowLevel = 0;
+        var leakage = 0;
         for (var start = leadEnd; start + block <= tailOffset; start += block)
         {
             var part = capture.Slice(start, block);
@@ -177,19 +197,29 @@ internal static class AudioStudioCableChecks
 
             var left = Tone(part, 0, tones.Left, isFloat);
             var right = Tone(part, 1, tones.Right, isFloat);
-            if (left > .025 && right > .025 &&
-                Tone(part, 0, tones.Right, isFloat) < left / 10 &&
-                Tone(part, 1, tones.Left, isFloat) < right / 10)
+            if (!(left > .025 && right > .025))
             {
-                if (firstGood < 0) firstGood = start;
-                lastGood = start;
-                good++;
+                lowLevel++;
+                continue;
             }
+            if (!(Tone(part, 0, tones.Right, isFloat) < left / 10 &&
+                Tone(part, 1, tones.Left, isFloat) < right / 10))
+            {
+                leakage++;
+                continue;
+            }
+
+            if (firstGood < 0) firstGood = start;
+            lastGood = start;
+            good++;
         }
 
         // Allow stream startup and drain at the edges. Require at least 1.6 seconds of the two-second signal.
-        if (good < 80 || lastGood - firstGood != (good - 1) * block)
-            throw new InvalidDataException("The isolated stereo signal was too short or contained a dropout or channel leakage.");
+        var gaps = good == 0 ? 0 : (lastGood - firstGood) / block + 1 - good;
+        if (good < 80 || gaps != 0)
+            throw new InvalidDataException(
+                $"Cable continuity failed for {tones.Left}/{tones.Right} Hz: {good}/80 required stereo blocks, " +
+                $"{gaps} interior gaps, {lowLevel} low-level blocks, {leakage} leaking blocks (20 ms each).");
 
         void RequireSilence(ReadOnlySpan<byte> data, string stage)
         {

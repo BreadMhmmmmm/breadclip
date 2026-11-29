@@ -18,9 +18,10 @@ if (args.Length > 0 && args[0] == "audio-studio-cable")
     {
         if (args.Length == 1) AudioStudioCableChecks.SelfTest();
         else if (args.Length == 2 && args[1] == "list") AudioStudioCableChecks.ListEndpoints();
+        else if (args.Length == 2 && args[1] == "defaults") AudioStudioCableChecks.ListDefaults();
         else if (args.Length == 3 && args[1] == "probe") AudioStudioCableChecks.ProbeRender(args[2]);
         else if (args.Length == 3) await AudioStudioCableChecks.RunAsync(args[1], args[2]);
-        else throw new ArgumentException("Usage: audio-studio-cable [list | probe <render ID> | <render ID> <capture ID>]");
+        else throw new ArgumentException("Usage: audio-studio-cable [list | defaults | probe <render ID> | <render ID> <capture ID>]");
         return 0;
     }
     catch (Exception error) { Console.Error.WriteLine(error); return 1; }
