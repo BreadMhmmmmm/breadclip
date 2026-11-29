@@ -187,6 +187,7 @@ internal static class AudioStudioCableChecks
         var firstGood = -1;
         var lastGood = -1;
         var good = 0;
+        var firstGap = -1;
         var lowLevel = 0;
         var leakage = 0;
         for (var start = leadEnd; start + block <= tailOffset; start += block)
@@ -210,6 +211,8 @@ internal static class AudioStudioCableChecks
             }
 
             if (firstGood < 0) firstGood = start;
+            if (lastGood >= 0 && start - lastGood > block && firstGap < 0)
+                firstGap = (lastGood + block) / stride;
             lastGood = start;
             good++;
         }
@@ -219,7 +222,8 @@ internal static class AudioStudioCableChecks
         if (good < 80 || gaps != 0)
             throw new InvalidDataException(
                 $"Cable continuity failed for {tones.Left}/{tones.Right} Hz: {good}/80 required stereo blocks, " +
-                $"{gaps} interior gaps, {lowLevel} low-level blocks, {leakage} leaking blocks (20 ms each).");
+                $"{gaps} interior gaps, {lowLevel} low-level blocks, {leakage} leaking blocks (20 ms each)." +
+                (firstGap >= 0 ? $" First gap at capture frame {firstGap}." : ""));
 
         void RequireSilence(ReadOnlySpan<byte> data, string stage)
         {
@@ -268,7 +272,7 @@ internal static class AudioStudioCableChecks
         Reject(valid, quiet, tail);
         signal.CopyTo(valid, quiet);
         valid.AsSpan(quiet + Rate * 4, Rate / 50 * 4).Clear();
-        Reject(valid, quiet, tail);
+        Reject(valid, quiet, tail, "First gap at capture frame 60000.");
         signal.CopyTo(valid, quiet);
         for (var i = quiet; i < tail; i += 4)
             valid.AsSpan(i, 2).CopyTo(valid.AsSpan(i + 2, 2));
@@ -288,10 +292,10 @@ internal static class AudioStudioCableChecks
         Console.WriteLine("PASS cable analyzer rejects dropouts, leakage, swapped channels and stale audio across playback runs.");
     }
 
-    private static void Reject(ReadOnlySpan<byte> data, int lead, int tail)
+    private static void Reject(ReadOnlySpan<byte> data, int lead, int tail, string? expectedMessage = null)
     {
         try { Validate(data, lead, tail, false, First, Second); }
-        catch (InvalidDataException) { return; }
+        catch (InvalidDataException error) when (expectedMessage is null || error.Message.Contains(expectedMessage, StringComparison.Ordinal)) { return; }
         throw new InvalidOperationException("Invalid cable signal passed the fixture.");
     }
 }
