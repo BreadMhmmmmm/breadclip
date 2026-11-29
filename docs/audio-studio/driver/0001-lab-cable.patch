@@ -348,10 +348,10 @@ index 7c19130..1bb98de 100644
  
      return ntStatus;
 diff --git a/audio/simpleaudiosample/Source/Main/minwavertstream.cpp b/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
-index c189c93..b16b864 100644
+index c189c93..d34f026 100644
 --- a/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
 +++ b/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
-@@ -33,11 +33,23 @@ Return Value:
+@@ -33,11 +33,30 @@ Return Value:
  --*/
  {
      PAGED_CODE();
@@ -366,6 +366,13 @@ index c189c93..b16b864 100644
 +         );
 +    }
 +
++    // PortCls normally unregisters events before releasing the stream.
++    while (!IsListEmpty(&m_NotificationList))
++    {
++        auto* entry = RemoveHeadList(&m_NotificationList);
++        ExFreePoolWithTag(CONTAINING_RECORD(entry, NotificationListEntry, ListEntry), MINWAVERTSTREAM_POOLTAG);
++    }
++
      if (NULL != m_pMiniport)
      {
      
@@ -375,7 +382,7 @@ index c189c93..b16b864 100644
              m_pMiniport->StreamClosed(m_ulPin, this);
              m_bUnregisterStream = FALSE;
          }
-@@ -81,79 +93,12 @@ Return Value:
+@@ -81,79 +100,12 @@ Return Value:
          ExFreePoolWithTag( m_pWfExt, MINWAVERTSTREAM_POOLTAG );
          m_pWfExt = NULL;
      }
@@ -455,7 +462,7 @@ index c189c93..b16b864 100644
  NTSTATUS
  CMiniportWaveRTStream::Init
  ( 
-@@ -207,11 +152,8 @@ Return Value:
+@@ -207,11 +159,8 @@ Return Value:
      m_ullPlayPosition = 0;
      m_ullWritePosition = 0;
      m_ullDmaTimeStamp = 0;
@@ -468,7 +475,7 @@ index c189c93..b16b864 100644
      m_bLfxEnabled = FALSE;
      m_pbMuted = NULL;
      m_plVolumeLevel = NULL;
-@@ -220,22 +162,15 @@ Return Value:
+@@ -220,22 +169,15 @@ Return Value:
      m_ullLinearPosition = 0;
      m_ullPresentationPosition = 0;
      m_ulContentId = 0;
@@ -492,7 +499,7 @@ index c189c93..b16b864 100644
  
      // Initialize the spinlock to synchronize position updates
      KeInitializeSpinLock(&m_PositionSpinLock);
-@@ -251,9 +186,11 @@ Return Value:
+@@ -251,9 +193,11 @@ Return Value:
      }
  
      pWfEx = GetWaveFormatEx(DataFormat_);
@@ -507,7 +514,7 @@ index c189c93..b16b864 100644
      }
  
      m_pMiniport = reinterpret_cast<CMiniportWaveRT*>(Miniport_);
-@@ -301,78 +238,6 @@ Return Value:
+@@ -301,78 +245,6 @@ Return Value:
          return STATUS_INSUFFICIENT_RESOURCES;
      }
  
@@ -586,7 +593,7 @@ index c189c93..b16b864 100644
      //
      // Register this stream.
      //
-@@ -469,33 +334,16 @@ NTSTATUS CMiniportWaveRTStream::AllocateBufferWithNotification
+@@ -469,33 +341,16 @@ NTSTATUS CMiniportWaveRTStream::AllocateBufferWithNotification
  {
      PAGED_CODE();
  
@@ -626,7 +633,7 @@ index c189c93..b16b864 100644
      PHYSICAL_ADDRESS highAddress;
      highAddress.HighPart = 0;
      highAddress.LowPart = MAXULONG;
-@@ -523,10 +371,14 @@ NTSTATUS CMiniportWaveRTStream::AllocateBufferWithNotification
+@@ -523,10 +378,14 @@ NTSTATUS CMiniportWaveRTStream::AllocateBufferWithNotification
      //  A WaveRT miniport driver should not require software access to the audio buffer itself."
      //   
      m_pDmaBuffer = (BYTE*)m_pPortStream->MapAllocatedPages(pBufferMdl, MmCached);
@@ -643,17 +650,48 @@ index c189c93..b16b864 100644
  
      *AudioBufferMdl_ = pBufferMdl;
      *ActualSize_ = RequestedSize_;
-@@ -548,6 +400,9 @@ VOID CMiniportWaveRTStream::FreeBufferWithNotification
+@@ -537,7 +396,7 @@ NTSTATUS CMiniportWaveRTStream::AllocateBufferWithNotification
+ }
+ 
+ //=============================================================================
+-#pragma code_seg("PAGE")
++#pragma code_seg()
+ VOID CMiniportWaveRTStream::FreeBufferWithNotification
+ (
+     _In_        PMDL    Mdl_,
+@@ -548,95 +407,83 @@ VOID CMiniportWaveRTStream::FreeBufferWithNotification
  
      PAGED_CODE();
  
+-    if (Mdl_ != NULL)
+-    {
+-        if (m_pDmaBuffer != NULL)
+-        {
+-            m_pPortStream->UnmapAllocatedPages(m_pDmaBuffer, Mdl_);
+-            m_pDmaBuffer = NULL;
+-        }
+-        
+-        m_pPortStream->FreePagesFromMdl(Mdl_);
+-    }
+-    
++    if (!Mdl_)
++        return;
++
 +    // The notification callback must observe STOP before the buffer is unmapped.
 +    SetState(KSSTATE_STOP);
 +
-     if (Mdl_ != NULL)
-     {
-         if (m_pDmaBuffer != NULL)
-@@ -566,77 +421,60 @@ VOID CMiniportWaveRTStream::FreeBufferWithNotification
++    KIRQL oldIrql;
++    KeAcquireSpinLock(&m_PositionSpinLock, &oldIrql);
++    auto* buffer = m_pDmaBuffer;
++    m_pDmaBuffer = NULL;
+     m_ulDmaBufferSize = 0;
+     m_ulNotificationsPerBuffer = 0;
++    KeReleaseSpinLock(&m_PositionSpinLock, oldIrql);
+ 
+-    return;
++    if (buffer)
++        m_pPortStream->UnmapAllocatedPages(buffer, Mdl_);
++    m_pPortStream->FreePagesFromMdl(Mdl_);
  }
  
  //=============================================================================
@@ -674,13 +712,16 @@ index c189c93..b16b864 100644
 -        MINWAVERTSTREAM_POOLTAG);
 -    if (NULL == nleNew)
 -    {
+-        return STATUS_INSUFFICIENT_RESOURCES;
+-    }
++    if (!NotificationEvent_)
++        return STATUS_INVALID_PARAMETER;
+ 
+-    nleNew->NotificationEvent = NotificationEvent_;
 +    auto* notification = static_cast<NotificationListEntry*>(
 +        ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(NotificationListEntry), MINWAVERTSTREAM_POOLTAG));
 +    if (!notification)
-         return STATUS_INSUFFICIENT_RESOURCES;
--    }
--
--    nleNew->NotificationEvent = NotificationEvent_;
++        return STATUS_INSUFFICIENT_RESOURCES;
  
 -    // Fail if the notification event already exists in our list.
 -    if (!IsListEmpty(&m_NotificationList))
@@ -756,7 +797,7 @@ index c189c93..b16b864 100644
      return STATUS_NOT_FOUND;
  }
  
-@@ -724,51 +562,12 @@ _Out_   MEMORY_CACHING_TYPE    *CacheType_
+@@ -724,51 +571,12 @@ _Out_   MEMORY_CACHING_TYPE    *CacheType_
  )
  {
      PAGED_CODE();
@@ -814,7 +855,7 @@ index c189c93..b16b864 100644
  }
  
  //=============================================================================
-@@ -828,78 +627,36 @@ NTSTATUS CMiniportWaveRTStream::GetReadPacket
+@@ -828,78 +636,36 @@ NTSTATUS CMiniportWaveRTStream::GetReadPacket
      _Out_ BOOL* MoreData
  )
  {
@@ -912,7 +953,7 @@ index c189c93..b16b864 100644
      return STATUS_SUCCESS;
  }
  
-@@ -913,77 +670,42 @@ NTSTATUS CMiniportWaveRTStream::SetWritePacket
+@@ -913,77 +679,42 @@ NTSTATUS CMiniportWaveRTStream::SetWritePacket
  )
  {
      UNREFERENCED_PARAMETER(EosPacketLength);
@@ -1020,7 +1061,7 @@ index c189c93..b16b864 100644
  }
  
  //=============================================================================
-@@ -1111,13 +833,6 @@ NTSTATUS CMiniportWaveRTStream::SetCurrentWritePositionInternal(_In_  ULONG _ulC
+@@ -1111,13 +842,6 @@ NTSTATUS CMiniportWaveRTStream::SetCurrentWritePositionInternal(_In_  ULONG _ulC
  {
      DPF_ENTER(("[CMiniportWaveRTStream::SetCurrentWritePositionInternal]"));
  
@@ -1034,7 +1075,7 @@ index c189c93..b16b864 100644
      if (_ulCurrentWritePosition > m_ulDmaBufferSize)
      {
          return STATUS_INVALID_DEVICE_REQUEST;
-@@ -1139,7 +854,7 @@ NTSTATUS CMiniportWaveRTStream::SetCurrentWritePositionInternal(_In_  ULONG _ulC
+@@ -1139,7 +863,7 @@ NTSTATUS CMiniportWaveRTStream::SetCurrentWritePositionInternal(_In_  ULONG _ulC
  //
  // Check for eMINIPORT_GLITCH_REPORT - Same WaveRT buffer write during event driven mode.
  //
@@ -1043,23 +1084,19 @@ index c189c93..b16b864 100644
      {
          if (m_ulCurrentWritePosition == _ulCurrentWritePosition)
          {
-@@ -1169,111 +884,54 @@ NTSTATUS CMiniportWaveRTStream::SetState
+@@ -1169,111 +893,56 @@ NTSTATUS CMiniportWaveRTStream::SetState
      _In_    KSSTATE State_
  )
  {
 -    NTSTATUS        ntStatus        = STATUS_SUCCESS;
--    KIRQL oldIrql;
 +    const bool running = State_ == KSSTATE_RUN;
-+    if (running && (!m_pDmaBuffer || !m_ulNotificationsPerBuffer))
-+        return STATUS_INVALID_DEVICE_STATE;
- 
+     KIRQL oldIrql;
+-
 -    // Spew an event for a pin state change request from portcls
 -    //Event type: eMINIPORT_PIN_STATE
 -    switch (State_)
-+    KIRQL oldIrql;
 +    KeAcquireSpinLock(&m_PositionSpinLock, &oldIrql);
-+    const bool wasRunning = m_KsState == KSSTATE_RUN;
-+    if (wasRunning && !running)
++    if (running && (!m_pDmaBuffer || !m_ulNotificationsPerBuffer))
      {
 -        case KSSTATE_STOP:
 -            if (m_KsState == KSSTATE_ACQUIRE)
@@ -1152,6 +1189,12 @@ index c189c93..b16b864 100644
 -                 );
 -
 -            }
++        KeReleaseSpinLock(&m_PositionSpinLock, oldIrql);
++        return STATUS_INVALID_DEVICE_STATE;
++    }
++    const bool wasRunning = m_KsState == KSSTATE_RUN;
++    if (wasRunning && !running)
++    {
 +        if (State_ != KSSTATE_STOP)
 +            UpdatePosition(KeQueryPerformanceCounter(NULL));
 +        if (m_bCapture)
@@ -1196,7 +1239,7 @@ index c189c93..b16b864 100644
  }
  
  //=============================================================================
-@@ -1287,11 +945,6 @@ NTSTATUS CMiniportWaveRTStream::SetFormat
+@@ -1287,11 +956,6 @@ NTSTATUS CMiniportWaveRTStream::SetFormat
  
      PAGED_CODE();
  
@@ -1208,7 +1251,7 @@ index c189c93..b16b864 100644
      return STATUS_NOT_SUPPORTED;
  }
  
-@@ -1307,70 +960,18 @@ VOID CMiniportWaveRTStream::UpdatePosition
+@@ -1307,70 +971,18 @@ VOID CMiniportWaveRTStream::UpdatePosition
      // Convert ticks to 100ns units.
      LONGLONG  hnsCurrentTime = KSCONVERT_PERFORMANCE_TIME(m_ullPerformanceCounterFrequency.QuadPart, ilQPC);
      
@@ -1287,7 +1330,7 @@ index c189c93..b16b864 100644
      // Increment the DMA position by the number of bytes displaced since the last
      // call to UpdatePosition() and ensure we properly wrap at buffer length.
      //
-@@ -1389,71 +990,38 @@ VOID CMiniportWaveRTStream::UpdatePosition
+@@ -1389,71 +1001,38 @@ VOID CMiniportWaveRTStream::UpdatePosition
  
  //=============================================================================
  #pragma code_seg()
@@ -1384,7 +1427,7 @@ index c189c93..b16b864 100644
  CMiniportWaveRTStream::SetContentId
  (
      _In_  ULONG                   contentId,
-@@ -1481,64 +1049,25 @@ Return Value:
+@@ -1481,64 +1060,25 @@ Return Value:
  
      DPF_ENTER(("[CMiniportWaveRT::SetContentId]"));
  
@@ -1465,7 +1508,7 @@ index c189c93..b16b864 100644
  } // SetContentId
  
  //=============================================================================
-@@ -1550,10 +1079,6 @@ TimerNotifyRT
+@@ -1550,10 +1090,6 @@ TimerNotifyRT
      _In_opt_  PVOID        DeferredContext
  )
  {
@@ -1476,7 +1519,7 @@ index c189c93..b16b864 100644
      UNREFERENCED_PARAMETER(Timer);
  
      _IRQL_limited_to_(DISPATCH_LEVEL);
-@@ -1568,46 +1093,26 @@ TimerNotifyRT
+@@ -1568,46 +1104,26 @@ TimerNotifyRT
      KIRQL oldIrql;
      KeAcquireSpinLock(&_this->m_PositionSpinLock, &oldIrql);
  
@@ -1534,7 +1577,7 @@ index c189c93..b16b864 100644
      {
          //Event type: eMINIPORT_GLITCH_REPORT
          //Parameter 1: Current linear buffer position 
-@@ -1621,29 +1126,13 @@ TimerNotifyRT
+@@ -1621,29 +1137,13 @@ TimerNotifyRT
                                      0); 
      }
  

@@ -26,3 +26,5 @@ Hardware evidence is limited to the local Windows 11 x64 Ryzen/RTX reference PC 
 - The self-contained endpoint-list verifier ran on the host and reported no active lab devices. The existing analyzer self-test passed and invalid arguments exited with status 1. The positive endpoint-list case requires the installed guest driver.
 
 - The two-pass cable verifier built in Release and passed synthetic PCM16 and float32 checks. Fixtures reject a 20 ms aligned dropout, channel leakage, swapped channels, missing tail, unexpected tones from the other run, and audible lead or tail. Actual driver transport remains untested.
+
+- The WaveRT teardown patch applied to the pinned source, rebuilt with EWDK 28000.3231 and passed INF validation. Inf2Cat generated a fresh x64 catalog with zero errors and warnings. The unsigned package and two-pass verifier are staged on AudioStudioGuestTestTeardown.viso. Stream shutdown remains untested in the guest.
