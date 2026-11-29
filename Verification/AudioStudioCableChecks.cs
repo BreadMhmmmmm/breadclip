@@ -37,6 +37,35 @@ internal static class AudioStudioCableChecks
         device.DataFlow == flow && device.State == DeviceState.Active &&
         (device.FriendlyName.Equals(name, StringComparison.Ordinal) || device.FriendlyName.Equals(windowsName, StringComparison.Ordinal));
 
+    internal static void ProbeRender(string renderId)
+    {
+        using var endpoints = new MMDeviceEnumerator();
+        using var render = endpoints.GetDevice(renderId);
+        if (!IsLabEndpoint(render, DataFlow.Render, RenderName, WindowsRenderName))
+            throw new ArgumentException("Select the active lab render endpoint.");
+
+        foreach (var (name, flags, duration, useMix) in new[]
+        {
+            ("shared mix polling", AudioClientStreamFlags.None, 0L, true),
+            ("shared mix event", AudioClientStreamFlags.EventCallback, 0L, true),
+            ("PCM16 event with conversion", AudioClientStreamFlags.EventCallback |
+                AudioClientStreamFlags.AutoConvertPcm | AudioClientStreamFlags.SrcDefaultQuality, 500000L, false)
+        })
+        {
+            using var client = render.AudioClient;
+            var format = useMix ? client.MixFormat : new WaveFormat(Rate, 16, 2);
+            try
+            {
+                client.Initialize(AudioClientShareMode.Shared, flags, duration, 0, format, Guid.Empty);
+                Console.WriteLine($"{name}: accepted {format}");
+            }
+            catch (System.Runtime.InteropServices.COMException error)
+            {
+                Console.WriteLine($"{name}: 0x{error.HResult:X8} ({format})");
+            }
+        }
+    }
+
     internal static async Task RunAsync(string renderId, string captureId)
     {
         using var endpoints = new MMDeviceEnumerator();
