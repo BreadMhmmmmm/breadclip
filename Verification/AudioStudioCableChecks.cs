@@ -9,6 +9,8 @@ internal static class AudioStudioCableChecks
     private static readonly (int Left, int Right) Second = (900, 1700);
     private const string RenderName = "Bread Clip Lab Render";
     private const string CaptureName = "Bread Clip Lab Capture";
+    private const string WindowsRenderName = "Speakers (Bread Clip Lab Cable)";
+    private const string WindowsCaptureName = "Microphone Array (Bread Clip Lab Cable)";
 
     internal static void ListEndpoints()
     {
@@ -18,8 +20,8 @@ internal static class AudioStudioCableChecks
         {
             using (device)
             {
-                if (!IsLabEndpoint(device, DataFlow.Render, RenderName) &&
-                    !IsLabEndpoint(device, DataFlow.Capture, CaptureName))
+                if (!IsLabEndpoint(device, DataFlow.Render, RenderName, WindowsRenderName) &&
+                    !IsLabEndpoint(device, DataFlow.Capture, CaptureName, WindowsCaptureName))
                     continue;
 
                 Console.WriteLine($"{device.DataFlow}: \"{device.ID}\"");
@@ -31,17 +33,17 @@ internal static class AudioStudioCableChecks
             Console.WriteLine("No active Bread Clip lab endpoints found.");
     }
 
-    private static bool IsLabEndpoint(MMDevice device, DataFlow flow, string name) =>
+    private static bool IsLabEndpoint(MMDevice device, DataFlow flow, string name, string windowsName) =>
         device.DataFlow == flow && device.State == DeviceState.Active &&
-        device.FriendlyName.Equals(name, StringComparison.Ordinal);
+        (device.FriendlyName.Equals(name, StringComparison.Ordinal) || device.FriendlyName.Equals(windowsName, StringComparison.Ordinal));
 
     internal static async Task RunAsync(string renderId, string captureId)
     {
         using var endpoints = new MMDeviceEnumerator();
         using var render = endpoints.GetDevice(renderId);
         using var input = endpoints.GetDevice(captureId);
-        if (!IsLabEndpoint(render, DataFlow.Render, RenderName) ||
-            !IsLabEndpoint(input, DataFlow.Capture, CaptureName))
+        if (!IsLabEndpoint(render, DataFlow.Render, RenderName, WindowsRenderName) ||
+            !IsLabEndpoint(input, DataFlow.Capture, CaptureName, WindowsCaptureName))
             throw new InvalidOperationException($"Select the active {RenderName} and {CaptureName} lab endpoints explicitly.");
 
         await CheckPassAsync(render, input, First, Second);
