@@ -34,3 +34,7 @@
 - Found Windows Hypervisor Platform disabled even though Virtual Machine Platform and the host hypervisor were active. Enabled HypervisorPlatform from elevated PowerShell with NoRestart. Windows reported RestartNeeded=True. After reboot, retry the native backend with a clean probe before changing the saved lab.
 
 - Deferred the host restart while the PC is in use. Added and packaged read-only lab endpoint identification for use after the guest driver is installed.
+
+- After the host reboot, the native hypervisor backend started successfully. The accelerated headless guest BreadClip WHP Post Restart booted Microsoft Windows 11 Setup and is saved at the product-key screen. The previous software-emulated VM stays saved. Windows guest licensing, guest installation and live audio testing remain pending.
+
+- Microsoft documents a 90-day Windows 11 Enterprise evaluation with registration and no product key. Evaluation registration or a separately licensed guest is needed to continue from the retail product-key screen.
