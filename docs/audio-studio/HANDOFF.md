@@ -8,7 +8,7 @@ Current milestone: Phase 2, endpoint/session discovery verified and the lab Wave
 - Rollback: use local branch audio-studio-baseline (`d19d526`) or artifacts/audio-studio-source-baseline.zip. This ZIP is a source checkpoint, not an app package.
 - Decisions: use documented Windows/app routing where supported, validate a WaveRT cable before adding system-wide UI, keep advanced processing in user mode, reuse the existing replay clock/buffer/muxer, and require approved fallback destinations for private audio.
 - Open dependencies: The accelerated Enterprise evaluation guest passed the two-pass live WASAPI cable smoke with cyclic WaveRT buffer support. The clean pre-driver snapshot is available. Guest package removal passed. All six default endpoint IDs matched across reinstall. Comparison after removal, snapshot restore, sustained timing, multiple clients, production signing and hardware validation remain open.
-- Known issues and failed checks are in TEST_RESULTS.md. Two of three settled guest transport trials passed. The remaining trial showed an interior dropout. The cause is unknown.
+- Known issues and failed checks are in TEST_RESULTS.md. After a guest restart, six of twelve two-pass transport trials failed. Interior gaps occurred at different capture positions and on both tone pairs. The cause is unknown.
 
 From the source root:
 
