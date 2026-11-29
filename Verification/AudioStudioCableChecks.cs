@@ -130,6 +130,7 @@ internal static class AudioStudioCableChecks
         using var player = new WasapiOut(render, AudioClientShareMode.Shared, true, 50);
         player.PlaybackStopped += (_, args) => Complete(played, args.Exception);
         player.Init(source);
+        var captureStartUtc = DateTimeOffset.UtcNow;
         capture.StartRecording();
         int leadEnd, tailOffset;
         try
@@ -151,7 +152,15 @@ internal static class AudioStudioCableChecks
         if (full || leadEnd % format.BlockAlign != 0 || tailOffset % format.BlockAlign != 0 || offset % format.BlockAlign != 0)
             throw new InvalidDataException("Capture exceeded its bound or contained a partial frame.");
 
-        Validate(buffer.AsSpan(0, offset), leadEnd, tailOffset, isFloat, tones, other);
+        try
+        {
+            Validate(buffer.AsSpan(0, offset), leadEnd, tailOffset, isFloat, tones, other);
+        }
+        catch (InvalidDataException)
+        {
+            Console.Error.WriteLine($"Capture request window (UTC): {captureStartUtc:O} to {DateTimeOffset.UtcNow:O}; verifier PID {Environment.ProcessId}.");
+            throw;
+        }
     }
 
     private static void Complete(TaskCompletionSource completion, Exception? error)
