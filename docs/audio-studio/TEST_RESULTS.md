@@ -30,3 +30,5 @@ Hardware evidence is limited to the local Windows 11 x64 Ryzen/RTX reference PC 
 - The WaveRT teardown patch applied to the pinned source, rebuilt with EWDK 28000.3231 and passed INF validation. Inf2Cat generated a fresh x64 catalog with zero errors and warnings. The unsigned package and two-pass verifier are staged on AudioStudioGuestTestTeardown.viso. Stream shutdown remains untested in the guest.
 
 - The native PCM queue matched a fixed-seed reference FIFO over 10,000 mixed operations. Frame-aligned writes, reads, overflow, underrun, discard and reset were exercised, including output-boundary checks. MSVC /W4 /WX passed. This is a single-threaded queue test. WaveRT callbacks and timing still require guest validation.
+
+- Reproduced the lab driver from a fresh copy of tracked files at Microsoft revision d49bb7d72f3651952b2b6e4ad28d14fe2247eb69. The committed patch applied with git apply --index, the clean EWDK 28000.3231 x64 Debug build passed, and InfVerif /w accepted the result. See artifacts/audio-studio-cable-clean-check/build.log. Signing and catalog generation were off for this build.
