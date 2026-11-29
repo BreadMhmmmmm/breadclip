@@ -59,7 +59,7 @@ internal static class AudioStudioCableChecks
                 client.Initialize(AudioClientShareMode.Shared, flags, duration, 0, format, Guid.Empty);
                 Console.WriteLine($"{name}: accepted {format}");
             }
-            catch (System.Runtime.InteropServices.COMException error)
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or IOException)
             {
                 Console.WriteLine($"{name}: 0x{error.HResult:X8} ({format})");
             }
