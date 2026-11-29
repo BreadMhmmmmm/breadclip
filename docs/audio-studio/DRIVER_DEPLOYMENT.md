@@ -69,3 +69,5 @@ On the subsequent headless resume, UEFI rejected the no-prompt wrapper with “N
 The unsigned SYS, validated INF and generated x64 catalog are in artifacts/audio-studio-cable-prototype/guest-driver-catalog. The read-only E:/BreadClip-Lab/Media/AudioStudioGuestTest.viso stages the package and self-contained verifier. Use them only after Windows setup and a clean guest checkpoint.
 
 After installing the test driver in the isolated guest, run BufferChecks.exe audio-studio-cable list to find the exact render and capture IDs. The command reports only active endpoints with the expected lab names and directions. Use the IDs explicitly for playback and capture. The updated self-contained verifier archive is artifacts/audio-studio-cable-prototype/GuestVerifier-endpoint-list-win-x64.zip.
+
+Use the latest self-contained verifier at artifacts/audio-studio-cable-prototype/GuestVerifier-two-pass-win-x64.zip. The same explicit-ID command now opens two sequential playback/capture runs with distinct tones and checks continuous stereo and silence before and after each run.

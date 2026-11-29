@@ -24,3 +24,5 @@ Hardware evidence is limited to the local Windows 11 x64 Ryzen/RTX reference PC 
 - Retested acceleration with a fresh, diskless and network-disabled VirtualBox probe using the native Windows hypervisor backend. WHvSetupPartition returned E_ACCESSDENIED again. The probe was unregistered, the lab remains saved, and host Memory Integrity stayed enabled.
 
 - The self-contained endpoint-list verifier ran on the host and reported no active lab devices. The existing analyzer self-test passed and invalid arguments exited with status 1. The positive endpoint-list case requires the installed guest driver.
+
+- The two-pass cable verifier built in Release and passed synthetic PCM16 and float32 checks. Fixtures reject a 20 ms aligned dropout, channel leakage, swapped channels, missing tail, unexpected tones from the other run, and audible lead or tail. Actual driver transport remains untested.

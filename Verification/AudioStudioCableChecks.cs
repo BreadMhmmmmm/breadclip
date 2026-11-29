@@ -5,7 +5,8 @@ using NAudio.Wave;
 internal static class AudioStudioCableChecks
 {
     private const int Rate = 48000;
-    private const int LeftHz = 700, RightHz = 1300;
+    private static readonly (int Left, int Right) First = (700, 1300);
+    private static readonly (int Left, int Right) Second = (900, 1700);
     private const string RenderName = "Bread Clip Lab Render";
     private const string CaptureName = "Bread Clip Lab Capture";
 
@@ -43,6 +44,14 @@ internal static class AudioStudioCableChecks
             !IsLabEndpoint(input, DataFlow.Capture, CaptureName))
             throw new InvalidOperationException($"Select the active {RenderName} and {CaptureName} lab endpoints explicitly.");
 
+        await CheckPassAsync(render, input, First, Second);
+        await CheckPassAsync(render, input, Second, First);
+        Console.WriteLine("PASS both WASAPI runs preserved stereo and stayed quiet before playback and after stop.");
+    }
+
+    private static async Task CheckPassAsync(
+        MMDevice render, MMDevice input, (int Left, int Right) tones, (int Left, int Right) other)
+    {
         using var capture = new WasapiCapture(input, true, 50);
         var format = capture.WaveFormat;
         var isFloat = format.Encoding == WaveFormatEncoding.IeeeFloat && format.BitsPerSample == 32;
@@ -67,16 +76,17 @@ internal static class AudioStudioCableChecks
         };
         capture.RecordingStopped += (_, args) => Complete(stopped, args.Exception);
 
-        var tone = Signal();
+        var tone = Signal(tones);
         using var source = new RawSourceWaveStream(new MemoryStream(tone, writable: false), new WaveFormat(Rate, 16, 2));
         using var player = new WasapiOut(render, AudioClientShareMode.Shared, true, 50);
         player.PlaybackStopped += (_, args) => Complete(played, args.Exception);
         player.Init(source);
         capture.StartRecording();
-        int tailOffset;
+        int leadEnd, tailOffset;
         try
         {
             await Task.Delay(250);
+            lock (gate) leadEnd = offset;
             player.Play();
             await played.Task.WaitAsync(TimeSpan.FromSeconds(8));
             player.Stop();
@@ -89,11 +99,10 @@ internal static class AudioStudioCableChecks
             capture.StopRecording();
             await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
-        if (full || tailOffset % format.BlockAlign != 0 || offset % format.BlockAlign != 0)
+        if (full || leadEnd % format.BlockAlign != 0 || tailOffset % format.BlockAlign != 0 || offset % format.BlockAlign != 0)
             throw new InvalidDataException("Capture exceeded its bound or contained a partial frame.");
 
-        Validate(buffer.AsSpan(0, offset), tailOffset, isFloat);
-        Console.WriteLine("PASS explicit WASAPI lab endpoints carried both tones in the correct channels and went quiet after playback stopped.");
+        Validate(buffer.AsSpan(0, offset), leadEnd, tailOffset, isFloat, tones, other);
     }
 
     private static void Complete(TaskCompletionSource completion, Exception? error)
@@ -102,13 +111,13 @@ internal static class AudioStudioCableChecks
         else completion.TrySetException(error);
     }
 
-    private static byte[] Signal(bool swapped = false)
+    private static byte[] Signal((int Left, int Right) tones)
     {
         var data = new byte[Rate * 2 * 4];
         for (var frame = 0; frame < Rate * 2; frame++)
         {
-            Write(frame, 0, swapped ? RightHz : LeftHz);
-            Write(frame, 1, swapped ? LeftHz : RightHz);
+            Write(frame, 0, tones.Left);
+            Write(frame, 1, tones.Right);
         }
         return data;
 
@@ -117,30 +126,48 @@ internal static class AudioStudioCableChecks
                 (short)Math.Round(3200 * Math.Sin(2 * Math.PI * hz * frame / Rate)));
     }
 
-    private static void Validate(ReadOnlySpan<byte> capture, int tailOffset, bool isFloat)
+    private static void Validate(ReadOnlySpan<byte> capture, int leadEnd, int tailOffset, bool isFloat,
+        (int Left, int Right) tones, (int Left, int Right) other)
     {
         var sampleBytes = isFloat ? 4 : 2;
         var stride = 2 * sampleBytes;
-        var block = Rate / 4 * stride;
-        var consecutive = 0;
-        var established = false;
-        for (var start = 0; start + block <= tailOffset; start += block)
+        var block = Rate / 50 * stride; // 20 ms contains whole cycles of all test tones.
+        RequireSilence(capture[..leadEnd], "before playback");
+        RequireSilence(capture[tailOffset..], "after stop");
+
+        var firstGood = -1;
+        var lastGood = -1;
+        var good = 0;
+        for (var start = leadEnd; start + block <= tailOffset; start += block)
         {
             var part = capture.Slice(start, block);
-            var left = Tone(part, 0, LeftHz, isFloat);
-            var right = Tone(part, 1, RightHz, isFloat);
-            var isolated = left > .02 && right > .02 &&
-                Tone(part, 0, RightHz, isFloat) < left / 10 &&
-                Tone(part, 1, LeftHz, isFloat) < right / 10;
-            consecutive = isolated ? consecutive + 1 : 0;
-            established |= consecutive >= 3;
+            if (Tone(part, 0, other.Left, isFloat) > .02 || Tone(part, 1, other.Right, isFloat) > .02)
+                throw new InvalidDataException("Audio from the other playback run was captured.");
+
+            var left = Tone(part, 0, tones.Left, isFloat);
+            var right = Tone(part, 1, tones.Right, isFloat);
+            if (left > .025 && right > .025 &&
+                Tone(part, 0, tones.Right, isFloat) < left / 10 &&
+                Tone(part, 1, tones.Left, isFloat) < right / 10)
+            {
+                if (firstGood < 0) firstGood = start;
+                lastGood = start;
+                good++;
+            }
         }
-        if (!established) throw new InvalidDataException("Three consecutive blocks of isolated stereo signal were not captured.");
-        var tail = capture[tailOffset..];
-        if (tail.Length < block) throw new InvalidDataException("Not enough captured PCM followed render stop.");
-        for (var i = 0; i < tail.Length; i += sampleBytes)
-            if (!(Math.Abs(Read(tail[i..], isFloat)) <= .003))
-                throw new InvalidDataException("The capture endpoint did not settle to silence.");
+
+        // Allow stream startup and drain at the edges. Require at least 1.6 seconds of the two-second signal.
+        if (good < 80 || lastGood - firstGood != (good - 1) * block)
+            throw new InvalidDataException("The isolated stereo signal was too short or contained a dropout or channel leakage.");
+
+        void RequireSilence(ReadOnlySpan<byte> data, string stage)
+        {
+            if (data.Length < block * 5)
+                throw new InvalidDataException($"Less than 100 ms of capture {stage}.");
+            for (var i = 0; i < data.Length; i += sampleBytes)
+                if (!(Math.Abs(Read(data[i..], isFloat)) <= .003))
+                    throw new InvalidDataException($"The capture endpoint was audible {stage}.");
+        }
     }
 
     private static double Tone(ReadOnlySpan<byte> data, int channel, int hz, bool isFloat)
@@ -165,26 +192,44 @@ internal static class AudioStudioCableChecks
 
     internal static void SelfTest()
     {
-        var signal = Signal();
-        var valid = new byte[signal.Length + Rate * 4];
-        signal.CopyTo(valid, 0);
-        Validate(valid, signal.Length, false);
+        const int quiet = Rate / 4 * 4;
+        var signal = Signal(First);
+        var tail = quiet + signal.Length;
+        var valid = new byte[tail + quiet];
+        signal.CopyTo(valid, quiet);
+        Validate(valid, quiet, tail, false, First, Second);
         var floats = new byte[valid.Length * 2];
         for (var i = 0; i < valid.Length; i += 2)
             BinaryPrimitives.WriteSingleLittleEndian(floats.AsSpan(i * 2, 4), Read(valid.AsSpan(i), false));
-        Validate(floats, signal.Length * 2, true);
-        Reject(valid.AsSpan(0, signal.Length), signal.Length);
-        Signal(swapped: true).CopyTo(valid, 0);
-        Reject(valid, signal.Length);
-        signal.CopyTo(valid, 0);
-        signal.AsSpan(0, Rate * 4).CopyTo(valid.AsSpan(signal.Length));
-        Reject(valid, signal.Length);
-        Console.WriteLine("PASS cable signal analysis accepts isolated PCM16/float and rejects swapped channels, missing tail and stale audio.");
+        Validate(floats, quiet * 2, tail * 2, true, First, Second);
+        Reject(valid.AsSpan(0, tail), quiet, tail);
+        Signal((First.Right, First.Left)).CopyTo(valid, quiet);
+        Reject(valid, quiet, tail);
+        signal.CopyTo(valid, quiet);
+        valid.AsSpan(quiet + Rate * 4, Rate / 50 * 4).Clear();
+        Reject(valid, quiet, tail);
+        signal.CopyTo(valid, quiet);
+        for (var i = quiet; i < tail; i += 4)
+            valid.AsSpan(i, 2).CopyTo(valid.AsSpan(i + 2, 2));
+        Reject(valid, quiet, tail);
+        signal.CopyTo(valid, quiet);
+        Signal(Second).AsSpan(0, Rate / 50 * 4).CopyTo(valid.AsSpan(quiet + Rate * 4));
+        Reject(valid, quiet, tail);
+        signal.CopyTo(valid, quiet);
+        signal.AsSpan(0, quiet).CopyTo(valid.AsSpan(tail));
+        Reject(valid, quiet, tail);
+        valid.AsSpan(tail).Clear();
+        signal.AsSpan(0, quiet).CopyTo(valid);
+        Reject(valid, quiet, tail);
+        valid.AsSpan(0, quiet).Clear();
+        Signal(Second).CopyTo(valid, quiet);
+        Validate(valid, quiet, tail, false, Second, First);
+        Console.WriteLine("PASS cable analyzer rejects dropouts, leakage, swapped channels and stale audio across playback runs.");
     }
 
-    private static void Reject(ReadOnlySpan<byte> data, int tailOffset)
+    private static void Reject(ReadOnlySpan<byte> data, int lead, int tail)
     {
-        try { Validate(data, tailOffset, false); }
+        try { Validate(data, lead, tail, false, First, Second); }
         catch (InvalidDataException) { return; }
         throw new InvalidOperationException("Invalid cable signal passed the fixture.");
     }
