@@ -46,6 +46,19 @@ int main()
     for (unsigned i = 0; i < 2 * frame; ++i)
         assert(output[i] == 0);
 
+    // Equal render and capture rates still need headroom when callbacks arrive in batches.
+    constexpr unsigned period = Queue::BytesPerSecond / 100;
+    queue.Clear();
+    queue.Write(input.data(), period);
+    queue.Read(output.data(), 2 * period);
+    queue.Write(input.data() + period, period);
+    assert(memcmp(output.data(), input.data(), period) == 0);
+    for (unsigned i = period; i < 2 * period; ++i)
+        assert(output[i] == 0);
+    queue.Read(output.data(), period);
+    assert(memcmp(output.data(), input.data() + period, period) == 0);
+    std::cout << "PASS: capture ahead of render inserts silence despite equal aggregate movement.\n";
+
     std::mt19937 random(0x4252434c);
     std::deque<unsigned char> reference;
     for (unsigned step = 0; step < 10000; ++step)
