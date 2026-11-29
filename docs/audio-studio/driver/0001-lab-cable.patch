@@ -61,10 +61,10 @@ index 5365603..5fe78d8 100644
      },
 diff --git a/audio/simpleaudiosample/Source/Inc/BreadClipPcmQueue.h b/audio/simpleaudiosample/Source/Inc/BreadClipPcmQueue.h
 new file mode 100644
-index 0000000..a743493
+index 0000000..13f3064
 --- /dev/null
 +++ b/audio/simpleaudiosample/Source/Inc/BreadClipPcmQueue.h
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,61 @@
 +// Bread Clip lab cable. The adapter serializes access to this queue.
 +#pragma once
 +
@@ -78,6 +78,8 @@ index 0000000..a743493
 +    static constexpr unsigned BytesPerSecond = SampleRate * FrameBytes;
 +    // shortcut: 40 ms fixed PCM16 stereo queue, replace when the lab proves clock and latency requirements.
 +    static constexpr unsigned Capacity = BytesPerSecond * 40 / 1000;
++
++    unsigned BytesQueued() const { return used; }
 +
 +    void Clear()
 +    {
@@ -125,10 +127,10 @@ index 0000000..a743493
 +    unsigned char storage[Capacity];
 +};
 diff --git a/audio/simpleaudiosample/Source/Inc/common.h b/audio/simpleaudiosample/Source/Inc/common.h
-index 2d2db7d..98d7dc0 100644
+index 2d2db7d..ce03c36 100644
 --- a/audio/simpleaudiosample/Source/Inc/common.h
 +++ b/audio/simpleaudiosample/Source/Inc/common.h
-@@ -245,6 +245,16 @@ DEFINE_GUID(IID_IAdapterCommon,
+@@ -245,6 +245,21 @@ DEFINE_GUID(IID_IAdapterCommon,
  ///////////////////////////////////////////////////////////////////////////////
  // IAdapterCommon
  //
@@ -140,12 +142,17 @@ index 2d2db7d..98d7dc0 100644
 +    BreadClipPcmQueue Queue;
 +    bool RenderRunning = false;
 +    bool CaptureRunning = false;
++#if DBG
++    ULONGLONG CaptureQueueUnderrunBytes = 0;
++    ULONGLONG CaptureRingSkippedBytes = 0;
++    ULONGLONG RenderFullWrapBytes = 0;
++#endif
 +};
 +
  DECLARE_INTERFACE_(IAdapterCommon, IUnknown)
  {
      STDMETHOD_(NTSTATUS,        Init) 
-@@ -456,6 +466,7 @@ DECLARE_INTERFACE_(IAdapterCommon, IUnknown)
+@@ -456,6 +471,7 @@ DECLARE_INTERFACE_(IAdapterCommon, IUnknown)
          _In_        BOOL                bEnable
      );
  
@@ -348,7 +355,7 @@ index 7c19130..1bb98de 100644
  
      return ntStatus;
 diff --git a/audio/simpleaudiosample/Source/Main/minwavertstream.cpp b/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
-index c189c93..b2b96b1 100644
+index c189c93..c3b30c2 100644
 --- a/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
 +++ b/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
 @@ -33,11 +33,30 @@ Return Value:
@@ -1377,7 +1384,7 @@ index c189c93..b2b96b1 100644
      // Increment the DMA position by the number of bytes displaced since the last
      // call to UpdatePosition() and ensure we properly wrap at buffer length.
      //
-@@ -1389,71 +992,63 @@ VOID CMiniportWaveRTStream::UpdatePosition
+@@ -1389,71 +992,92 @@ VOID CMiniportWaveRTStream::UpdatePosition
  
  //=============================================================================
  #pragma code_seg()
@@ -1407,6 +1414,15 @@ index c189c93..b2b96b1 100644
 +
 +    KeAcquireSpinLockAtDpcLevel(&cable->Lock);
 +    cable->Queue.Discard(static_cast<unsigned>(min(skipped, BreadClipPcmQueue::Capacity)));
++#if DBG
++    if (cable->RenderRunning)
++    {
++        cable->CaptureRingSkippedBytes += skipped;
++        const ULONG queued = cable->Queue.BytesQueued();
++        if (keep > queued)
++            cable->CaptureQueueUnderrunBytes += keep - queued;
++    }
++#endif
 +    cable->Queue.Read(m_pDmaBuffer + offset, first);
 +    cable->Queue.Read(m_pDmaBuffer, keep - first);
 +    KeReleaseSpinLockFromDpcLevel(&cable->Lock);
@@ -1430,6 +1446,9 @@ index c189c93..b2b96b1 100644
 -        ByteDisplacement -= runWrite;
 +        if (bytes >= m_ulDmaBufferSize)
 +        {
++#if DBG
++            cable->RenderFullWrapBytes += bytes;
++#endif
 +            // The producer may have overwritten the elapsed interval after a full wrap.
 +            cable->Queue.Clear();
 +        }
@@ -1481,11 +1500,28 @@ index c189c93..b2b96b1 100644
 +    KIRQL oldIrql;
 +    KeAcquireSpinLock(&cable->Lock, &oldIrql);
 +    cable->Queue.Clear();
++#if DBG
++    const auto underrun = cable->CaptureQueueUnderrunBytes;
++    const auto skipped = cable->CaptureRingSkippedBytes;
++    const auto wrapped = cable->RenderFullWrapBytes;
++    if (m_bCapture && running)
++    {
++        cable->CaptureQueueUnderrunBytes = 0;
++        cable->CaptureRingSkippedBytes = 0;
++        cable->RenderFullWrapBytes = 0;
++    }
++#endif
 +    if (m_bCapture)
 +        cable->CaptureRunning = running;
 +    else
 +        cable->RenderRunning = running;
 +    KeReleaseSpinLock(&cable->Lock, oldIrql);
++#if DBG
++    if (m_bCapture && !running)
++        DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL,
++            "BreadClipCable: capture underrun=%llu ring skipped=%llu render full wrap=%llu bytes\n",
++            underrun, skipped, wrapped);
++#endif
  }
  
  //=============================================================================
@@ -1496,7 +1532,7 @@ index c189c93..b2b96b1 100644
  CMiniportWaveRTStream::SetContentId
  (
      _In_  ULONG                   contentId,
-@@ -1481,64 +1076,25 @@ Return Value:
+@@ -1481,64 +1105,25 @@ Return Value:
  
      DPF_ENTER(("[CMiniportWaveRT::SetContentId]"));
  
@@ -1577,7 +1613,7 @@ index c189c93..b2b96b1 100644
  } // SetContentId
  
  //=============================================================================
-@@ -1550,10 +1106,6 @@ TimerNotifyRT
+@@ -1550,10 +1135,6 @@ TimerNotifyRT
      _In_opt_  PVOID        DeferredContext
  )
  {
@@ -1588,7 +1624,7 @@ index c189c93..b2b96b1 100644
      UNREFERENCED_PARAMETER(Timer);
  
      _IRQL_limited_to_(DISPATCH_LEVEL);
-@@ -1568,46 +1120,31 @@ TimerNotifyRT
+@@ -1568,46 +1149,31 @@ TimerNotifyRT
      KIRQL oldIrql;
      KeAcquireSpinLock(&_this->m_PositionSpinLock, &oldIrql);
  
@@ -1649,7 +1685,7 @@ index c189c93..b2b96b1 100644
      {
          //Event type: eMINIPORT_GLITCH_REPORT
          //Parameter 1: Current linear buffer position 
-@@ -1621,29 +1158,13 @@ TimerNotifyRT
+@@ -1621,29 +1187,13 @@ TimerNotifyRT
                                      0); 
      }
  
