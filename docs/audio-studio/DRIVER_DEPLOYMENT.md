@@ -71,3 +71,22 @@ The unsigned SYS, validated INF and generated x64 catalog are in artifacts/audio
 After installing the test driver in the isolated guest, run BufferChecks.exe audio-studio-cable list to find the exact render and capture IDs. The command reports only active endpoints with the expected lab names and directions. Use the IDs explicitly for playback and capture. The updated self-contained verifier archive is artifacts/audio-studio-cable-prototype/GuestVerifier-endpoint-list-win-x64.zip.
 
 Use the latest self-contained verifier at artifacts/audio-studio-cable-prototype/GuestVerifier-two-pass-win-x64.zip. The same explicit-ID command now opens two sequential playback/capture runs with distinct tones and checks continuous stereo and silence before and after each run.
+
+## Guest-only install and rollback
+
+After the host restart, retest the native backend. In a working disposable Windows x64 guest, take a clean powered-off snapshot before enabling guest test signing or trusting a test certificate. Record the default playback, capture and communications devices. Attach the read-only AudioStudioGuestTestTwoPass.viso and copy its Driver folder to a new writable guest directory. Extract the verifier ZIP beside it. Keep host sharing and microphone passthrough disabled.
+
+1. Enable test signing in the lab guest only and restart the guest. If guest policy prevents this, stop and use a suitable isolated guest. Keep host boot and code-integrity settings untouched. [Microsoft test-signing requirements](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/the-testsigning-boot-configuration-option)
+2. In the guest, use a dedicated code-signing certificate with the private key kept in the guest. Trust its public certificate in the guest. Use SignTool to sign SimpleAudioSample.sys with SHA-256, regenerate simpleaudiosample.cat with Inf2Cat for 10_GE_X64, then sign that catalog with SHA-256. Signing the SYS first keeps the catalog hash consistent. [Microsoft test-signing packages](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/test-signing-driver-packages)
+3. In an elevated guest shell, use DevGen from the matching kit, then stage and install the package:
+
+   ~~~powershell
+   devgen /add /bus ROOT /hardwareid 'ROOT\BreadClipLabCable'
+   pnputil /add-driver .\Driver\SimpleAudioSample.inf /install
+   ~~~
+
+   Record the instance ID DevGen prints and the published INF name (oemNN.inf) from PnPUtil. Confirm those IDs belong to the Bread Clip Lab Cable before proceeding. [DevGen](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/devgen-command-syntax) · [PnPUtil](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/pnputil-command-syntax)
+4. Confirm the driver is started and the recorded Windows defaults are unchanged. Run BufferChecks.exe audio-studio-cable list, then run the two-pass smoke with the explicit render and capture IDs. Record failures and negotiated formats before changing any endpoint settings.
+5. For rollback, close the verifier and any apps using the endpoints. Run pnputil /remove-device with the captured lab instance ID, then pnputil /delete-driver with the captured oemNN.inf and /uninstall. Check that the lab endpoints vanished and the original defaults still match. Restore the clean snapshot to reverse guest test-signing and certificate changes, including after an incomplete install. Avoid deleting a driver by its sample filename alone.
+
+The host verified that VirtualBox recognizes the new VISO as read-only and that the ZIP includes the verifier and its runtime. Guest attachment, signing, installation, rollback and live audio remain untested.
