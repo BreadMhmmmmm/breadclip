@@ -126,7 +126,7 @@ Low CPU/RAM/GPU is the top priority.
 
 ## 8. Change log
 
-- Audio Studio on `feature/audio-studio`: local source checkpoint `d19d526`, public Sonar parity audit, baseline reference measurements and verified read-only Core Audio discovery. No persistent processing or third-party dependency added. The single-pair WaveRT lab cable now builds with EWDK 28000.3231, and deterministic native queue checks passed. Guest driver proof, engine integration and production qualification are open. See [Audio Studio handoff](docs/audio-studio/HANDOFF.md).
+- Audio Studio on `feature/audio-studio`: local source checkpoint `d19d526`, public Sonar parity audit, baseline reference measurements and verified read-only Core Audio discovery. No persistent processing or third-party dependency added. The single-pair WaveRT lab cable now builds with EWDK 28000.3231, and deterministic native queue checks passed. The isolated guest carried real stereo PCM. Reinstall preserved all six default endpoint IDs, but an intermittent audio gap remains. Sustained transport, engine integration and production qualification are open. See [Audio Studio handoff](docs/audio-studio/HANDOFF.md).
 
 - 0.336.0-preview: Main-window reveal explicitly restores minimized state, raises the HWND and requests foreground activation so tray/second-instance return refreshes Alt+Tab MRU. A one-time taskbar flash indicates Windows-denied activation. Native UI checks passed background-to-foreground, minimize/restore, hide/show and maximized-state cases.
 
@@ -283,7 +283,7 @@ Low CPU/RAM/GPU is the top priority.
 
 ### Prior backlog
 
-- [ ] Audio Studio: validate a real render/capture virtual cable in a disposable Windows guest with WDK/EWDK before connecting routing, DSP or replay. See [milestones](docs/audio-studio/IMPLEMENTATION_PLAN.md).
+- [ ] Audio Studio: isolate the intermittent gap and validate sustained render/capture transport in the Windows guest before connecting routing, DSP or replay. See [milestones](docs/audio-studio/IMPLEMENTATION_PLAN.md).
 
 - [x] Backup zip made (see change log). [x] Release build + default suite verified (87/87).
 - [x] Created a local source baseline commit. Build artifacts, SDK/tool binaries, and gameplay evidence were left outside the checkpoint using explicit staging.
