@@ -1,0 +1,120 @@
+namespace InstantReplay.Tray;
+
+internal sealed partial class RecorderWindow
+{
+    private async Task ChangeClipsFolderAsync()
+    {
+        if (!_canConfigure || !CanChangeClipsDirectory) return;
+        using var dialog = ClipFolderPicker.Create(_context.ClipsDirectory);
+        if (dialog.ShowDialog(this) == DialogResult.OK)
+            await _context.ChangeClipsDirectoryAsync(dialog.SelectedPath);
+    }
+    private readonly RoundedButton _customisationNav = new RoundedButton("Customisation").WithIcon("\uE790");
+    private readonly RoundedButton _arrangeHome = new RoundedButton("Edit widgets") { Name = "ArrangeHomeLayout", Borderless = true }.WithIcon("\uE70F", true);
+    private HomeScreenEditor? _homeEditor;
+    private readonly CustomisationPage _customisationPage;
+    private LatestClipWindow? _latestWindow;
+    private bool _applyingLayout;
+    private string NavigationTitle(Control? page)
+    {
+        if (page == _editorPage) return "Edit clip";
+        if (page == _settingsPage) return "Settings";
+        if (page == _customisationPage) return "Customisation";
+        if (page == _storagePage) return "Storage";
+        if (page == _dashboard) return "Bread Clip";
+        return page == _helpPage ? "Help & shortcuts" : "Clips";
+    }
+    private RoundedButton SidebarButtonFor(Control? page)
+    {
+        var clips = page == _libraryPage || page == _editorPage;
+        return page == _helpPage ? _helpNav : page == _customisationPage ? _customisationNav : page == _settingsPage ? _settingsNav : clips ? _clipsNav : _homeNav;
+    }
+    private void HighlightNavigation(Control page)
+    {
+        var clips=page==_libraryPage || page==_editorPage;
+        _settingsNav.Emphasized=page==_settingsPage;_homeNav.Emphasized=page==_dashboard || page==_storagePage;
+        _clipsNav.Emphasized=clips;_helpNav.Emphasized=page==_helpPage;_customisationNav.Emphasized=page==_customisationPage;
+        _sidebar.Select(SidebarButtonFor(page));
+    }
+    private void WindowsAppearanceChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs args)
+    {
+        if (IsDisposed || _disposingResources || !IsHandleCreated) return;
+        try { BeginInvoke(() => { if (!IsDisposed && !_disposingResources && _context.Appearance.Theme == AppTheme.System) { _transition.ResetPalette(); WindowTheme.Configure(_context.Appearance); } }); }
+        catch (InvalidOperationException) { }
+    }
+    private void AppearanceChanged()
+    {
+        if (IsDisposed || _disposingResources) return;
+        if (_changingLibraryView) { SyncLibraryViews(updateGallery: false); return; }
+        if (!_applyingLayout) _transition.ResetPalette();
+        SyncLibraryViews(); FilterGallery();
+        ApplyHomePreview(_homeEditor is { Editing: true } edit ? edit.Draft with { Theme = _context.Appearance.Theme, Accent = _context.Appearance.Accent, Background = _context.Appearance.Background } : _context.Appearance); _customisationPage.Reload();
+    }
+    private void ApplyHomeLayout(AppearancePreferences preferences)
+    {
+        AnimateLayoutChange(() =>
+        {
+            _applyingLayout = true;
+            try { _context.SetAppearance(preferences); }
+            catch (Exception error) { ReportError("home_layout_save_failed", error); }
+            finally { _applyingLayout = false; }
+        });
+    }
+    private async Task ArrangeHomeAsync()
+    {
+        await Navigate(_dashboard); await _transition.Completion;
+        if (_homeEditor is { Editing: true }) _homeEditor.Finish(false); else _homeEditor?.Begin();
+    }
+    private void BuildHomeEditor()
+    {
+        _arrangeHome.IconPainter = (graphics, bounds, color) =>
+        {
+            var icon = Rectangle.Inflate(bounds, -4, -4);
+            icon.Offset(0, -1);
+            AppIcons.Draw(graphics, "\uE70F", icon, color);
+        };
+        _contentHost.Controls.Add(_arrangeHome);
+        _dashboard.Layout += (_, _) => PositionWidgetEditButton();
+        _dashboard.VisibleChanged += (_, _) => PositionWidgetEditButton();
+        _homeEditor = new HomeScreenEditor(_contentHost, _dashboard, () => _context.Appearance, ApplyHomePreview,
+            preferences =>
+            {
+                try { _context.SetAppearance(preferences); return true; }
+                catch (Exception error) { ReportError("home_layout_save_failed", error); return false; }
+            });
+        _homeEditor.EditingChanged += () =>
+        {
+            _arrangeHome.Emphasized = _homeEditor.Editing;
+            _arrangeHome.AccessibleDescription = _homeEditor.Editing ? "Done saves your Home layout; Escape cancels." : "Rearrange the widgets in the Home panel.";
+        };
+        _dashboard.VisibleChanged += (_, _) => { if (!_dashboard.Visible && _homeEditor.Editing) _homeEditor.Finish(true); };
+        Resize += (_, _) => _homeEditor.RefreshVisibility();
+        VisibleChanged += (_, _) => _homeEditor.RefreshVisibility();
+    }
+    private void PositionWidgetEditButton()
+    {
+        if (!_dashboard.Visible) return;
+        var column = _dashboard.HomeWidgets;
+        var topRight = _contentHost.PointToClient((column.Visible ? column : _dashboard).PointToScreen(
+            new Point(column.Visible ? column.Width : _dashboard.Width, 0)));
+        _arrangeHome.AutoSize = false;
+        _arrangeHome.MinimumSize = Size.Empty;
+        var size = UiScale.Px(28, 23);
+        _arrangeHome.SetBounds(topRight.X - size - 4, Math.Max(0, topRight.Y - size - 4), size, size);
+        _arrangeHome.BringToFront();
+        _homeEditor?.PositionAddButton(_arrangeHome.Bounds);
+    }
+    private void ApplyHomePreview(AppearancePreferences preferences)
+    {
+        _dashboard.Configure(preferences);
+    }
+    internal void ShowLatestClipWindow()
+    {
+        if (_latestWindow is not null)
+        { if (_latestWindow.WindowState == FormWindowState.Minimized) _latestWindow.WindowState = FormWindowState.Normal; _latestWindow.Activate(); return; }
+        var window = _latestWindow = new LatestClipWindow(_context.ClipsDirectory, _context.ReportUiError);
+        window.EditRequested += clip => { _context.ShowWindow(); OpenClip(clip); };
+        window.FormClosed += (_, _) => _latestWindow = null;
+        window.Show();
+    }
+}

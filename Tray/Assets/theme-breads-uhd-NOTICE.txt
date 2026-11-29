@@ -1,0 +1,14 @@
+Generated with the built-in image_gen tool, 20 November 2026.
+References: theme-mascots.png, quality-toast.png, blurple-mascots.png.
+Four columns, four rows, in this order:
+Breadify, OLED, Blurple, Blurple Night;
+Matcha, Rose milk, Tidal, Espresso;
+Daylight, Canvas, After hours, Porcelain;
+Night toast, Original, empty, empty.
+
+Intent: realistic bread inspirations for the corresponding pixel mascots when
+recording quality is set to 4K. The tool returned 1254 x 1254 pixels, despite
+the requested 4096 x 4096. The PNG retains its generated transparent alpha.
+
+Final edit prompt:
+Edit target: this production bread sprite atlas. Keep exact same fourteen realistic bread identities colors and exact four-by-four grid positions. Correct background extraction: REMOVE ALL background entirely, including white checker pattern, glow, shadows and any checkerboard. Pure transparent alpha 0 outside bread and alpha255 opaque bread. Background MUST NOT be painted checkerboard. Breads must not touch cell edges; shrink each object to 75% cell size, centered so all fit completely in own exact equal grid cells. Output 4096x4096 high resolution square PNG transparent background. No other changes.

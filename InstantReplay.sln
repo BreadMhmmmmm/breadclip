@@ -1,0 +1,40 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "InstantReplay.Core", "Core\InstantReplay.Core.csproj", "{B13728DA-EE7F-4421-B485-8E315BADC709}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "InstantReplay.Poc", "InstantReplay.Poc.csproj", "{F8A16BC1-810E-460A-B56C-0E05FBD0F58F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "InstantReplay.Tray", "Tray\InstantReplay.Tray.csproj", "{13A4FB9C-51A8-42CD-9E1D-6508E497A602}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BufferChecks", "Verification\BufferChecks.csproj", "{B9007849-29E2-4224-BE1A-8152A68E05BA}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B13728DA-EE7F-4421-B485-8E315BADC709}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B13728DA-EE7F-4421-B485-8E315BADC709}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B13728DA-EE7F-4421-B485-8E315BADC709}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B13728DA-EE7F-4421-B485-8E315BADC709}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F8A16BC1-810E-460A-B56C-0E05FBD0F58F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F8A16BC1-810E-460A-B56C-0E05FBD0F58F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F8A16BC1-810E-460A-B56C-0E05FBD0F58F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F8A16BC1-810E-460A-B56C-0E05FBD0F58F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{13A4FB9C-51A8-42CD-9E1D-6508E497A602}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{13A4FB9C-51A8-42CD-9E1D-6508E497A602}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{13A4FB9C-51A8-42CD-9E1D-6508E497A602}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{13A4FB9C-51A8-42CD-9E1D-6508E497A602}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B9007849-29E2-4224-BE1A-8152A68E05BA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B9007849-29E2-4224-BE1A-8152A68E05BA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B9007849-29E2-4224-BE1A-8152A68E05BA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B9007849-29E2-4224-BE1A-8152A68E05BA}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

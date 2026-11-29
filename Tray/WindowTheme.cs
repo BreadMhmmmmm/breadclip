@@ -1,0 +1,1937 @@
+using System.Drawing.Drawing2D;
+
+using System.Runtime.InteropServices;
+
+
+
+namespace InstantReplay.Tray;
+
+
+
+internal static partial class WindowTheme
+
+{
+
+    internal static Color Background { get; private set; } = Color.FromArgb(13, 14, 16);
+
+    internal static Color Shell { get; private set; } = Color.FromArgb(16, 17, 19);
+
+    internal static Color Surface { get; private set; } = Color.FromArgb(22, 23, 26);
+
+    internal static Color SurfaceLight { get; private set; } = Color.FromArgb(35, 38, 43);
+
+    internal static Color EdgeLight { get; private set; } = Color.FromArgb(71, 74, 79);
+
+    internal static Color Raised { get; private set; } = Color.FromArgb(30, 31, 35);
+
+    internal static Color DeckTop { get; private set; } = Color.FromArgb(43, 44, 49);
+
+    internal static Color DeckBottom { get; private set; } = Color.FromArgb(27, 28, 32);
+
+    internal static Color Input { get; private set; } = Color.FromArgb(26, 27, 31);
+
+    internal static Color HoverSurface { get; private set; } = Color.FromArgb(29, 30, 34);
+
+    internal static Color Border { get; private set; } = Color.FromArgb(40, 40, 44);
+
+    internal static Color BorderHover { get; private set; } = Color.FromArgb(52, 52, 58);
+
+    internal static Color InputBorder { get; private set; } = Color.FromArgb(42, 42, 47);
+
+    internal static Color Text { get; private set; } = Color.FromArgb(247, 247, 248);
+
+    internal static Color Secondary { get; private set; } = Color.FromArgb(167, 167, 176);
+
+    internal static Color Muted { get; private set; } = Color.FromArgb(115, 115, 125);
+
+    internal static Color Accent { get; private set; } = Color.FromArgb(226, 179, 111);
+
+    internal static Color ToastLight { get; private set; } = Color.FromArgb(248, 212, 153);
+
+    internal static Color ToastCrust { get; private set; } = Color.FromArgb(207, 151, 78);
+
+    internal static Color AccentHover { get; private set; } = Color.FromArgb(241, 201, 139);
+
+    internal static Color AccentPressed { get; private set; } = Color.FromArgb(197, 146, 79);
+
+    internal static Color AccentSelected { get; private set; } = Color.FromArgb(239, 198, 141);
+
+    internal static Color AccentForeground { get; private set; } = Color.FromArgb(10, 10, 11);
+
+    internal static Color AccentSurface { get; private set; } = Color.FromArgb(31, Accent);
+
+    internal static Color AccentBorder { get; private set; } = Color.FromArgb(71, Accent);
+
+    internal static Color ChartSecondary { get; private set; } = Color.FromArgb(165, 122, 70);
+
+    internal static Color ProgressTrack { get; private set; } = Color.FromArgb(36, 36, 42);
+
+    internal static Color StatusBackground { get; private set; } = Color.FromArgb(8, 8, 9);
+
+    internal static Color StatusBorder { get; private set; } = Color.FromArgb(29, 29, 33);
+
+    internal static Color Success { get; private set; } = Color.FromArgb(72, 209, 122);
+
+    internal static Color Danger { get; private set; } = Color.FromArgb(239, 112, 110);
+
+    internal static Color Information { get; private set; } = Color.FromArgb(121, 169, 245);
+
+    internal static Color ToastForeground { get; private set; } = Color.FromArgb(37, 32, 24);
+
+    internal static Color TimelineBackground { get; private set; } = Color.FromArgb(13, 14, 16);
+
+    internal static Color TimelineSurface { get; private set; } = Color.FromArgb(22, 23, 26);
+
+    internal static Color TimelineText { get; private set; } = Color.FromArgb(247, 247, 248);
+
+    internal static Color TimelineSecondary { get; private set; } = Color.FromArgb(167, 167, 176);
+
+    internal static Color TimelineMuted { get; private set; } = Color.FromArgb(150, 150, 157);
+
+    internal static Color TimelineBorder { get; private set; } = Color.FromArgb(58, 60, 65);
+
+    internal static Color TimelineAccent { get; private set; } = Color.FromArgb(226, 179, 111);
+
+    internal static Color TimelinePlayhead { get; private set; } = Color.FromArgb(248, 212, 153);
+
+    internal static Color MediaBackground { get; private set; } = Color.Black;
+
+    internal const int FeedbackDuration = MotionTokens.FeedbackMs;
+
+    internal const int NavigationDuration = MotionTokens.RouteMs;
+
+    internal const int PressDuration = MotionTokens.PressMs;
+
+    internal const int PanelRadius = 12;
+
+    internal static Color RecordingBorder=>Blend(Accent, AccentPressed, .35);
+
+    internal static Color RecordingActive=>Accent;
+
+    internal static void DrawPanel(Graphics graphics, Rectangle bounds, double hover = 0, bool focused = false, int radius = PanelRadius,double opacity=1)
+
+    {
+
+        if (bounds.Width < 2 || bounds.Height < 2 || opacity<=0) return;
+
+        Color Fade(Color color)=>Color.FromArgb((int)Math.Round(color.A*Math.Clamp(opacity,0,1)),color);
+
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
+        if (Light && !SystemInformation.HighContrast)
+
+        {
+
+            var card = new RectangleF(bounds.X + .5f, bounds.Y + .5f, Math.Max(1, bounds.Width - 1), Math.Max(1, bounds.Height - 2.5f));
+
+            var shadow = card; shadow.Offset(0, 1.5f);
+
+            using var shadowShape = Round(shadow, radius); using var shade = new SolidBrush(Fade(Color.FromArgb(6, 20, 25, 32))); graphics.FillPath(shade, shadowShape);
+
+            using var paperShape = Round(card, radius); using var paper = new LinearGradientBrush(card, Fade(SurfaceLight), Fade(Blend(Surface, HoverSurface, hover * .3)), 90f);
+
+            graphics.FillPath(paper, paperShape); using var rule = new Pen(Fade(focused ? AccentSelected : Blend(Border, BorderHover, hover))); graphics.DrawPath(rule, paperShape); return;
+
+        }
+
+        using var shape = Round(bounds, radius);
+
+        using var fill = new LinearGradientBrush(bounds, Fade(Blend(SurfaceLight, BorderHover, hover * .35)), Fade(Blend(Surface, HoverSurface, hover)), 105f);
+
+        graphics.FillPath(fill, shape);
+
+        using var edge = new Pen(Fade(focused ? AccentSelected : Blend(Border, BorderHover, hover))); graphics.DrawPath(edge, shape);
+
+        if (!focused)
+
+        {
+
+            using var light = new LinearGradientBrush(bounds, Fade(Blend(EdgeLight, Secondary, hover * .15)), Color.FromArgb(0, EdgeLight), 90f);
+
+            using var highlight = new Pen(light); graphics.DrawPath(highlight, shape);
+
+        }
+
+    }
+
+
+
+    // Child HWNDs sample the same owner-relative surface, including WM_PRINT.
+
+    // No offscreen bitmaps or flat rectangular patches within the capture toolbar.
+
+    internal static void PaintCanvas(Graphics graphics, Control control, Color fallback, Control? owner = null, bool sampleOwner = true)
+
+    {
+
+        // A transparent child must preserve the pixels beneath its HWND. SourceCopy
+        // with an alpha-zero brush is treated as black by some native paint paths;
+        // let the owning surface paint through instead of clearing it first.
+        if (fallback.A == byte.MaxValue) ClearCanvas(graphics, fallback);
+
+        if (sampleOwner && owner is null)
+
+            for (var parent = control.Parent; parent is not null; parent = parent.Parent)
+
+                if (parent is LatestClipView { DeckSurface: true } or EditorToolGroup or RecordingDurationDial or RecordingChoiceSlider or RecordingDisplayTile or RecordingQualityTile or RecordingField { StackGameOnly: true } or RecordingToolbar or FormSection or PreviewEditor or DashboardUtilityBand or NavigationSidebar || parent is AudioDevicesCard card && (!card.Compact || card.Parent is not DashboardUtilityBand)) { owner = parent; break; }
+
+        if (owner is FormSection { DrawSurface: false } flatSection)
+
+        {
+
+            ClearCanvas(graphics, flatSection.Parent?.BackColor ?? WindowTheme.Surface);
+
+            return;
+
+        }
+
+        if (owner is null || owner.Width < 2 || owner.Height < 2) return;
+
+        var offset = Point.Empty;
+
+        if (control.Parent == owner.Parent) offset = new Point(control.Left - owner.Left, control.Top - owner.Top);
+
+        else for (var node = control; node is not null && node != owner; node = node.Parent) offset.Offset(node.Left, node.Top);
+
+        if (owner is RecordingToolbar && !SystemInformation.HighContrast)
+        {
+            // RecordingToolbar.PaintSurface blits opaque pixels from its cached DIB over the full clip rect.
+        }
+        else if (owner is RecordingToolbar) ClearCanvas(graphics, Background);
+
+        var state = graphics.Save();
+
+        graphics.TranslateTransform(-offset.X, -offset.Y);
+
+        if (owner is LatestClipView latest && latest.DeckSurface) latest.PaintDeckSurface(graphics);
+        else if (owner is WaveformTimeline timeline) timeline.PaintAudioRailSurface(graphics);
+
+        else if (owner is NavigationSidebar sidebar){if(sidebar.Segmented)sidebar.PaintSegmentedSurface(graphics);else sidebar.PaintSidebarSurface(graphics);}
+
+        else if (owner is EditorToolGroup toolGroup) toolGroup.PaintSurface(graphics);
+
+        else if (owner is RecordingToolbar toolbar) toolbar.PaintSurface(graphics, paintChrome: false);
+
+        else if(owner is RecordingDurationDial dial) dial.PaintSurface(graphics,animated:false);
+
+        else if(owner is RecordingChoiceSlider sliderTile) sliderTile.PaintSurface(graphics);
+
+        else if(owner is RecordingDisplayTile displayTile) displayTile.PaintSurface(graphics);
+
+        else if(owner is RecordingQualityTile qualityTile) qualityTile.PaintSurface(graphics);
+
+        else if(owner is RecordingField { StackGameOnly: true } stackField) stackField.PaintStackGameOnlySurface(graphics);
+
+        else if (owner is DashboardTile tile) tile.PaintSurface(graphics);
+        else if (owner is SystemSpecsCard specs) specs.PaintSurface(graphics);
+
+        else if (owner is DashboardUtilityBand band) band.PaintSurface(graphics);
+
+        else if(owner is AudioDevicesCard audio)audio.PaintSurface(graphics);
+
+        else if (owner is FormSection section && section.Parent?.Parent is PreferenceViewport) section.PaintSurface(graphics);
+        else DrawPanel(graphics, new Rectangle(0, 0, owner.Width - 1, owner.Height - 1));
+
+        graphics.Restore(state);
+
+    }
+
+
+
+    internal static Color Blend(Color from, Color to, double progress)
+
+    {
+
+        progress = Math.Clamp(progress, 0, 1);
+
+        return Color.FromArgb(from.A + (int)((to.A - from.A) * progress), from.R + (int)((to.R - from.R) * progress), from.G + (int)((to.G - from.G) * progress), from.B + (int)((to.B - from.B) * progress));
+
+    }
+
+
+
+    internal static GraphicsPath Round(Rectangle bounds, int radius)
+
+        => Round((RectangleF)bounds, radius);
+
+
+
+    internal static GraphicsPath Round(RectangleF bounds, float radius)
+
+    {
+
+        var path = new GraphicsPath(); var diameter = Math.Max(2, Math.Min(radius * 2, Math.Min(bounds.Width, bounds.Height)));
+
+        path.AddArc(bounds.Left, bounds.Top, diameter, diameter, 180, 90);
+
+        path.AddArc(bounds.Right - diameter, bounds.Top, diameter, diameter, 270, 90);
+
+        path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
+
+        path.AddArc(bounds.Left, bounds.Bottom - diameter, diameter, diameter, 90, 90); path.CloseFigure(); return path;
+
+    }
+
+
+
+    [DllImport("dwmapi.dll")]
+
+    private static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int bytes);
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+
+    private static extern int SetWindowTheme(nint window, string? subApplication, string? subIdList);
+
+    internal static void DarkScrollbars(Control control)
+
+    { FloatingScrollSurface.Attach(control); }
+
+    internal static void ClearCanvas(Graphics graphics, Color background)
+
+    {
+
+        var mode = graphics.CompositingMode; graphics.CompositingMode = CompositingMode.SourceCopy;
+
+        var smoothing = graphics.SmoothingMode; graphics.SmoothingMode = SmoothingMode.None;
+
+        using var brush = new SolidBrush(background);
+
+        graphics.FillRectangle(brush, graphics.VisibleClipBounds);
+
+        graphics.SmoothingMode = smoothing;
+
+        graphics.CompositingMode = mode;
+
+    }
+
+    internal static void DrawText(Graphics graphics, string? text, Font? font, Rectangle bounds, Color color, TextFormatFlags flags, bool transparentSurface = false)
+
+    {
+
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+
+        font = UiFonts.Present(font);
+        if (font?.Name == "Segoe Fluent Icons" && AppIcons.Draw(graphics, text, bounds, color)) return;
+
+        // Use the native, pixel-aligned text path for settled UI. Keep GDI+
+
+        // for opacity/transform animation and transparent surfaces, which GDI
+
+        // cannot composite correctly.
+
+        using var transform = graphics.Transform;
+
+        var matrix = transform.Elements;
+
+        if (!Light && !transparentSurface && color.A == 255 && Math.Abs(matrix[0] - 1) < .0001 && Math.Abs(matrix[3] - 1) < .0001 &&
+
+            Math.Abs(matrix[1]) < .0001 && Math.Abs(matrix[2]) < .0001 &&
+
+            Math.Abs(matrix[4]) < .0001 && Math.Abs(matrix[5]) < .0001)
+
+        {
+
+            graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            TextRenderer.DrawText(graphics, text, font ?? SystemFonts.DefaultFont, bounds, color,
+
+                flags | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
+
+                TextFormatFlags.PreserveGraphicsClipping | TextFormatFlags.PreserveGraphicsTranslateTransform);
+
+            return;
+
+        }
+
+        using var format = new StringFormat(StringFormat.GenericTypographic)
+
+        {
+
+            Alignment = flags.HasFlag(TextFormatFlags.HorizontalCenter) ? StringAlignment.Center : flags.HasFlag(TextFormatFlags.Right) ? StringAlignment.Far : StringAlignment.Near,
+
+            LineAlignment = flags.HasFlag(TextFormatFlags.VerticalCenter) ? StringAlignment.Center : StringAlignment.Near,
+
+            Trimming = flags.HasFlag(TextFormatFlags.EndEllipsis) ? StringTrimming.EllipsisCharacter : StringTrimming.None
+
+        };
+
+        if (!flags.HasFlag(TextFormatFlags.WordBreak)) format.FormatFlags |= StringFormatFlags.NoWrap;
+
+        using var brush = new SolidBrush(color);
+
+        var isScaled = Math.Abs(matrix[0] - 1) > .0001 || Math.Abs(matrix[3] - 1) > .0001;
+        if (transparentSurface && !flags.HasFlag(TextFormatFlags.WordBreak) && font is not null)
+        {
+            // True vector outline rendering (GraphicsPath.AddString) gives continuous sub-pixel
+            // scaling on HoverGrow buttons instead of GDI+ DrawString's integer pixel-size snapping.
+            using var textPath = new GraphicsPath();
+            var emSize = font.SizeInPoints * graphics.DpiY / 72f;
+            textPath.AddString(text ?? "", font.FontFamily, (int)font.Style, emSize, bounds, format);
+            var prevSmooth = graphics.SmoothingMode;
+            var prevOffset = graphics.PixelOffsetMode;
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            graphics.FillPath(brush, textPath);
+            graphics.PixelOffsetMode = prevOffset;
+            graphics.SmoothingMode = prevSmooth;
+            return;
+        }
+        graphics.TextRenderingHint = isScaled
+            ? System.Drawing.Text.TextRenderingHint.AntiAlias
+            : !Light && color.A == 255
+                ? System.Drawing.Text.TextRenderingHint.ClearTypeGridFit
+                : System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
+        graphics.DrawString(text, font ?? SystemFonts.DefaultFont, brush, bounds, format);
+
+    }
+
+    internal static void DarkTitleBar(Form form)
+
+    {
+
+        TaskbarIdentity.Apply(form);
+
+        var enabled = Readable(Shell) == Color.White ? 1 : 0;
+
+        _ = DwmSetWindowAttribute(form.Handle, 20, ref enabled, sizeof(int));
+
+        var titleSurface=Shell;
+
+        var caption = titleSurface.R | titleSurface.G << 8 | titleSurface.B << 16;
+
+        _ = DwmSetWindowAttribute(form.Handle, 35, ref caption, sizeof(int));
+
+        var captionText = form is RecorderWindow ? caption : Text.R | Text.G << 8 | Text.B << 16;
+
+        _ = DwmSetWindowAttribute(form.Handle, 36, ref captionText, sizeof(int));
+
+        var backdrop = 1; // Solid application surfaces; no Mica or acrylic backdrop.
+
+        _ = DwmSetWindowAttribute(form.Handle, 38, ref backdrop, sizeof(int));
+
+        var corner = 2;
+
+        _ = DwmSetWindowAttribute(form.Handle, 33, ref corner, sizeof(int));
+
+    }
+
+
+
+    internal static void Apply(Control root)
+
+    {
+
+        if (root is ClipPreview preview) { preview.ApplyThemePalette(); return; }
+
+        if (root.Name is "VideoSurface" or "MediaMessage") return;
+
+        if(root is Form && root is not RecorderWindow)root.Font=UiFonts.Default;
+
+        root.BackColor = root.Name == "Sidebar" ? Shell : root is RecorderStatusBar ? StatusBackground : root is PreviewEditor or RecordingSelector || root.Name == "SectionBody" || root.Parent?.BackColor == Surface ? Surface : Background;
+
+        root.ForeColor = Text;
+
+        if(root is ScrollableControl{AutoScroll:true} or ClipGallery or ScrollBar or ListBox or TextBox{Multiline:true})FloatingScrollSurface.Attach(root);
+
+        foreach (Control child in root.Controls) Apply(child);
+
+        switch (root)
+
+        {
+
+            case Button button:
+
+                button.FlatStyle = FlatStyle.Flat;
+
+                button.FlatAppearance.BorderSize = 0;
+
+                button.BackColor = Raised;
+
+                button.UseVisualStyleBackColor = false;
+
+                button.Padding = new Padding(10, 5, 10, 5);
+
+                button.Cursor = button.AccessibleRole == AccessibleRole.Grouping ? Cursors.Default : Cursors.Hand;
+
+                break;
+
+            case ComboBox combo:
+
+                combo.FlatStyle = FlatStyle.Flat;
+
+                combo.BackColor = Input;
+
+                break;
+
+            case TextBox text:
+
+                text.BackColor = Input;
+
+                text.BorderStyle = text.Parent is ControlFace && (text is ShortcutInput || text.Name == "SetupFolder") || text.Parent is ModernNumberBox or SearchField or ClipTimeInput ? BorderStyle.None : BorderStyle.FixedSingle;
+
+                NativeControlSurface.Attach(text);
+
+                break;
+
+            case NumericUpDown number:
+
+                number.BackColor = Input;
+
+                number.BorderStyle = number is ModernNumberBox ? BorderStyle.None : BorderStyle.FixedSingle;
+
+                break;
+
+            case ListView list:
+
+                list.BackColor = Surface;
+
+                list.BorderStyle = BorderStyle.None;
+
+                break;
+
+            case TrackBar track:
+
+                track.BackColor = Surface;
+
+                if (track is not ModernSlider) NativeControlSurface.Attach(track);
+
+                break;
+
+            case CheckBox check:
+
+                if (check is not (ModernCheckBox or RecordingSwitch)) NativeControlSurface.Attach(check);
+
+                break;
+
+            case Label label:
+
+                label.UseCompatibleTextRendering = false;
+
+                break;
+
+        }
+
+        if (root is EditorScrollFade edge) edge.RefreshContent();
+
+        else if (root is WaveformTimeline timeline) timeline.ApplyThemePalette();
+
+        else if (root is TimelineWorkspace or TimelineViewport) root.BackColor = TimelineBackground;
+
+        else if (root is TimelineControlsBar) root.BackColor = TimelineSurface;
+
+    }
+
+}
+
+
+
+// Keep Button keyboard, focus and accessibility behavior; only paint its surface.
+
+internal sealed class RoundedButton : Button
+
+{
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal Action<Graphics, Rectangle, Color>? TrailingIconPainter { get; set; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal Action<Graphics, Rectangle, Color>? IconPainter { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool FlipIconOnHover { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool NavigationStyle { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool StackedIcon { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool StrongLabel { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal Color? AccentTint { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal Color? HoverAccentTint {get;set;}
+
+    private readonly UiMotion _iconSpinMotion=new();
+
+    private TaskCompletionSource? _iconSpinCompletion;
+
+    internal bool IconSpinning=>_iconSpinMotion.Running;
+
+    internal Task SpinIconAsync()
+
+    {
+
+        if(_iconSpinCompletion is{Task.IsCompleted:false})return _iconSpinCompletion.Task;
+
+        var completion=_iconSpinCompletion=new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _iconSpinMotion.Start(560,t=>{_iconAngle=t*360;Invalidate();},()=>{_iconAngle=0;Invalidate();completion.TrySetResult();},MotionTokens.InspectorEase);
+
+        return completion.Task;
+
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool CompactNavigation { get; set; }
+
+
+
+
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool LinkStyle { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool Borderless { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool Outlined { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool HoverShimmer { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool AnimatedBorder { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool RaisedSurface { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool ReplayControlSurface { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool AccentOnHover { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool CaptureAction {get;set;}
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool ScaleOnPress {get;set;}=true;
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool EnabledReveal {get;set;}
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal int CornerRadius {get;set;}=10;
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool StableDisabledAppearance {get;set;}
+
+    private double _enabledAmount=1;
+
+    private readonly UiMotion _enabledMotion=new();
+
+    private Font? _captureTitle,_captureMeta;
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal string ActionShortcut {get;set;}="Alt+S";
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal string ActionDetail {get;set;}="";
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool HoverLift { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool HoverGrow { get; set; }
+
+    private System.Windows.Forms.Timer? _borderTimer;
+    private long _lastBorderTick;
+    private bool _borderPassiveHooked;
+    private void OnBorderPassiveTick()
+    {
+        if (IsDisposed || !Visible || _borderTimer is not { Enabled: true }) return;
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (_lastBorderTick != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(_lastBorderTick, now).TotalMilliseconds < 23) return;
+        _lastBorderTick = now;
+        Invalidate();
+    }
+
+    private Form? _borderForm;
+    private bool _gamingPaused;
+    internal void SetGamingPaused(bool paused)
+    {
+        _gamingPaused = paused;
+        UpdateBorderAnimation();
+    }
+
+    private void UpdateBorderAnimation()
+
+    {
+
+        var form = FindForm();
+
+        if (_borderForm != form)
+
+        {
+
+            if (_borderForm is not null) { _borderForm.Resize -= BorderWindowChanged;_borderForm.Activated-=BorderWindowChanged;_borderForm.Deactivate-=BorderWindowChanged; }
+
+            _borderForm = form;
+
+            if (form is not null) { form.Resize += BorderWindowChanged;form.Activated+=BorderWindowChanged;form.Deactivate+=BorderWindowChanged; }
+
+        }
+
+        var animate = !_gamingPaused && AnimatedBorder && IsHandleCreated && Visible && Enabled &&
+            (!EnabledReveal || !_enabledMotion.Running) &&
+
+            form is { Visible: true, WindowState: not FormWindowState.Minimized } && UiMotion.Enabled;
+
+        if (!animate) { _borderTimer?.Stop(); if (_borderPassiveHooked) { UiFrameClock.PassiveTick -= OnBorderPassiveTick; _borderPassiveHooked = false; } return; }
+
+        if (_borderTimer is null)
+
+        {
+
+            _borderTimer = new() { Interval = 16 };
+
+            _borderTimer.Tick += (_, _) => { UpdateBorderAnimation(); if (_borderTimer.Enabled) { _borderTimer.Interval = _saveArrowHoverAt != 0 && UiFrameClock.Foreground ? 16 : 25; Invalidate(); } };
+
+        }
+
+        _borderTimer.Start();
+        if (!_borderPassiveHooked) { UiFrameClock.PassiveTick += OnBorderPassiveTick; _borderPassiveHooked = true; }
+
+    }
+
+    private void BorderWindowChanged(object? sender, EventArgs e) => UpdateBorderAnimation();
+
+    private UiMotion? _shimmerMotion;
+
+    private double _shimmer = -1;
+
+    internal bool ShimmerRunning => _shimmerMotion?.Running == true;
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal Color? CanvasColor { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal Action<Graphics, Rectangle>? PaintBackdrop { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal Control? SurfaceOwner { get; set; }
+
+    private double _iconAngle;
+
+    internal void PaintRotatingIcon(Graphics graphics,double angle,string? glyph=null)
+
+    {
+
+        var previous=_iconAngle;var oldGlyph=_glyph;var state=graphics.Save();
+
+        _iconAngle=angle;if(glyph is not null)_glyph=glyph;
+
+        try{graphics.SetClip(ClientRectangle,CombineMode.Intersect);OnPaint(new PaintEventArgs(graphics,ClientRectangle));}
+
+        finally{graphics.Restore(state);_iconAngle=previous;_glyph=oldGlyph;}
+
+    }
+
+    private bool _skipCanvas;
+
+    // Called only on an unparented transition painter; live controls never reflow.
+
+    internal void PaintMorphingAction(Graphics graphics,Size size,double labelAmount)
+
+    {
+
+        Size=size;var state=graphics.Save();var glyph=_glyph;var only=_iconOnly;
+
+        try
+
+        {
+
+            graphics.SetClip(ClientRectangle,CombineMode.Intersect);_skipCanvas=true;_glyph=null;_iconOnly=true;
+
+            OnPaint(new PaintEventArgs(graphics,ClientRectangle));
+
+            var labelWidth=TextRenderer.MeasureText(Text,Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPadding).Width;
+
+            var fullLeft=Math.Max(10,(Width-labelWidth-40)/2d);
+
+            var iconWidth=21+(32-21)*labelAmount;
+
+            var iconCenter=(Width-1)/2d*(1-labelAmount)+(fullLeft+16)*labelAmount;
+
+            var foreground=AccentTint is{} tint?WindowTheme.Readable(EditorTrackColors.OnSurface(tint)):WindowTheme.AccentForeground;
+
+            AppIcons.Draw(graphics,glyph,new Rectangle((int)Math.Round(iconCenter-iconWidth/2),(int)Math.Round((Height-iconWidth)/2),(int)Math.Round(iconWidth),(int)Math.Round(iconWidth)),foreground);
+
+            if(labelAmount>0)WindowTheme.DrawText(graphics,Text,Font,new Rectangle((int)Math.Round(fullLeft)+40,0,Math.Max(1,Width-(int)Math.Round(fullLeft)-46),Height),Color.FromArgb((int)(255*Math.Pow(Math.Max(0,labelAmount*2-1),2)),foreground),TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
+
+
+
+        }
+
+        finally{_glyph=glyph;_iconOnly=only;_skipCanvas=false;graphics.Restore(state);}
+
+    }
+
+    private string? _glyph;
+
+    internal string? Glyph => _glyph;
+
+    private readonly UiMotion _contentMotion=new();
+
+    private double _contentVisibility=1;
+
+    private int _contentOffset;
+
+    internal void TransitionContent(string text,string glyph)
+
+    {
+
+        var swapped=false;
+
+        _contentMotion.Start(280,t=>
+
+        {
+
+            if(t>=.5&&!swapped){swapped=true;Text=text;_glyph=glyph;}
+
+            _contentVisibility=Math.Abs(2*t-1);
+
+            _contentOffset=(int)Math.Round((1-_contentVisibility)*(t<.5?-5:5));Invalidate();
+
+        },()=>{Text=text;_glyph=glyph;_contentVisibility=1;_contentOffset=0;Invalidate();});
+
+    }
+
+
+
+    private bool _iconOnly;
+
+
+    private Font? _iconFont;
+
+    private bool _emphasized;
+
+    private double _emphasis;
+
+    private readonly UiMotion _stateMotion = new();
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool Emphasized
+
+    {
+
+        get => _emphasized;
+
+        set
+
+        {
+
+            if (_emphasized == value) return;
+
+            _emphasized = value;
+
+            if (NavigationStyle && Parent is NavigationSidebar)
+
+            { _stateMotion.Stop(); _emphasis = value ? 1 : 0; Invalidate(); return; }
+
+            var start = _emphasis;
+
+            _stateMotion.Start(WindowTheme.FeedbackDuration, t => { _emphasis = start + ((value ? 1 : 0) - start) * t; Invalidate(); });
+
+        }
+
+    }
+
+    internal void FinishStateTransition() { _stateMotion.Stop(); _emphasis = _emphasized ? 1 : 0; }
+
+    private double _hover;
+    internal double HoverAmount => Enabled ? _hover : 0;
+
+    private long _saveArrowHoverAt;
+
+    private double SaveArrowDip => _saveArrowHoverAt == 0 || !Enabled ? 0 :
+
+        (1 - Math.Cos(2 * Math.PI * System.Diagnostics.Stopwatch.GetElapsedTime(_saveArrowHoverAt).TotalSeconds / 1.35)) / 2;
+
+    private readonly PressMotion _pressMotion;
+
+    private readonly UiMotion _motion = new();
+
+
+
+    internal RoundedButton(string text, bool emphasized = false)
+
+    {
+
+        _pressMotion = new PressMotion(this);
+
+        Text = text;
+
+        _emphasized = emphasized; _emphasis = emphasized ? 1 : 0;
+
+        AutoSize = true;
+
+        MinimumSize = new Size(90, 38);
+
+        FlatStyle = FlatStyle.Flat;
+
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+
+    }
+
+
+
+    internal RoundedButton WithIcon(string glyph, bool only = false)
+
+    {
+
+        _glyph = glyph; _iconOnly = only;
+
+        _iconFont ??= new Font("Segoe Fluent Icons", 13);
+
+        if (only) { MinimumSize = new Size(40, 38); AutoSize = false; Size = MinimumSize; }
+
+        AccessibleName = Text;
+
+        Invalidate(); return this;
+
+    }
+
+    protected override void OnTextChanged(EventArgs args)
+
+    { base.OnTextChanged(args); AccessibleName = Text; }
+
+
+
+    internal void UpdateIcon(string glyph) { _glyph=glyph;Invalidate(); }
+
+    private void Hover(double end)
+    {
+        var start = _hover;
+        if (Math.Abs(end - start) < 0.001) return;
+        var calmAction = Name is "ShowAllSavedClips" or "ShowAllSavedClipsFooter" or "MarkAllClipsSeen";
+        var baseMs = calmAction ? MotionTokens.HoverMs : _glyph == AppIcons.ShareBox && end == 1 ? 520 : HoverGrow ? 240 : WindowTheme.FeedbackDuration;
+        var duration = HoverGrow ? Math.Max(150, (int)Math.Round(baseMs * Math.Sqrt(Math.Abs(end - start)))) : baseMs;
+        // UiFrameClock.PassiveTick keeps animated borders moving smoothly even during highRefresh HoverGrow.
+        _motion.Start(duration,
+            t => { _hover = start + (end - start) * t; Invalidate(); },
+            easing: calmAction ? MotionTokens.InspectorEase : HoverGrow ? static t => 1 - Math.Pow(1 - t, 3) : MotionTokens.InspectorEase,
+            interactive: true,
+            highRefresh: HoverGrow);
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+
+    {
+
+        Hover(1);
+
+        if (FlipIconOnHover && Enabled) _ = SpinIconAsync();
+
+        if (_glyph == AppIcons.SaveReplay && Enabled && UiMotion.Enabled) _saveArrowHoverAt = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        if (HoverShimmer && Enabled && Visible && UiMotion.Enabled)
+
+            (_shimmerMotion ??= new UiMotion()).Start(720, t =>
+
+            {
+
+                if (!Visible || !Enabled || FindForm()?.WindowState == FormWindowState.Minimized) { StopShimmer(); return; }
+
+                _shimmer = t; Invalidate();
+
+            }, StopShimmer);
+
+        base.OnMouseEnter(e);
+
+    }
+
+    private void StopShimmer() { _shimmerMotion?.Stop(); _shimmer = -1; Invalidate(); }
+
+    protected override void OnMouseLeave(EventArgs e) { _saveArrowHoverAt = 0; StopShimmer(); Hover(0); base.OnMouseLeave(e); }
+
+    protected override void OnEnabledChanged(EventArgs e) { if (!Enabled) { _saveArrowHoverAt = 0; _shimmerMotion?.Stop(); } _shimmer = -1; base.OnEnabledChanged(e);
+
+        if (EnabledReveal)
+        {
+            var start = _enabledAmount;
+            var target = Enabled ? 1d : 0d;
+            _enabledMotion.Start(570, progress =>
+            {
+                _enabledAmount = start + (target - start) * progress;
+                Invalidate();
+            }, UpdateBorderAnimation, easing: MotionTokens.InspectorEase, interactive: true);
+        }
+        UpdateBorderAnimation();
+
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+
+    {
+
+
+        if (!Visible) { _saveArrowHoverAt = 0; _motion?.Stop(); _shimmerMotion?.Stop(); _shimmer = -1; _hover = 0; }
+
+        base.OnVisibleChanged(e);
+
+        UpdateBorderAnimation();
+
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        if (PaintBackdrop is null)
+            WindowTheme.PaintCanvas(e.Graphics, this, CanvasColor ?? Parent?.BackColor ?? WindowTheme.Background, SurfaceOwner);
+    }
+
+    protected override void WndProc(ref Message message)
+
+    {
+
+        if (_pressMotion is not null && NativeControlPainting.Handle(ref message, ClientRectangle, graphics => OnPaint(new PaintEventArgs(graphics, ClientRectangle)))) return;
+
+        base.WndProc(ref message);
+
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+
+    {
+
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
+        if (!_skipCanvas)
+        {
+            if (PaintBackdrop is { } backdrop) backdrop(e.Graphics, Bounds);
+            else WindowTheme.PaintCanvas(e.Graphics, this, CanvasColor ?? Parent?.BackColor ?? WindowTheme.Background, SurfaceOwner);
+        }
+
+        var timelineSurface=SurfaceOwner is WaveformTimeline||Parent is WaveformTimeline;
+
+        var primaryText=timelineSurface?WindowTheme.TimelineText:WindowTheme.Text;
+
+        var secondaryText=timelineSurface?WindowTheme.TimelineSecondary:WindowTheme.Secondary;
+
+        var mutedText=timelineSurface?WindowTheme.TimelineMuted:WindowTheme.Muted;
+
+        var focusColor=timelineSurface?WindowTheme.TimelineAccent:WindowTheme.Accent;
+
+        if (!NavigationStyle&&ScaleOnPress) _pressMotion.Apply(e.Graphics);
+
+        if(HoverLift)e.Graphics.TranslateTransform(0,(float)(-2*_hover));
+
+        if (Borderless)
+
+        {
+
+            var tint=Emphasized && Name is ("ClipsDateView" or "ClipsGridView" or "ClipsGameView" or "ClipsListView") ? WindowTheme.AccentSelected : AccentTint is{} customTint?EditorTrackColors.OnSurface(customTint):StrongLabel?primaryText:secondaryText;
+
+            var hoverTint=HoverAccentTint??(AccentTint is{} customHoverTint?EditorTrackColors.OnSurface(customHoverTint):WindowTheme.AccentHover);
+
+            var calmAction = Name is "ShowAllSavedClips" or "ShowAllSavedClipsFooter" or "MarkAllClipsSeen";
+
+            var color = IconSpinning ? WindowTheme.Accent : Enabled || StableDisabledAppearance ? WindowTheme.Blend(tint, calmAction ? WindowTheme.AccentHover : hoverTint, Enabled ? _hover : 0) : mutedText;
+
+            var contentState = e.Graphics.Save();
+
+            if (HoverGrow && Enabled && _hover > 0 && Name != "ShowAllSavedClips")
+
+            {
+
+                e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+                var center = Name == "MarkAllClipsSeen" ? Width - 2f : Width / 2f;
+
+                var growth = calmAction ? .10f : .09f;
+
+                var scale = 1 + (float)_hover * growth;
+
+                e.Graphics.TranslateTransform(center, Height / 2f);
+
+                e.Graphics.ScaleTransform(scale, scale);
+
+                e.Graphics.TranslateTransform(-center, -Height / 2f);
+
+            }
+
+            if (Name == "ShowAllSavedClips")
+            {
+                var textSize = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding);
+                const float shaftLen = 11f;
+                var gap = 8f;
+                var startX = Math.Max(0f, Width - textSize.Width - gap - shaftLen - 2f);
+                var textRect = new Rectangle((int)Math.Round(startX), 0, textSize.Width, Height);
+                var textState = e.Graphics.Save();
+                if (HoverGrow && Enabled && _hover > 0)
+                {
+                    var centerX = textRect.Left + textRect.Width / 2f;
+                    e.Graphics.TranslateTransform(centerX, Height / 2f);
+                    e.Graphics.ScaleTransform(1 + (float)_hover * .10f, 1 + (float)_hover * .10f);
+                    e.Graphics.TranslateTransform(-centerX, -Height / 2f);
+                }
+                WindowTheme.DrawText(e.Graphics, Text, Font, textRect, color, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, transparentSurface: true);
+                e.Graphics.Restore(textState);
+                var arrowStartX = startX + textSize.Width + gap;
+                var arrowEndX = Math.Min(Width - 2f, arrowStartX + shaftLen);
+                var midY = Height / 2f + 0.5f;
+                var head = 4.6f;
+                using var arrowPen = new Pen(color, 1.65f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+                e.Graphics.DrawLine(arrowPen, arrowStartX, midY, arrowEndX, midY);
+                e.Graphics.DrawLines(arrowPen, [new PointF(arrowEndX - head, midY - head), new PointF(arrowEndX, midY), new PointF(arrowEndX - head, midY + head)]);
+            }
+            else
+            {
+                var markTextWidth = Name == "MarkAllClipsSeen" ? Math.Min(Math.Max(1, Width - 34), TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + 2) : 0;
+                var icon = !_iconOnly && _glyph is not null ? new Rectangle(markTextWidth > 0 ? Math.Max(0, Width - markTextWidth - 32) : 6, 0, 26, Height) : ClientRectangle;
+
+                var iconState=e.Graphics.Save();
+
+                if (DashboardWidgetSurface.Toaster && Name is ("CopySystemSpecifications" or "RefreshAudioDevices"
+                    or "PopOutPerformance" or "DashboardStorage" or "DashboardChangeClipsFolder"))
+                {
+                    var cx = icon.Left + icon.Width / 2f;
+                    var cy = icon.Top + icon.Height / 2f;
+                    e.Graphics.TranslateTransform(cx, cy);
+                    e.Graphics.ScaleTransform(.8f, .8f);
+                    e.Graphics.TranslateTransform(-cx, -cy);
+                }
+
+                if(_iconAngle!=0){e.Graphics.TranslateTransform(icon.Left+icon.Width/2f,icon.Top+icon.Height/2f);e.Graphics.RotateTransform((float)_iconAngle);e.Graphics.TranslateTransform(-icon.Left-icon.Width/2f,-icon.Top-icon.Height/2f);}
+
+                if (IconPainter is not null) IconPainter(e.Graphics, icon, color);
+
+                else if (!AppIcons.Draw(e.Graphics, _glyph, icon, color)) WindowTheme.DrawText(e.Graphics, _glyph ?? Text, _glyph is null ? Font : _iconFont,
+
+                    icon, color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter, transparentSurface: HoverGrow);
+
+                e.Graphics.Restore(iconState);
+
+                if (!_iconOnly && _glyph is not null) WindowTheme.DrawText(e.Graphics, Text, Font,
+
+                    markTextWidth > 0 ? new Rectangle(Width - markTextWidth - 2, 0, markTextWidth, Height) :
+                    new Rectangle(38, 0, Math.Max(1, Width - 44), Height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | (markTextWidth > 0 ? TextFormatFlags.NoPadding : 0),transparentSurface: timelineSurface || HoverGrow);
+            }
+
+            e.Graphics.Restore(contentState);
+
+            if (Focused && ShowFocusCues && Name is not ("ToggleSidebar" or "ToggleInspector"))
+
+            {
+
+                using var focus = new Pen(focusColor, 2) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+
+                e.Graphics.DrawLine(focus, Width / 2f - 5, Height - 4, Width / 2f + 5, Height - 4);
+
+            }
+
+            return;
+
+        }
+
+        if (LinkStyle)
+
+        {
+
+            var area = new Rectangle(0, 0, Width - 1, Height - 1);
+
+            using var path = WindowTheme.Round(area, 7);
+
+            using var surface = new SolidBrush(Color.FromArgb((int)(180 * _hover), WindowTheme.Raised)); e.Graphics.FillPath(surface, path);
+
+            var linkAccent=AccentTint is {} linkTint?EditorTrackColors.OnSurface(linkTint):WindowTheme.Accent;
+
+            var linkHover=AccentTint is not null?linkAccent:WindowTheme.AccentHover;
+
+            var color = Enabled ? WindowTheme.Blend(WindowTheme.Blend(StrongLabel?WindowTheme.Text:linkAccent, linkHover, _hover), linkHover, _pressMotion.Progress) : WindowTheme.Muted;
+
+            WindowTheme.DrawText(e.Graphics, Text, Font, new Rectangle(8, 0, Width - 40, Height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
+            var icon=new Rectangle(Width-30,0,24,Height);
+
+            if(!AppIcons.Draw(e.Graphics,_glyph,icon,Enabled&&AccentTint is not null?linkAccent:color))WindowTheme.DrawText(e.Graphics, _glyph, _iconFont, icon, color, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+
+            if (Focused && ShowFocusCues) { using var focusBorder = new Pen(WindowTheme.Accent); e.Graphics.DrawPath(focusBorder, path); }
+
+            return;
+
+        }
+
+        if (NavigationStyle)
+
+        {
+
+            var area = new Rectangle(0, 0, Width - 1, Height - 1);
+
+            var isMainSidebar = Parent is NavigationSidebar { Name: "Sidebar" };
+
+            var cornerR = isMainSidebar ? UiScale.Radius(8) : 8f;
+
+            using var path = WindowTheme.Round(area, cornerR);
+
+            var accent=AccentTint is{} tint?EditorTrackColors.OnSurface(tint):WindowTheme.Accent;
+
+            if (Parent is NavigationSidebar sidebar)
+
+            {
+
+                var hover = sidebar.Moving || sidebar.IsDestination(this)?0:_hover * (1 - sidebar.HighlightAmount(this));
+
+                using var surface = new SolidBrush(Color.FromArgb((int)(180 * hover), WindowTheme.HoverSurface));
+
+                e.Graphics.FillPath(surface, path);
+
+                sidebar.PaintIndicator(e.Graphics, Location);
+
+            }
+
+            else
+
+            {
+
+                using var selected = new SolidBrush(Color.FromArgb((int)(WindowTheme.AccentSurface.A * _emphasis), accent));
+
+                e.Graphics.FillPath(selected, path);
+
+            }
+
+            var amount = Parent is NavigationSidebar owner ? owner.HighlightAmount(this) : _emphasis;
+
+            var selectedColor=Parent is NavigationSidebar{Segmented:true}?WindowTheme.Readable(accent):AccentTint is not null?accent:WindowTheme.AccentSelected;
+
+            var baseColor=Parent?.Name=="EditorToolTabs"&&AccentTint is not null?accent:WindowTheme.Secondary;
+
+            var color = Enabled || StableDisabledAppearance ? WindowTheme.Blend(baseColor, selectedColor, amount) : WindowTheme.Muted;
+
+            if (Parent is NavigationSidebar { Horizontal: true })
+
+            {
+
+                if (Parent is NavigationSidebar {HeaderButtons:true})
+
+                {
+
+                    var content=NavigationSidebar.HeaderContent(ClientRectangle,Text,Font,DeviceDpi);
+
+                    if(!AppIcons.Draw(e.Graphics,_glyph,content.Icon,color))WindowTheme.DrawText(e.Graphics,_glyph,_iconFont,content.Icon,color,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+
+                    WindowTheme.DrawText(e.Graphics,Text,Font,content.Text,color,TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.EndEllipsis,transparentSurface:true);
+
+                }
+
+                else if (Parent.Name=="RecordingPresetChoices")
+
+                    DockText.Draw(e.Graphics,Text,Font,Rectangle.Inflate(ClientRectangle,-3,0),color,
+
+                        TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter,transparentSurface:true);
+
+                else if (StackedIcon)
+
+                {
+
+                    var compact=Parent?.Name=="CropAspectChoices";
+
+                    var iconSize=compact?18:28;
+
+                    var iconTop=Math.Max(0,(Height-(compact?42:54))/2);
+
+                    var iconBox = new Rectangle((Width-iconSize)/2, iconTop, iconSize, iconSize);
+
+                    if(!AppIcons.Draw(e.Graphics, _glyph, iconBox, color))WindowTheme.DrawText(e.Graphics,_glyph,_iconFont,iconBox,color,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+
+                    WindowTheme.DrawText(e.Graphics, Text, Font, new Rectangle(0, iconTop+iconSize+4, Width, compact?18:22), color, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis,transparentSurface:true);
+
+                }
+
+                else if(_glyph is not null)
+
+                {
+
+                    var contentWidth=Math.Min(Width-8,TextRenderer.MeasureText(Text,Font).Width+28);
+
+                    var left=(Width-contentWidth)/2;
+
+                    var iconBounds=new Rectangle(left,0,24,Height);
+
+                    if(IconPainter is {} paintIcon)paintIcon(e.Graphics,iconBounds,color);else AppIcons.Draw(e.Graphics,_glyph,iconBounds,color);
+
+                    WindowTheme.DrawText(e.Graphics,Text,Font,new Rectangle(left+28,0,Math.Max(1,contentWidth-28),Height),color,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
+
+                }
+
+                else if (TrailingIconPainter is { } paintTrailing)
+                {
+                    var side = 18 * DeviceDpi / 96;
+                    var textArea = new Rectangle(6, 0, Math.Max(1, Width - side - 22), Height);
+                    WindowTheme.DrawText(e.Graphics, Text, Font, textArea, color,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis);
+                    paintTrailing(e.Graphics, new Rectangle(Width - side - 10, (Height - side) / 2, side, side), color);
+                }
+                else WindowTheme.DrawText(e.Graphics, Text, Font, ClientRectangle, color, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis);
+
+                if (Focused && ShowFocusCues)
+
+                {
+
+                    if (Parent?.Name == "RecordingPresetChoices")
+
+                    {
+
+                        if (Parent is NavigationSidebar presets && !presets.IsDestination(this))
+
+                            {
+
+                                using var focus = new Pen(WindowTheme.AccentBorder);
+
+                                using var ring = WindowTheme.Round(RectangleF.Inflate(ClientRectangle, -4, -3), 5);
+
+                                e.Graphics.DrawPath(focus, ring);
+
+                            }
+
+                    }
+
+                    else { using var focusMark = new Pen(color,2); e.Graphics.DrawLine(focusMark,Width/2f-5,Height-5,Width/2f+5,Height-5); }
+
+                }
+
+                return;
+
+            }
+
+            var iconW = isMainSidebar ? UiScale.Px(28, 20) : 28;
+
+            var iconPad = isMainSidebar ? UiScale.Px(10, 7) : 10;
+
+            var iconGap = isMainSidebar ? UiScale.Px(10, 5) : 10;
+
+            var iconX = isMainSidebar ? (UiScale.SidebarCollapsedWidth - iconW) / 2 - Left
+                : CompactNavigation || _iconOnly ? (Width - iconW) / 2 : iconPad;
+
+            var navigationIcon = new Rectangle(iconX, 0, iconW, Height);
+
+            if (Parent is NavigationSidebar navigation) navigation.PaintNavigationIcon(e.Graphics, this, _glyph, navigationIcon, color);
+
+            else if (!AppIcons.Draw(e.Graphics, _glyph, navigationIcon, color)) WindowTheme.DrawText(e.Graphics, _glyph, _iconFont, navigationIcon, color, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+
+            var textLeft = iconPad + iconW + iconGap;
+
+            var rightPad = isMainSidebar ? UiScale.Px(6, 4) : 6;
+
+            if (!CompactNavigation) WindowTheme.DrawText(e.Graphics, Text, Font, new Rectangle(textLeft, 0, Math.Max(1, Width - textLeft - rightPad), Height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis, transparentSurface: true);
+
+            if (Focused && ShowFocusCues && Parent is not NavigationSidebar { Name: "Sidebar" }) { using var focusBorder = new Pen(WindowTheme.Accent); e.Graphics.DrawPath(focusBorder, path); }
+
+            return;
+
+        }
+
+        var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
+
+        var animatedBorder=AnimatedBorder;
+        var saveClip = Name == "SaveReplayClip";
+
+        var replayHeader = ReplayControlSurface && (Parent is RecordingToolbar || Parent?.Parent is RecordingToolbar) && !SystemInformation.HighContrast;
+        var inset = (RaisedSurface ? animatedBorder ? 3f : 1f : ReplayControlSurface ? .5f : 0f)
+            + (HoverGrow && Enabled ? (float)(1 - _hover) * 2 * DeviceDpi / 96f : 0f)
+            + (HoverLift ? 2f : 0f);
+        if (saveClip) inset = Math.Max(inset, 2f * DeviceDpi / 96f);
+
+        using var shape = WindowTheme.Round(new RectangleF(inset+.5f,inset+.5f,Math.Max(1,Width-1-2*inset),Math.Max(1,Height-1-2*inset)),CornerRadius);
+
+        var fill = WindowTheme.Blend(WindowTheme.Raised, WindowTheme.HoverSurface, Enabled ? _hover : 0);
+
+        if (AccentOnHover && Enabled) fill = WindowTheme.Blend(fill, WindowTheme.AccentSurface, _hover);
+
+        var emphasis = EnabledReveal ? _emphasis*_enabledAmount : Enabled||StableDisabledAppearance ? _emphasis : 0;
+
+        var buttonAccent = AccentTint is {} customAccent ? timelineSurface||EnabledReveal?customAccent:EditorTrackColors.OnSurface(customAccent) : WindowTheme.Accent;
+
+        var toastPrimary=!EnabledReveal&&AccentTint is null&&WindowTheme.Light&&!WindowTheme.NeutralLight;
+
+        var buttonForeground = AccentTint is not null ? WindowTheme.Readable(buttonAccent) : toastPrimary ? WindowTheme.ToastForeground : WindowTheme.AccentForeground;
+
+        var buttonHover = AccentTint is not null ? WindowTheme.Blend(buttonAccent, buttonForeground, .1) : toastPrimary ? WindowTheme.Blend(WindowTheme.ToastCrust,Color.White,.12) : WindowTheme.AccentHover;
+
+        var buttonPressed = AccentTint is not null ? WindowTheme.Blend(buttonAccent, buttonForeground, .2) : toastPrimary ? WindowTheme.Blend(WindowTheme.ToastCrust,Color.Black,.10) : WindowTheme.AccentPressed;
+
+        var primary = toastPrimary ? WindowTheme.ToastCrust : WindowTheme.Blend(WindowTheme.Blend(buttonAccent, buttonHover, _hover), buttonPressed, _pressMotion.Progress);
+
+        fill = WindowTheme.Blend(WindowTheme.Blend(fill, WindowTheme.Input, _pressMotion.Progress), primary, emphasis);
+
+        using var brush = new LinearGradientBrush(bounds,
+
+            WindowTheme.Blend(WindowTheme.Blend(fill, WindowTheme.BorderHover, .25), WindowTheme.Blend(AccentTint is not null ? buttonHover : WindowTheme.ToastLight, buttonHover, _hover), emphasis),
+
+            WindowTheme.Blend(fill, WindowTheme.Blend(AccentTint is not null ? buttonPressed : WindowTheme.ToastCrust, buttonPressed, _pressMotion.Progress), emphasis), 65f);
+
+        if (RaisedSurface && animatedBorder && Enabled)
+
+        {
+
+            using var glow = new Pen(Color.FromArgb(82, AccentTint??WindowTheme.AccentHover), 7);
+
+            e.Graphics.DrawPath(glow, shape);
+
+        }
+
+        if(EnabledReveal)
+
+        {
+
+            var machined = DashboardWidgetSurface.Toaster;
+            if (machined) DashboardWidgetSurface.PaintMachinedWell(e.Graphics, shape, bounds, _hover);
+            else
+            {
+                using var quiet = new SolidBrush(WindowTheme.Blend(WindowTheme.Raised, WindowTheme.HoverSurface, _hover));
+                e.Graphics.FillPath(quiet, shape);
+            }
+
+            if (_enabledAmount > 0 && !machined)
+
+            {
+
+                var reveal=e.Graphics.Save();e.Graphics.SetClip(shape,CombineMode.Intersect);
+
+                var radius = Math.Max(1f, (float)(Math.Sqrt(Width * (double)Width + Height * (double)Height) * .69 * _enabledAmount));
+                var opacity = Math.Clamp(_enabledAmount * 5, 0, 1);
+
+                using var bloom=new GraphicsPath();bloom.AddEllipse(Width/2f-radius,Height/2f-radius,radius*2,radius*2);
+
+                var ink=WindowTheme.Blend(primary,buttonHover,.12);
+
+                using var emission=new PathGradientBrush(bloom)
+
+                {
+
+                    CenterPoint=new(Width/2f,Height/2f),
+
+                    InterpolationColors=new ColorBlend
+
+                    {
+
+                        Colors = [Color.FromArgb(0, ink), Color.FromArgb((int)(225 * opacity), ink), Color.FromArgb((int)(255 * opacity), ink)],
+
+                        Positions=[0,.26f,1]
+
+                    }
+
+                };
+
+                e.Graphics.FillPath(emission,bloom);e.Graphics.Restore(reveal);
+
+                using var sheen=new LinearGradientBrush(bounds,Color.FromArgb((int)(35*_enabledAmount),Color.White),Color.Transparent,65f);
+
+                e.Graphics.FillPath(sheen,shape);
+
+            }
+
+        }
+
+        else if (replayHeader)
+        {
+            RecordingControlSurface.PaintDeck(e.Graphics, shape, shape.GetBounds(), _hover, _pressMotion.Progress, emphasis, primary);
+            if ((Parent as RecordingToolbar ?? Parent?.Parent as RecordingToolbar) is { } toolbar)
+                toolbar.PaintPoweredEdge(e.Graphics, bounds, shape, DeviceDpi / 96f);
+        }
+        else if (ReplayControlSurface && !WindowTheme.Light && !SystemInformation.HighContrast)
+
+            RecordingControlSurface.Paint(e.Graphics, shape, shape.GetBounds(), fill, WindowTheme.BorderHover, _pressMotion.Progress);
+
+        else e.Graphics.FillPath(brush, shape);
+
+        if (RaisedSurface && Enabled)
+
+        {
+
+            var state = e.Graphics.Save(); e.Graphics.SetClip(shape, CombineMode.Intersect);
+
+            var pressed = _pressMotion.Progress;
+
+            using var top = new Pen(Color.FromArgb((int)(52 * (1 - pressed)), Color.White), 1);
+
+            using var bottom = new Pen(Color.FromArgb((int)((WindowTheme.Light?12:65) * (1 - pressed)), Color.Black), WindowTheme.Light?1:2);
+
+            e.Graphics.DrawLine(top, inset+8, inset+1.5f, Width-inset-8, inset+1.5f);
+
+            e.Graphics.DrawLine(bottom, inset+7, Height-inset-2.5f, Width-inset-7, Height-inset-2.5f);
+
+            e.Graphics.Restore(state);
+
+        }
+
+        if (_shimmer is >= 0 and < 1)
+
+        {
+
+            var state = e.Graphics.Save(); e.Graphics.SetClip(shape, CombineMode.Intersect);
+
+            var band = Math.Max(32, Width * .32f);
+
+            e.Graphics.TranslateTransform(-band + (float)_shimmer * (Width + 2 * band), Height / 2f);
+
+            e.Graphics.RotateTransform(18);
+
+            var area = new RectangleF(-band / 2, -Height * 2, band, Height * 4);
+
+            using var sheen = new LinearGradientBrush(area, Color.Transparent, Color.Transparent, 0f)
+
+            { InterpolationColors = new ColorBlend { Colors = [Color.Transparent, Color.FromArgb(WindowTheme.Light ? 55 : 85, WindowTheme.Light ? WindowTheme.AccentPressed : Color.White), Color.Transparent], Positions = [0, .5f, 1] } };
+
+            e.Graphics.FillRectangle(sheen, area); e.Graphics.Restore(state);
+
+        }
+
+        var hoverEdge = AccentOnHover ? WindowTheme.AccentHover : WindowTheme.BorderHover;
+
+        var showFocus = Focused && ShowFocusCues && (!ReplayControlSurface || SystemInformation.HighContrast);
+        using var outline = new Pen(showFocus ? WindowTheme.Accent : WindowTheme.Blend(WindowTheme.Blend(Outlined ? WindowTheme.BorderHover : WindowTheme.Border, hoverEdge, _hover), fill, emphasis)); if (!ReplayControlSurface || WindowTheme.Light && !replayHeader || SystemInformation.HighContrast || showFocus)
+
+            e.Graphics.DrawPath(outline, shape);
+
+        if (RaisedSurface && animatedBorder && Enabled)
+
+        {
+
+            using var rim = new Pen(AccentTint??WindowTheme.AccentHover, 1.2f); e.Graphics.DrawPath(rim, shape);
+
+        }
+
+        if (EnabledReveal && animatedBorder && _enabledAmount > 0)
+
+        {
+
+            using var activeEdge = new Pen(Color.FromArgb((int)(255 * _enabledAmount), saveClip ? WindowTheme.AccentHover : WindowTheme.RecordingBorder), saveClip ? 2f : 1.2f);
+
+            e.Graphics.DrawPath(activeEdge, shape);
+
+        }
+
+        if (animatedBorder && (EnabledReveal ? _enabledAmount >= 1 && !_enabledMotion.Running : Enabled) && UiMotion.Enabled && !(EnabledReveal&&AccentPerimeter.SuppressDock))
+
+        {
+
+            UpdateBorderAnimation();
+
+            AccentPerimeter.Paint(e.Graphics, bounds, shape, DeviceDpi / 96f, RaisedSurface,AccentTint ?? (EnabledReveal?WindowTheme.RecordingBorder:null), containGlow: saveClip, intensity: EnabledReveal ? _enabledAmount : 1);
+
+
+
+        }
+
+        var text = !Enabled&&!StableDisabledAppearance ? WindowTheme.Muted
+            : EnabledReveal && DashboardWidgetSurface.Toaster ? WindowTheme.Text
+            : WindowTheme.Blend(WindowTheme.Text, buttonForeground, emphasis);
+
+        text=WindowTheme.Blend(fill,text,_contentVisibility);
+
+        if(CaptureAction)
+
+        {
+
+            var captureTitle = UiScale.Font(20f, FontStyle.Bold, minPt: 14f);
+
+            var captureMeta = UiScale.Font(11f, minPt: 8f);
+
+            var center = Height / 2; var foreground = Enabled ? WindowTheme.Text : WindowTheme.Muted;
+
+            if (Height < UiScale.Px(150, 118))
+
+            {
+
+                var compactIcon = UiScale.Px(40, 28);
+
+                var compactX = UiScale.Px(20, 12);
+
+                var textX = compactX + compactIcon + UiScale.Px(16, 10);
+
+                var textW = Math.Max(1, Width - textX - UiScale.Px(16, 10));
+
+                var rowH = UiScale.Px(28, 20);
+
+                var rowGap = UiScale.Px(6, 4);
+
+                var topY = Math.Max(4, (Height - (rowH + rowGap + UiScale.Px(24, 18))) / 2);
+
+                AppIcons.Draw(e.Graphics, _glyph, new Rectangle(compactX, center - compactIcon / 2, compactIcon, compactIcon), foreground, SaveArrowDip);
+
+                WindowTheme.DrawText(e.Graphics, Text, Font, new Rectangle(textX, topY, textW, rowH), foreground, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
+                WindowTheme.DrawText(e.Graphics, ActionShortcut + " · " + ActionDetail, UiScale.Font(9f, minPt: 7.25f), new Rectangle(textX, topY + rowH + rowGap, textW, UiScale.Px(24, 18)), WindowTheme.Secondary, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
+                return;
+
+            }
+
+            var iconSide = UiScale.Px(56, 38);
+
+            var titleH = UiScale.Px(40, 28);
+
+            var badgeH = UiScale.Px(30, 22);
+
+            var metaH = UiScale.Px(24, 18);
+
+            AppIcons.Draw(e.Graphics, _glyph, new Rectangle((Width - iconSide) / 2, center - UiScale.Px(83, 58), iconSide, iconSide), foreground, SaveArrowDip);
+
+            WindowTheme.DrawText(e.Graphics, Text, Width > UiScale.Px(250, 180) ? captureTitle : Font, new Rectangle(UiScale.Px(10, 6), center - UiScale.Px(24, 16), Math.Max(1, Width - UiScale.Px(20, 12)), titleH), foreground, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+            var keyPad = UiScale.Px(22, 14);
+
+            var keyMinW = UiScale.Px(68, 50);
+
+            var keyWidth = Math.Min(Math.Max(1, Width - UiScale.Px(24, 16)), Math.Max(keyMinW, TextRenderer.MeasureText(ActionShortcut, captureMeta).Width + keyPad));
+
+            var key = new Rectangle((Width - keyWidth) / 2, center + UiScale.Px(25, 16), keyWidth, badgeH);
+
+            using var keyShape = WindowTheme.Round(key, UiScale.Radius(7));
+
+            using var keyFill = new SolidBrush(WindowTheme.Input);
+
+            using var keyEdge = new Pen(WindowTheme.BorderHover);
+
+            e.Graphics.FillPath(keyFill, keyShape);
+
+            e.Graphics.DrawPath(keyEdge, keyShape);
+
+            WindowTheme.DrawText(e.Graphics, ActionShortcut, captureMeta, key, foreground, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+            WindowTheme.DrawText(e.Graphics, ActionDetail, captureMeta, new Rectangle(UiScale.Px(10, 6), center + UiScale.Px(65, 48), Math.Max(1, Width - UiScale.Px(20, 12)), metaH), WindowTheme.Secondary, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
+            return;
+
+        }
+
+        var textBounds = bounds; textBounds.Offset(0,_contentOffset);
+
+        if (_glyph is not null)
+
+        {
+
+            var labelWidth=TextRenderer.MeasureText(Text,Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPadding).Width;
+
+            var left=TextAlign is ContentAlignment.MiddleLeft or ContentAlignment.TopLeft or ContentAlignment.BottomLeft?10:Math.Max(10,(Width-labelWidth-32)/2);
+
+            var compress=_glyph==AppIcons.ShareBox;
+
+            var icon = _iconOnly ? bounds : new Rectangle(left, _contentOffset+(Height-24)/2, 24, 24);
+
+            var iconState=e.Graphics.Save();
+
+            if(_iconAngle!=0)
+            {
+                e.Graphics.TranslateTransform(icon.X+icon.Width/2f,icon.Y+icon.Height/2f);
+                if(FlipIconOnHover){var flip=(float)Math.Cos(_iconAngle*Math.PI/180);e.Graphics.ScaleTransform(Math.Abs(flip)<.001f?.001f:flip,1);}
+                else e.Graphics.RotateTransform((float)_iconAngle);
+                e.Graphics.TranslateTransform(-icon.X-icon.Width/2f,-icon.Y-icon.Height/2f);
+            }
+
+            var iconColor=_glyph==AppIcons.ShareBox?text:Enabled&&AccentTint is not null?WindowTheme.Blend(buttonAccent,buttonForeground,emphasis):text;
+
+            if(_iconOnly&&_glyph==AppIcons.ShareBox){var iconInset=(int)Math.Round(Math.Min(icon.Width,icon.Height)*.2);icon.Inflate(-iconInset,-iconInset);}
+
+            if(IconPainter is not null)IconPainter(e.Graphics,icon,iconColor);
+
+            else if(!AppIcons.Draw(e.Graphics,_glyph,icon,iconColor,_glyph == AppIcons.ShareBox ? _hover : _glyph == AppIcons.SaveReplay ? SaveArrowDip : null))WindowTheme.DrawText(e.Graphics, _glyph, _iconFont, icon, iconColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+            e.Graphics.Restore(iconState);
+
+            var gap=32;
+
+            textBounds = new Rectangle(left+gap, _contentOffset, Math.Max(1, Width-left-gap-6), Height);
+
+        }
+
+        if (!_iconOnly && (Name is "ChangeReplayShortcut" || EnabledReveal))
+
+            DockText.Draw(e.Graphics,Text,Font,textBounds,text,
+
+                (_glyph is null?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left)|TextFormatFlags.VerticalCenter);
+
+        else if (!_iconOnly) WindowTheme.DrawText(e.Graphics, Text, Font, textBounds, text,
+
+            (_glyph is null?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left) | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
+        if (showFocus) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(bounds, -5, -5), text, fill);
+
+    }
+
+    public override Size GetPreferredSize(Size proposedSize)
+
+    {
+
+        if (_iconOnly) return new Size(40, 38);
+
+        if (_glyph is null) return base.GetPreferredSize(proposedSize);
+
+        var text = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+
+        return new Size(Math.Max(MinimumSize.Width, text.Width + 52), Math.Max(MinimumSize.Height, text.Height + 16));
+
+    }
+
+    protected override void Dispose(bool disposing)
+
+    { if (disposing) { if (_borderPassiveHooked) { UiFrameClock.PassiveTick -= OnBorderPassiveTick; _borderPassiveHooked = false; } if (_borderForm is not null) { _borderForm.Resize -= BorderWindowChanged;_borderForm.Activated-=BorderWindowChanged;_borderForm.Deactivate-=BorderWindowChanged; } _borderTimer?.Dispose(); _iconSpinMotion.Dispose();_iconSpinCompletion?.TrySetResult(); _shimmerMotion?.Dispose(); _motion.Dispose(); _pressMotion.Dispose();_captureTitle?.Dispose();_captureMeta?.Dispose(); _stateMotion.Dispose(); _enabledMotion.Dispose(); _contentMotion.Dispose(); _iconFont?.Dispose(); } base.Dispose(disposing); }
+
+}
+
+
+
+// GDI+ writes the alpha channel needed for legible text on the DWM backdrop.
+
+internal sealed class GlassLabel : Label
+
+{
+
+    private (string Text, Font Font, int Width, int Dpi, Size Padding)? _measureKey;
+
+    private Size _measuredSize;
+
+    private readonly UiMotion _textMotion = new();
+
+    private string _lastText = "", _previousText = "";
+
+    private double _textProgress = 1;
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool AnimateChanges { get; set; } = false;
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal int TextTransitionMs { get; init; } = WindowTheme.FeedbackDuration;
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool EntranceTextTransition { get; init; }
+
+    internal void FinishTextTransition() { _textMotion.Stop(); _textProgress = 1; }
+
+    internal GlassLabel() { UseCompatibleTextRendering = false; UseMnemonic = false; SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true); }
+
+    protected override void OnTextChanged(EventArgs args)
+
+    {
+
+        var previous = _lastText; _lastText = Text; base.OnTextChanged(args);
+
+        if (_textMotion is null) return;
+
+        if (!AnimateChanges || !Visible || !IsHandleCreated || previous.Length == 0) { FinishTextTransition(); return; }
+
+        _previousText = previous;
+
+        _textMotion.Start(TextTransitionMs, t => { _textProgress = t; Invalidate(); });
+
+    }
+
+    public override Size GetPreferredSize(Size proposedSize)
+
+    {
+
+        var width = MaximumSize.Width > 0 ? MaximumSize.Width : proposedSize.Width > 1 ? proposedSize.Width : 10000;
+
+        width = Math.Max(1, width - Padding.Horizontal);
+
+        var layoutFont = UiFonts.Present(Font) ?? Font;
+        var key = (Text, layoutFont, width, DeviceDpi, Padding.Size);
+
+        if (_measureKey == key) return _measuredSize;
+
+        using var bitmap = new Bitmap(1, 1); bitmap.SetResolution(DeviceDpi, DeviceDpi);
+
+        using var graphics = Graphics.FromImage(bitmap);
+
+        graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+        var size = TextRenderer.MeasureText(graphics, Text, layoutFont, new Size(width, 100000),
+
+            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak);
+
+        _measureKey = key;
+
+        return _measuredSize = new Size(size.Width + Padding.Horizontal + 2, size.Height + Padding.Vertical + 2);
+
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs args) => WindowTheme.PaintCanvas(args.Graphics, this, BackColor);
+
+    protected override void OnPaint(PaintEventArgs args)
+
+    {
+
+        var flags = TextFormatFlags.WordBreak;
+
+        if (TextAlign is ContentAlignment.MiddleLeft or ContentAlignment.MiddleCenter or ContentAlignment.MiddleRight) flags |= TextFormatFlags.VerticalCenter;
+
+        if (TextAlign is ContentAlignment.TopCenter or ContentAlignment.MiddleCenter or ContentAlignment.BottomCenter) flags |= TextFormatFlags.HorizontalCenter;
+
+        if (TextAlign is ContentAlignment.TopRight or ContentAlignment.MiddleRight or ContentAlignment.BottomRight) flags |= TextFormatFlags.Right;
+
+        if (AutoEllipsis) flags |= TextFormatFlags.EndEllipsis;
+
+        var bounds = new Rectangle(Padding.Left, Padding.Top, Math.Max(0, Width - Padding.Horizontal), Math.Max(0, Height - Padding.Vertical));
+
+        if (EntranceTextTransition && _textProgress < 1)
+        {
+            bounds.Offset(0, (int)Math.Round(3 * (1 - _textProgress)));
+            using var path = new System.Drawing.Drawing2D.GraphicsPath();
+            using var format = new StringFormat(StringFormat.GenericTypographic);
+            format.FormatFlags |= StringFormatFlags.NoWrap;
+            var drawFont = UiFonts.Present(Font) ?? Font;
+            path.AddString(Text, drawFont.FontFamily, (int)drawFont.Style, drawFont.Unit == GraphicsUnit.Pixel ? drawFont.Size : drawFont.SizeInPoints * args.Graphics.DpiY / 72f, bounds.Location, format);
+            var smoothing = args.Graphics.SmoothingMode;
+            args.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using var ink = new SolidBrush(Color.FromArgb((int)(255 * _textProgress), ForeColor));
+            args.Graphics.FillPath(ink, path);
+            args.Graphics.SmoothingMode = smoothing;
+            return;
+        }
+        if (_textProgress < 1) WindowTheme.DrawText(args.Graphics, _previousText, Font, bounds, Color.FromArgb((int)(255 * (1 - _textProgress)), ForeColor), flags);
+        WindowTheme.DrawText(args.Graphics, Text, Font, bounds, Color.FromArgb((int)(255 * _textProgress), ForeColor), flags);
+
+    }
+
+    protected override void OnVisibleChanged(EventArgs args) { if (!Visible && _textMotion is not null) FinishTextTransition(); base.OnVisibleChanged(args); }
+
+    protected override void Dispose(bool disposing) { if (disposing) _textMotion.Dispose(); base.Dispose(disposing); }
+
+}
+
+
+
+internal sealed class ModernCheckBox : CheckBox
+
+{
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal bool ToggleStyle {get;set;}
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+
+    internal Color? AccentTint {get;set;}
+
+    private readonly ControlFace _face;
+
+    private readonly UiMotion _motion = new();
+
+    private double _checked;
+
+    internal ModernCheckBox()
+
+    {
+
+        _face = new ControlFace(DrawFace) { Cursor = Cursors.Hand };
+
+        Controls.Add(_face); _face.BringToFront();
+
+        _face.Click += (_, _) => { Focus(); OnClick(EventArgs.Empty); };
+
+    }
+
+    protected override void OnCheckedChanged(EventArgs args)
+
+    {
+
+        base.OnCheckedChanged(args);
+
+        var start = _checked;
+
+        _motion.Start(WindowTheme.FeedbackDuration, t => { _checked = start + ((Checked ? 1 : 0) - start) * t; _face?.Invalidate(); });
+
+    }
+
+    protected override void OnTextChanged(EventArgs args) { base.OnTextChanged(args); _face?.Invalidate(); }
+
+    protected override void OnGotFocus(EventArgs args) { base.OnGotFocus(args); _face?.Invalidate(); }
+
+    protected override void OnLostFocus(EventArgs args) { base.OnLostFocus(args); _face?.Invalidate(); }
+
+    private void DrawFace(Graphics g, Rectangle bounds)
+
+    {
+
+        WindowTheme.PaintCanvas(g, this, BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        if(ToggleStyle)
+
+        {
+
+            var track=new RectangleF(1,(Height-24)/2f,Math.Max(24,Width-3),24);
+
+            using var outline=WindowTheme.Round(track,12);
+
+            using var background=new SolidBrush(WindowTheme.Blend(WindowTheme.Raised,AccentTint is {} tint?EditorTrackColors.OnSurface(tint):WindowTheme.Accent,_checked));g.FillPath(background,outline);
+
+            using var border=new Pen(Focused&&ShowFocusCues?WindowTheme.Text:WindowTheme.BorderHover,Focused&&ShowFocusCues?2:1);g.DrawPath(border,outline);
+
+            var onTint=AccentTint is{} thumbTint?EditorTrackColors.OnSurface(thumbTint):WindowTheme.Accent;
+
+            using var thumb=new SolidBrush(Enabled?WindowTheme.Blend(WindowTheme.Text,WindowTheme.Readable(onTint),_checked):WindowTheme.Muted);
+
+            g.FillEllipse(thumb,track.Left+3+(track.Width-24)*(float)_checked,track.Top+3,18,18);return;
+
+        }
+
+        var box = new Rectangle(1, Math.Max(1, (Height - 16) / 2), 16, 16);
+
+        var low = WindowTheme.Raised; var high = WindowTheme.Accent;
+
+        using var path = WindowTheme.Round(box, 4); using var fill = new SolidBrush(Color.FromArgb(low.R + (int)((high.R - low.R) * _checked), low.G + (int)((high.G - low.G) * _checked), low.B + (int)((high.B - low.B) * _checked)));
+
+        using var edge = new Pen(ContainsFocus ? WindowTheme.Accent : WindowTheme.Border);
+
+        g.FillPath(fill, path); g.DrawPath(edge, path);
+
+        if (_checked > 0)
+
+        {
+
+            using var tick = new Pen(Color.FromArgb((int)(255 * _checked), WindowTheme.Surface), 1.8f) {StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+
+            g.DrawLines(tick, new Point[] { new(box.X + 3, box.Y + 8), new(box.X + 7, box.Y + 12), new(box.X + 13, box.Y + 4) });
+
+        }
+
+        WindowTheme.DrawText(g, Text, Font, new Rectangle(23, 0, Math.Max(0, Width - 23), Height), Enabled ? ForeColor : WindowTheme.Muted,
+
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
+        if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, new Rectangle(22, 1, Math.Max(0, Width - 24), Height - 2));
+
+    }
+
+    protected override void Dispose(bool disposing) { if (disposing) _motion.Dispose(); base.Dispose(disposing); }
+
+}
+
+
+
+
+

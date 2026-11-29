@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\bread-mascot.ico</ApplicationIcon>
+    <AssemblyTitle>Bread Clip</AssemblyTitle>
+    <Product>Bread Clip</Product>
+    <Version>0.336.0-preview</Version>
+    <Description>Lightweight local instant replay recorder</Description>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Content Include="Assets\Sounds\*.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="UpdateInstaller.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Fonts\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Telemetry\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Captions\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <InternalsVisibleTo Include="BufferChecks" />
+    <PackageReference Include="Vortice.Direct2D1" Version="3.8.3" />
+    <ProjectReference Include="..\Core\InstantReplay.Core.csproj" />
+    <EmbeddedResource Include="Assets\bread-mascot.png" />
+    <EmbeddedResource Include="Assets\tour-sample.mp4" />
+    <EmbeddedResource Include="Assets\quality-toast.png" />
+    <EmbeddedResource Include="Assets\theme-breads-uhd.png" />
+    <EmbeddedResource Include="Assets\quality-codex-mascot.png" />
+    <EmbeddedResource Include="Assets\blurple-mascots.png" />
+    <EmbeddedResource Include="Assets\discord-symbol.svg" />
+    <EmbeddedResource Include="Assets\discord-nitro.png" />
+    <Content Include="Assets\discord-symbol-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Assets\Splash\*.png" />
+    <EmbeddedResource Include="Assets\Splash\*.wav" />
+    <Content Include="Assets\Splash\LICENSES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Assets\toaster-pop.wav" />
+    <EmbeddedResource Include="Assets\codex-pet-spritesheet-source.png" />
+    <EmbeddedResource Include="Assets\pixel-toaster-reference.png" />
+    <EmbeddedResource Include="Assets\pixel-toaster-reference-lever.png" />
+    <EmbeddedResource Include="Assets\bread-mascot.ico" />
+    <EmbeddedResource Include="Assets\bread-clip-reference.png" />
+    <EmbeddedResource Include="Effects\Colour.ps" />
+  </ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Assets/theme-mascots.png" /></ItemGroup>
+</Project>
+
+
+

@@ -1,0 +1,1079 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+using InstantReplay.Poc.Encoding;
+
+using InstantReplay.Poc.Platform;
+
+
+
+namespace InstantReplay.Tray;
+
+
+
+internal sealed partial class RecorderWindow
+
+{
+
+    private readonly DashboardView _dashboard;
+    private readonly RecordingStatePill _recordingPill = new() { Visible = false };
+    private readonly RecordingSwitch _recordingSwitch = new();
+    private readonly RecordingSwitch _gameFocus=new(compact:true);
+    private readonly RoundedButton _shortcutButton = new("Alt+S") { Name = "ChangeReplayShortcut", AutoSize = false, MinimumSize = Size.Empty, ReplayControlSurface = true };
+    private readonly RoundedButton _sidebarToggle = new RoundedButton("Collapse sidebar") { Name = "ToggleSidebar", AutoSize = false, MinimumSize = Size.Empty, Borderless = true }.WithIcon("\uE76B", true);
+    private bool? _sidebarCollapsed;
+    private bool _editorSidebarExpanded;
+    private Control? _routeSurface;
+    private PanelSlide? _routeSidebar;
+    private Rectangle? _routeClipViewport;
+    private bool? _pendingSidebarCollapsed;
+    private int _sidebarRequest;
+    private RecorderStatsWindow? _statsWindow;
+    private StorageSnapshot? _lastStorage;
+    private readonly GlassLabel _shortcutHelp = new() { AutoSize = true };
+    private readonly GlassLabel _shortcutNote = new() { AutoSize = true };
+
+    private readonly Panel _pages = new GlassPanel() { Dock = DockStyle.Fill, Margin = Padding.Empty };
+
+    private readonly SmoothPanel _helpPage = new() { Dock = DockStyle.Fill, Visible = false, Name = "HelpPage" };
+
+
+    private readonly SmoothPanel _storagePage = new() { Dock = DockStyle.Fill, Visible = false, Name = "StorageDetails" };
+
+    private readonly RoundedButton _homeNav = new RoundedButton("Home").WithIcon("\uE80F");
+
+    private readonly RoundedButton _clipsNav = new RoundedButton("Clips").WithIcon("\uE8A5");
+
+    private readonly RoundedButton _helpNav = new RoundedButton("Help").WithIcon("\uE897");
+
+    private readonly NavigationSidebar _sidebar = new() { Name = "Sidebar", Dock = DockStyle.Fill, Margin = Padding.Empty };
+
+    private readonly GlassLabel _pageSubtitle = new() { Text = "", AutoSize = true, ForeColor = WindowTheme.Secondary, Margin = new Padding(0, 4, 0, 0), MaximumSize = new Size(740, 0) };
+
+    private readonly RecorderStatusBar _shellStatus = new();
+
+    private readonly ComboBox _quickTarget = new ModernComboBox { Name = "QuickTarget", AccessibleName = "Recording display target", FormattingEnabled = true };
+
+    private TableLayoutPanel? _shell;
+
+    private readonly RoundedButton _inspectorToggle = new RoundedButton("Hide editing tools") { Name = "ToggleInspector", Borderless = true, AutoSize = false, MinimumSize = Size.Empty }.WithIcon("\uE76C", true);
+
+    private readonly Panel _previewHost = new EditorPreviewFrame() { Dock = DockStyle.Fill, Margin = Padding.Empty };
+
+    private readonly Panel _inspectorHost = new GlassPanel() { Dock = DockStyle.Fill, Margin = Padding.Empty };
+
+    private TableLayoutPanel? _editorBody;
+    private TimelineWorkspace? _editorWorkspace;
+    private bool _inspectorRight = false, _dockingInspector;
+    internal bool InspectorOnRight => _inspectorRight;
+
+    private readonly UiTransition _transition = new();
+
+    private readonly GlassPanel _contentHost = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
+
+    private readonly GlassLayout _contentLayout = new() { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 1, RowCount = 2 };
+    private GlassLayout? _headerLayout;
+    private FlowLayoutPanel? _titleRow;
+    private FlowLayoutPanel? _editorActionRow;
+    private bool _compactEditorHeader;
+    private string _appliedUiScaleKey = "";
+
+    private bool _inspectorExpanded = false;
+    private bool? _pendingInspectorExpanded;
+    private int _inspectorRequest;
+
+    private VideoFullscreen? _fullscreenWindow;
+
+    private Control? _clipReturnPage, _clipSource;
+    private SavedClip? _clipOriginClip;
+    private Control? _activePage;
+    private Control? _pendingPage;
+    private bool _disposingResources;
+
+
+    private readonly Label _storageValue = new GlassLabel() { AutoSize = true, MaximumSize = new Size(800, 0), Margin = new Padding(0, 20, 0, 20) };
+
+    private readonly System.Windows.Forms.Timer _metricsTimer = new() { Interval = 1000 };
+
+
+
+    private TimeSpan _lastCpu;
+
+    private long _lastCpuTime;
+
+    private Task _storageJob = Task.CompletedTask;
+
+    private DateTime _storageReadAt = DateTime.MinValue;
+    private DateTime _audioReadAt = DateTime.MinValue;
+
+    internal bool IsTransitioning => _transition.CoversNativeVideo;
+    internal bool DashboardVisible => _dashboard.Visible;
+
+    internal bool VideoIsFullscreen => _fullscreenWindow is not null;
+
+    internal bool InspectorExpanded => _inspectorExpanded;
+
+
+
+    private void BuildDashboard()
+
+    {
+
+        _dashboard.InputApplyRequested += _context.ApplyMicrophoneDeviceAsync;
+        _dashboard.MicrophoneApplyRequested += _context.ApplyMicrophoneCaptureAsync;
+        _dashboard.MicrophoneGainApplyRequested += percent => _context.ApplyAudioMix(
+            _context.AudioMix with { Microphone = percent / 100d }, deferSave: true);
+        _dashboard.ClipsRequested += () => ShowPage(false);
+
+        _dashboard.RecentRequested += clip => OpenClip(clip, _dashboard.OpeningBounds);
+        _dashboard.ClipMenuRequested += ShowClipMenu;
+        _gallery.ClipMenuRequested += ShowClipMenu;
+        _dashboard.SelectionRequested += clip => _ = SelectCardAsync(clip);
+        _gallery.SelectionRequested += clip => _ = SelectCardAsync(clip);
+
+        _dashboard.PerformanceRequested += ShowStatsWindow;
+
+
+        _dashboard.StorageRequested += () => _ = Navigate(_storagePage);
+        _dashboard.ChangeClipsFolderRequested += async () => await ChangeClipsFolderAsync();
+
+
+
+        BuildDetails(_storagePage, "Your local storage", _storageValue,
+
+            "Clips storage includes completed video and voice exports in your clips folder. Free space is available capacity on that drive. Storage refreshes after library changes and every 30 seconds while this window is open.");
+
+        var open = new RoundedButton("Open clips folder").WithIcon("\uE8B7"); open.Click += (_, _) => _context.OpenClipsFolder();
+
+        ((FlowLayoutPanel)_storagePage.Controls[0]).Controls.Add(open);
+
+        _metricsTimer.Tick += (_, _) =>
+
+        {
+            // Let interactive frames finish before refreshing native process and
+            // device metadata; recording and pop-out sampling are independent.
+            if (_transition.CoversNativeVideo || !_context.LaunchPresentation.IsCompleted) return;
+            var foreground=UiFrameClock.Foreground;
+            _metricsTimer.Interval=foreground?1000:2500;
+            SampleMetrics();
+            if (!_gamingUiPaused && _dashboard.Visible && (DateTime.UtcNow - _audioReadAt).TotalSeconds >= (foreground?10:30))
+            {
+                _audioReadAt = DateTime.UtcNow; _ = _dashboard.RefreshAudioDevicesAsync();
+            }
+
+            if (!_gamingUiPaused && (DateTime.UtcNow - _storageReadAt).TotalSeconds >= 30) _ = RefreshStorageAsync();
+
+        };
+
+    }
+
+    private void BuildHelp()
+
+    {
+
+        var layout = new SectionStack { Name="HelpLayout" };
+        var start = new FormSection("Capture, edit and share");
+        var tour = new RoundedButton("Take a tour") { Name = "WelcomeTour" };
+        tour.Click += async (_, _) => await StartOnboardingTourAsync();
+        var setup = new RoundedButton("Review setup") { Name = "ReviewSetup" };
+        setup.Click += (_, _) => { using var welcome = new WelcomeDialog(_context.AppDirectory, _context); welcome.ShowDialog(this); };
+        start.Add("Setup guide", setup);
+        start.Add("Getting started", tour);
+
+        start.Note("1. Save a moment — use your shortcut or Save Clip to save your selected duration. Choose Custom for longer clips.");
+
+        start.Note("2. Make it yours — Open a clip to trim, crop and tune its separate audio sources. The original is kept.");
+
+        start.Note("3. Share a copy — Choose Share to compress for your upload limit, then copy the file to Discord.");
+        start.Note("Customisation: choose Light mode or custom colours, position/hide the recording indicator, and arrange Home widgets. Home's latest-clip PiP button opens a live, initially muted preview that keeps updating while the main window is hidden.");
+
+        var keys = new FormSection("Keyboard shortcuts");
+
+        keys.Add("Save 30 seconds", _shortcutHelp);
+
+        for(var i=1;i<=5;i++)keys.Add($"Save {i} minute{(i==1?"":"s")}",new GlassLabel{Text=$"Ctrl + Alt + F{i+1}",AutoSize=true});
+
+        keys.Note("Editor: Ctrl+Z undo · Ctrl+Y / Ctrl+Shift+Z redo · Ctrl+S export · Ctrl+Shift+S share · Ctrl+C copy original file. I / O set trim in/out. Space plays/pauses; F11 opens fullscreen. Timeline arrows or wheel step frames; Shift+arrow steps one second. Ctrl+Tab changes tools.");
+
+        var local = new FormSection("Good to know");
+
+        local.Note("Closing the window keeps recording in the tray. Choose Exit from the tray menu to stop.\n\nRecordings stay on this PC. No accounts or automatic uploads.\n\nUltra · 1440p supports up to 144 FPS. Max Quality · 4K supports up to 60 FPS. Other profiles support up to 240 FPS.");
+
+        var folder = new RoundedButton("Open clips folder").WithIcon("\uE8B7");folder.Click+=(_,_)=>_context.OpenClipsFolder();local.Add("Saved files",folder);
+
+        foreach(var section in new[]{start,keys,local}){layout.Controls.Add(section);}
+
+        _helpPage.Controls.Add(layout);
+
+    }
+
+    internal int SidebarLayoutWidth => _sidebar.Width;
+
+    private bool? _sizingSidebarCompact;
+    protected override void OnResizeBegin(EventArgs e)
+    {
+        _sizingSidebarCompact = _sidebar.Width < 100;
+        _hoverPreview.Stop();
+        base.OnResizeBegin(e);
+    }
+
+    protected override void OnResizeEnd(EventArgs e)
+    {
+        var automatic = _shell is not null && _activePage != _editorPage && _sidebarCollapsed is null;
+        var compact = automatic && _shell!.ClientSize.Width < LogicalToDeviceUnits(1180);
+        if (automatic && _sizingSidebarCompact != compact)
+            _ = ToggleSidebarAsync(compact);
+        else
+        {
+            _sizingSidebarCompact = null;
+            LayoutShell();
+        }
+        base.OnResizeEnd(e);
+    }
+
+    private void LayoutShell(bool defer = true)
+
+    {
+
+        if (_shell is null) return;
+        UiScale.Update(ClientSize, DeviceDpi);
+        UpdateResponsiveEditorHeader();
+
+        var scaleKey = $"{UiScale.LayoutScale:F3}|{UiScale.FontScale:F3}|{UiScale.DpiScale:F3}|{UiFonts.StyleFamily}";
+        if (_appliedUiScaleKey != scaleKey)
+        {
+            _appliedUiScaleKey = scaleKey;
+            var statusH = UiScale.Px(46, 36);
+            if (_shell.RowStyles.Count > 1 && Math.Abs(_shell.RowStyles[1].Height - statusH) > 0.5f)
+                _shell.RowStyles[1].Height = statusH;
+            _shellStatus.Font = UiScale.Font(10f, minPt: 7.5f);
+            _shellStatus.Invalidate();
+            _root?.Padding = new Padding(UiScale.Px(24, 14), UiScale.Px(20, 12), UiScale.Px(24, 14), UiScale.Px(18, 10));
+            _headerLayout?.Padding = new Padding(0, 0, 0, UiScale.Px(6, 3));
+            _titleRow?.MinimumSize = new Size(0, UiScale.Px(44, 32));
+            _pageTitle.Font = UiScale.Font(24f, FontStyle.Bold, minPt: 17f);
+            _recordingToolbar?.PerformLayout();
+        }
+
+        var compact = _activePage==_editorPage ? !_editorSidebarExpanded : _sidebarCollapsed ?? _sizingSidebarCompact ?? _shell.ClientSize.Width < UiScale.DevPx(1180);
+
+        var width = compact ? UiScale.SidebarCollapsedWidth : UiScale.SidebarExpandedWidth;
+
+        if (Math.Abs(_shell.ColumnStyles[0].Width - width) > 0.5f)
+
+        {
+
+            _shell.ColumnStyles[0].Width = width;
+
+            // SizeChanged can arrive inside TableLayout's current pass. Reflow
+
+            // after that pass, otherwise its old column bounds can win.
+
+            if (defer && IsHandleCreated) BeginInvoke(() => { if (!IsDisposed) _shell.PerformLayout(); });
+
+        }
+
+        var padX = compact ? UiScale.Px(10, 7) : UiScale.Px(14, 10);
+        var btnW = Math.Max(1, width - padX * 2);
+        var btnH = UiScale.Px(48, 36);
+        var navTop = UiScale.Px(54, 40);
+        var navStep = UiScale.Px(58, 44);
+        var toggleSize = UiScale.Px(32, 24);
+        var toggleY = UiScale.Px(10, 7);
+        var toggleLeft = compact ? (width - toggleSize) / 2 : Math.Max(padX, width - toggleSize - UiScale.Px(18, 12));
+        var navFont = UiScale.Font(10f, minPt: 7.5f);
+        var helpTop = Math.Max(navTop + 4 * navStep + UiScale.Px(10, 8), _sidebar.Height - UiScale.Px(66, 48));
+
+        if (_homeNav.CompactNavigation == compact && _homeNav.Width == btnW && _homeNav.Height == btnH &&
+            _homeNav.Left == padX && _sidebarToggle.Left == toggleLeft && _sidebarToggle.Width == toggleSize &&
+            ReferenceEquals(_homeNav.Font, navFont))
+        {
+            _helpNav.Top = helpTop;
+            return;
+        }
+
+        var primaryNav = new[] { _homeNav, _clipsNav, _settingsNav, _customisationNav };
+        for (var i = 0; i < primaryNav.Length; i++)
+        {
+            var button = primaryNav[i];
+            button.CompactNavigation = compact;
+            button.Font = navFont;
+            button.SetBounds(padX, navTop + i * navStep, btnW, btnH);
+            button.Invalidate();
+        }
+        _helpNav.CompactNavigation = compact;
+        _helpNav.Font = navFont;
+        _helpNav.SetBounds(padX, helpTop, btnW, btnH);
+        _helpNav.Invalidate();
+
+        _sidebarToggle.Text = compact ? "Expand sidebar" : "Collapse sidebar";
+        _sidebarToggle.WithIcon(compact ? "\uE76C" : "\uE76B", true);
+        _sidebarToggle.IconPainter=(g,b,c)=>AppIcons.DrawPaneToggle(g,b,c,_sidebarToggle.Glyph??"\uE76B");
+        _sidebarToggle.MinimumSize = Size.Empty;
+        _sidebarToggle.SetBounds(toggleLeft, toggleY, toggleSize, toggleSize);
+
+        _sidebar.SettleLayout();
+
+    }
+
+    private void UpdateResponsiveEditorHeader()
+    {
+        if (_headerLayout is null || _titleRow is null || _editorActionRow is null) return;
+        var compact = _activePage == _editorPage && ClientSize.Width < UiScale.DevPx(1200);
+        if (_compactEditorHeader == compact) return;
+        _compactEditorHeader = compact;
+        var heading = _titleRow.Parent!;
+        _headerLayout.SuspendLayout();
+        try
+        {
+            if (compact)
+            {
+                _headerLayout.SetCellPosition(heading, new TableLayoutPanelCellPosition(0, 0));
+                _headerLayout.SetColumnSpan(heading, 3);
+                _headerLayout.SetCellPosition(_editorActionRow, new TableLayoutPanelCellPosition(0, 1));
+                _headerLayout.SetColumnSpan(_editorActionRow, 3);
+                _editorActionRow.Anchor = AnchorStyles.Right;
+            }
+            else
+            {
+                _headerLayout.SetColumnSpan(heading, 1);
+                _headerLayout.SetCellPosition(_editorActionRow, new TableLayoutPanelCellPosition(1, 0));
+                _headerLayout.SetColumnSpan(_editorActionRow, 1);
+                _editorActionRow.Anchor = AnchorStyles.Left;
+            }
+        }
+        finally { _headerLayout.ResumeLayout(true); }
+    }
+
+    private Rectangle[] PreferenceSidebarStrips(Control page, int sidebarWidth)
+    {
+        var pageBounds = _shell.RectangleToClient(page.RectangleToScreen(page.ClientRectangle));
+        var bodyRight = pageBounds.Right;
+        var title = _shell.RectangleToClient(_pageTitle.RectangleToScreen(_pageTitle.ClientRectangle));
+        var titleRight = title.Right + UiScale.Px(8, 5);
+        if (pageBounds.Height <= 0 || bodyRight <= sidebarWidth || bodyRight >= _shell.Width ||
+            title.Height <= 0 || title.Bottom > pageBounds.Top || titleRight <= sidebarWidth || titleRight >= _shell.Width)
+            return [];
+        return
+        [
+            Rectangle.FromLTRB(sidebarWidth, title.Top, titleRight, title.Bottom),
+            Rectangle.FromLTRB(titleRight, title.Top, _shell.Width, title.Bottom),
+            Rectangle.FromLTRB(sidebarWidth, pageBounds.Top, bodyRight, pageBounds.Bottom),
+            Rectangle.FromLTRB(bodyRight, pageBounds.Top, _shell.Width, pageBounds.Bottom)
+        ];
+    }
+
+    private async Task ToggleSidebarAsync(bool? routeCompact=null)
+    {
+        if (_shell is null || _disposingResources) return;
+        var clipPreviewImages = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+        var clipDurationOverlays = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+        var clipUnreadOverlays = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+        var clipSelectionOverlays = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+        var request = ++_sidebarRequest;
+        var collapsed = routeCompact ?? !(_pendingSidebarCollapsed ?? _homeNav.CompactNavigation);
+        _pendingSidebarCollapsed = collapsed;
+        try
+        {
+            if (_transition.CoversNativeVideo && _transition.Kind != NavigationMotion.Sidebar)
+                await _transition.Completion;
+            if (IsDisposed || request != _sidebarRequest) return;
+            var clipGallery = _activePage == _dashboard ? _dashboard.SavedClipsGallery : _activePage == _libraryPage ? _gallery : null;
+            var from = (int)Math.Round(_transition.SidebarEdge ?? _sidebar.Width);
+            Rectangle[] ReplayStrips(int width) => _recordingToolbar?.SidebarStrips(_shell, width) ?? [];
+            Rectangle[] ActionStrips(int width) => _activePage == _dashboard ? _dashboard.SidebarActionStrips(_shell, width) :
+                _activePage == _libraryPage ? LibrarySidebarStrips(width) :
+                _activePage == _settingsPage ? PreferenceSidebarStrips(_settingsPage, width) :
+                _activePage == _customisationPage ? PreferenceSidebarStrips(_customisationPage, width) : [];
+            var dockBefore = ReplayStrips(_sidebar.Width);
+            var actionsBefore = ActionStrips(_sidebar.Width);
+            var interruptedStrips = _transition.SidebarDockStripBounds;
+            if (interruptedStrips?.Count == dockBefore.Length + actionsBefore.Length)
+            {
+                dockBefore = interruptedStrips.Take(dockBefore.Length).Select(Rectangle.Round).ToArray();
+                actionsBefore = interruptedStrips.Skip(dockBefore.Length).Select(Rectangle.Round).ToArray();
+            }
+            var currentClipCards = _transition.SidebarClipCards;
+            var clipCardsBefore = currentClipCards is { Count: > 0 }
+                ? currentClipCards.ToDictionary(card => card.Key, StringComparer.OrdinalIgnoreCase)
+                : _transition.CoversNativeVideo ? null : clipGallery?.SidebarCards(_shell);
+            if (clipGallery is not null && clipCardsBefore is { Count: > 0 })
+                foreach (var key in clipCardsBefore.Keys)
+                {
+                    if (clipGallery.CopySidebarSelectionOverlay(key) is { } selection) clipSelectionOverlays[key] = selection;
+                    if (clipGallery.CopySidebarPreview(key) is not { } image) continue;
+                    clipPreviewImages[key] = image;
+                    if (clipGallery.CopySidebarDurationOverlay(key) is { } duration) clipDurationOverlays[key] = duration;
+                    if (clipGallery.CopySidebarUnreadOverlay(key) is { } unread) clipUnreadOverlays[key] = unread;
+                }
+            Rectangle? clipViewportBefore = _transition.SidebarClipViewportBounds is { } currentViewport
+                ? Rectangle.Round(currentViewport)
+                : clipCardsBefore is null ? null : clipGallery!.SidebarViewport(_shell);
+            var bordersBefore=_recordingToolbar?.SidebarBorders(_shell);
+            var toggleFrom = _sidebarToggle.Bounds;
+            toggleFrom.X = (int)Math.Round(_transition.ToggleLeft ?? toggleFrom.X);
+            var toggleAngle = _transition.ToggleAngle ?? (_homeNav.CompactNavigation ? 180 : 0);
+            // Cover the shell, including the sidebar, before changing native bounds.
+            // Only the compositor moves per frame; native layout commits once.
+            var version = _transition.Prepare(_shell, kind: NavigationMotion.Sidebar);
+            if (!await _transition.WaitForExitAsync(version) || IsDisposed) return;
+            if(routeCompact is null){if(_activePage==_editorPage)_editorSidebarExpanded=!collapsed;else _sidebarCollapsed = collapsed;}
+            else _sizingSidebarCompact = null;
+            LayoutShell(); _shell.PerformLayout(); _root.PerformLayout();
+            await Task.Yield();
+            if (IsDisposed || request != _sidebarRequest) return;
+            _shell.PerformLayout(); _root.PerformLayout();
+            Point? fixedRight=null;
+            if(_activePage==_dashboard && _dashboard.Controls.Find("DashboardWidgetColumn",true).FirstOrDefault() is {Visible:true} widgets)
+                fixedRight=_shell.PointToClient(widgets.PointToScreen(Point.Empty));
+            static IEnumerable<SidebarStrip> PairStrips(Rectangle[] before, Rectangle[] after, bool snapshotBefore = false) =>
+                before.Length == after.Length && before.Zip(after).All(pair => pair.First.Top == pair.Second.Top && pair.First.Height == pair.Second.Height)
+                    ? before.Zip(after, (start, end) => new SidebarStrip(start, end, snapshotBefore)) : [];
+            var replayStrips = PairStrips(dockBefore, ReplayStrips(_sidebar.Width)).ToArray();
+            var preferencePage = _activePage == _settingsPage || _activePage == _customisationPage;
+            var strips = replayStrips.Concat(PairStrips(actionsBefore, ActionStrips(_sidebar.Width), preferencePage)).ToArray();
+            var bordersAfter=_recordingToolbar?.SidebarBorders(_shell);
+            var borders=bordersBefore is {Length:2}&&bordersAfter is {Length:2}
+                ?bordersBefore.Zip(bordersAfter,(before,after)=>new SidebarStrip(before,after)).ToArray():null;
+            var clipCardsAfter = clipGallery?.SidebarCards(_shell);
+            var clipCards = clipCardsBefore is { Count: > 0 } && clipCardsAfter is { Count: > 0 }
+                ? clipCardsBefore.Where(pair => clipCardsAfter.ContainsKey(pair.Key))
+                    .Select(pair => new SidebarClipCard(pair.Key, pair.Value.Bounds, clipCardsAfter[pair.Key].Bounds,
+                        pair.Value.PreviewBounds, clipCardsAfter[pair.Key].PreviewBounds, clipCardsAfter[pair.Key].PreviewRadius,
+                        clipPreviewImages.GetValueOrDefault(pair.Key), clipCardsAfter[pair.Key].FooterBounds,
+                        clipCardsAfter[pair.Key].PreviewUnderlay, pair.Value.PreviewRadius, pair.Value.CardRadius,
+                        clipCardsAfter[pair.Key].CardRadius, pair.Value.PreviewHover, clipCardsAfter[pair.Key].PreviewHover,
+                        clipDurationOverlays.GetValueOrDefault(pair.Key), clipUnreadOverlays.GetValueOrDefault(pair.Key),
+                        SelectionOverlay: clipSelectionOverlays.GetValueOrDefault(pair.Key))).ToArray() : null;
+            SidebarStrip? clipViewport = clipCards is { Length: > 0 } && clipViewportBefore is { } beforeViewport
+                ? new SidebarStrip(beforeViewport, clipGallery!.SidebarViewport(_shell)) : null;
+            await _transition.RevealAsync(_shell, version, new PanelSlide(from, _sidebar.Width, _sidebar.Height, FixedRight:fixedRight,DockStrips:strips,DockBorders:borders,ClipCards:clipCards,ClipViewport:clipViewport,
+                Toggle: new SlideToggle(toggleFrom, _sidebarToggle.Bounds, toggleAngle, collapsed ? 180 : 0)));
+        }
+        catch (Exception error) { _transition.Cancel(); if (!IsDisposed) ReportError("sidebar_transition_failed", error); }
+        finally
+        {
+            foreach (var image in clipPreviewImages.Values) image.Dispose();
+            foreach (var image in clipDurationOverlays.Values) image.Dispose();
+            foreach (var image in clipUnreadOverlays.Values) image.Dispose();
+            foreach (var image in clipSelectionOverlays.Values) image.Dispose();
+            if (request == _sidebarRequest)
+            {
+                _pendingSidebarCollapsed = null;
+                if (routeCompact is not null && _sizingSidebarCompact is not null)
+                {
+                    _sizingSidebarCompact = null;
+                    if (!IsDisposed) LayoutShell();
+                }
+            }
+        }
+    }
+
+    private void UpdateQuickApply()
+
+    {
+
+        if (_context is null) return;
+
+        var pending = _gameFocus.Checked!=_context.GameFocus || _quickQuality.SelectedItem is RecordingQuality quality && quality != _context.Quality ||
+
+            _quickFps.SelectedItem is int fps && fps != _context.FrameRate ||
+
+            !ScreenTargets(_quickTarget.SelectedItem).Select(display => display.Name).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                .SetEquals(_context.SelectedDisplays.Select(display => display.Name));
+
+        _quickApply.Visible = true; _quickApply.Enabled = _canConfigure && pending;
+        ((RoundedButton)_quickApply).Emphasized=pending;
+        _syncPopout?.Invoke();
+
+    }
+
+    private void BuildDetails(Control page, string title, Label value, string help)
+
+    {
+
+        var layout = new GlassFlow { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(28) };
+
+        layout.Controls.Add(new GlassLabel { Text = title, Font = _headingFont, AutoSize = true });
+
+        layout.Controls.Add(value);
+
+        layout.Controls.Add(new GlassLabel { Text = help, AutoSize = true, MaximumSize = new Size(800, 0), Margin = new Padding(0, 12, 0, 24) });
+
+        page.Controls.Add(layout);
+
+    }
+
+    private int NavigationHeaderHeight => _root.Padding.Top + _root.GetRowHeights().FirstOrDefault();
+    private async Task<int> Navigate(Control page, bool animate = true, bool loading = false, Rectangle? origin = null)
+
+    {
+
+
+        if (_editor.Busy) return 0;
+        _editor.SettleSection();
+        if (_transition.Kind is NavigationMotion.Sidebar or NavigationMotion.Inspector && _transition.CoversNativeVideo)
+            await _transition.Completion;
+        if (IsDisposed || _disposingResources) return -1;
+
+        if (_activePage == page && !loading && (_pendingPage == page || !_transition.CoversNativeVideo)) return 0;
+
+        ExitVideoFullscreen();
+
+        var leavingEditor = _activePage == _editorPage && page != _editorPage;
+
+        var kind = loading ? NavigationMotion.OpenClip : leavingEditor ? NavigationMotion.CloseClip : NavigationMotion.Page;
+
+        int FallbackRank(Control? candidate) => candidate == _helpPage ? 4 : candidate == _customisationPage ? 3 : candidate == _settingsPage ? 2 : candidate == _libraryPage || candidate == _editorPage ? 1 : 0;
+        var fromNav = SidebarButtonFor(_activePage);
+        var toNav = SidebarButtonFor(page);
+        var backwards = leavingEditor || (fromNav != toNav && fromNav.Top != toNav.Top
+            ? toNav.Top < fromNav.Top
+            : FallbackRank(page) < FallbackRank(_activePage));
+
+        _pendingPage = page;
+        var clipRoute=kind is NavigationMotion.OpenClip or NavigationMotion.CloseClip;
+        var deferHighlight = animate && !clipRoute;
+        if (deferHighlight)
+            _pageTitle.Text = NavigationTitle(page);
+        else HighlightNavigation(page);
+        var sidebarFrom=_sidebar.Width;var toggleFrom=_sidebarToggle.Bounds;
+        var editorViewport=_shell!.RectangleToClient(_root.RectangleToScreen(_root.ClientRectangle));
+        var homeLibraryRoute = _tourSample is null && ((_activePage == _dashboard && page == _libraryPage) ||
+            (_activePage == _libraryPage && page == _dashboard));
+        // The root viewport stays fixed when its auto-sized heading changes the
+        // content row; keep the existing shared dock viewport for Home ↔ Clips.
+        var surface = _routeSurface = clipRoute ? _shell : homeLibraryRoute ? _pages : _root;
+        var pageHeaderHeight = kind == NavigationMotion.Page && surface == _root ? NavigationHeaderHeight : 0;
+        _routeSidebar=null;_routeClipViewport=null;
+        var transition = animate ? _transition.Prepare(surface, loading, backwards, kind: kind,
+            headerHeight: pageHeaderHeight, origin: origin is { } bounds ? surface.RectangleToClient(bounds) : null) : 0;
+
+        if (!animate) _transition.Cancel();
+
+        // Present the outgoing cover before changing any native HWND/layout.
+        if (!await _transition.WaitForExitAsync(transition) && (_pendingPage != page || _transition.CoversNativeVideo)) return -1;
+        if (!_transition.CoversNativeVideo) transition = 0;
+
+        var presentation = _transition.Completion;
+        _hoverPreview.DeferUntil(presentation);
+        var destinationGallery = page == _dashboard ? _dashboard.SavedClipsGallery : page == _libraryPage ? _gallery : null;
+        if (leavingEditor && transition != 0 && destinationGallery is not null)
+            _ = destinationGallery.DeferThumbnailLoadingAsync(presentation);
+
+        SettleInspector();
+
+        var releasedPath = leavingEditor ? _preview.LoadedPath : null;
+        if(leavingEditor)Gallery.ClearSelection();
+        if(leavingEditor)foreach(var gallery in Controls.Find("DashboardSavedClips",true).OfType<ClipGallery>())gallery.ClearSelection();
+        if (page != _editorPage) { _editor.ClearTransientFeedback();CancelAnalysis(); if (_preview.LoadedPath is not null) _preview.Pause(); }
+
+        // Header, capture toolbar and page visibility form one layout change.
+
+        // Reflowing after each property makes Settings navigation noticeably stall.
+
+        _shell!.SuspendLayout();_root.SuspendLayout(); _contentLayout.SuspendLayout(); _pages.SuspendLayout();
+
+        try
+
+        {
+
+            if(page==_editorPage&&_activePage!=page)_editorSidebarExpanded=false;
+            _activePage = page;
+
+            foreach (Control candidate in _pages.Controls) candidate.Visible = candidate == page;
+
+            page.BringToFront(); UpdateNavigation(highlight: false);
+            if(clipRoute)LayoutShell(defer:false);
+            if (loading && page == _editorPage && _tourSample is not null && ReferenceEquals(_selectedClip, _tourSample))
+            {
+                _inspectorExpanded = true;
+                SettleInspector();
+            }
+
+        }
+
+        finally
+
+        {
+
+            _pages.ResumeLayout(false); _contentLayout.ResumeLayout(false); _root.ResumeLayout(true);_shell.ResumeLayout(true);
+
+        }
+
+        // Visibility changed while docking was suspended. Commit the active
+        // page's fill bounds even when the host itself did not change size.
+        _contentLayout.PerformLayout(); _pages.PerformLayout(); _contentLayout.Invalidate(true);
+
+        if(clipRoute)
+        {
+            _shell.PerformLayout();_root.PerformLayout();_pages.PerformLayout();
+            _routeClipViewport=leavingEditor?editorViewport:_shell.RectangleToClient(_root.RectangleToScreen(_root.ClientRectangle));
+            _routeSidebar=new(sidebarFrom,_sidebar.Width,_sidebar.Height,
+                Toggle:new(toggleFrom,_sidebarToggle.Bounds,sidebarFrom<100?180:0,_sidebar.Width<100?180:0));
+        }
+        if (leavingEditor && page == _libraryPage) _gallery.Focus();
+        if (leavingEditor)
+        {
+            // Use the actual destination even when returning to Home from Clips.
+            var originControl = page == _clipReturnPage ? _clipSource : null;
+            var destination = originControl is { Visible: true, IsDisposed: false } source && source is not ClipGallery
+                ? source.RectangleToScreen(source.ClientRectangle)
+                : _clipOriginClip is { } clip ? destinationGallery?.VisibleClipBounds(clip) : null;
+            _transition.SetClipOrigin(transition, destination is {} targetBounds ? surface.RectangleToClient(targetBounds) : null);
+        }
+
+        // Cached posters appear immediately; slow decoding must not delay a click.
+        if (page == _libraryPage && _tourSample is { } sample)
+        {
+            _gallery.SelectPath(sample.Path, open: false, ensureVisible: true);
+            await _gallery.PrepareVisibleThumbnailsAsync();
+            if (IsDisposed || _pendingPage != page) return -1;
+        }
+        else if (page == _libraryPage)
+        {
+            var prep = _gallery.PrepareVisibleThumbnailsAsync();
+            if (transition != 0 && (homeLibraryRoute || clipRoute))
+            {
+                await Task.WhenAny(prep, Task.Delay(120));
+                if (IsDisposed || _pendingPage != page) return -1;
+            }
+        }
+        else if (page == _dashboard) _ = _dashboard.PrepareVisibleAsync();
+
+        if (!loading)
+        {
+            var reveal = _transition.RevealAsync(surface, transition, _routeSidebar, headerHeight:pageHeaderHeight, clipViewport:_routeClipViewport,
+                motionStarted: deferHighlight ? () => HighlightNavigation(page) : null);
+            if (releasedPath is not null) _ = ReleaseHiddenPreviewAsync(reveal,releasedPath);
+            if (deferHighlight)
+            {
+                await reveal;
+                if (!IsDisposed && _activePage == page && _pendingPage == page) HighlightNavigation(page);
+            }
+            if(leavingEditor){await reveal;if(!IsDisposed&&_activePage==page){page.Invalidate(true);page.Update();}}
+        }
+
+        UpdateMetricsTimer();
+
+        // Responsive layout may resize the snapshot's host during this commit.
+        // Losing that visual cover must not cancel the user's clip-open request.
+        if (_activePage != page || _pendingPage != page) return -1;
+        return _transition.CoversNativeVideo ? transition : 0;
+
+    }
+
+    private async Task ReleaseHiddenPreviewAsync(Task presentation,string path)
+    {
+        try
+        {
+            await presentation;
+            while (!IsDisposed && !_disposingResources && _activePage != _editorPage && _transition.CoversNativeVideo) await _transition.Completion;
+            if (!IsDisposed && !_disposingResources && _activePage != _editorPage && _preview.LoadedPath == path) _preview.Release();
+        }
+        catch (Exception error) { if (!IsDisposed && !_disposingResources) _context.ReportUiError("preview_release_failed",error); }
+    }
+
+    private void AnimateLayoutChange(Action change)
+
+        => _ = AnimateLayoutChangeAsync(change);
+
+    private async Task AnimateLayoutChangeAsync(Action change)
+
+    {
+
+        if (_transition.Kind is NavigationMotion.Sidebar or NavigationMotion.Inspector && _transition.CoversNativeVideo)
+            await _transition.Completion;
+        if (IsDisposed || _disposingResources) return;
+        _editor.SettleSection();
+        var version = _transition.Prepare(_root, layoutOnly: true);
+        if (!await _transition.WaitForExitAsync(version)) return;
+        change(); _root.PerformLayout();
+
+        _ = _transition.RevealAsync(_root, version);
+
+    }
+
+    private void UpdateMetricsTimer()
+
+    {
+
+        if (_dashboard is null || IsDisposed || _disposingResources) return;
+
+        var active = !_gamingUiPaused && Visible && WindowState != FormWindowState.Minimized ||
+            _statsWindow is { Visible: true, WindowState: not FormWindowState.Minimized };
+
+        if (active && !_metricsTimer.Enabled)
+
+        {
+
+            _lastCpu = ReadSelfProcessStats().Cpu; _lastCpuTime = Stopwatch.GetTimestamp();
+
+            _metricsTimer.Start();
+            if (!_gamingUiPaused) _ = RefreshStorageAsync();
+
+        }
+
+        else if (!active) _metricsTimer.Stop();
+        if (!Visible || WindowState == FormWindowState.Minimized) { _transition.Cancel(); SettleInspector(); }
+
+    }
+
+    internal async Task PrepareLaunchAsync()
+    {
+        await Task.WhenAll(RefreshClipsAsync(), RefreshStorageAsync());
+        if (IsDisposed) return;
+        UpdateDetectedGame();
+        await Task.WhenAny(_dashboard.PrepareVisibleAsync(waitForCompletion: true), Task.Delay(1200));
+        if (!IsDisposed) { SampleMetrics(); Update(); }
+    }
+
+    internal LaunchRevealRegions CaptureLaunchRevealRegions(Rectangle visibleBounds)
+    {
+        var w = Math.Max(1, visibleBounds.Width);
+        var h = Math.Max(1, visibleBounds.Height);
+        int RelX(Control c) => Math.Clamp(c.PointToScreen(Point.Empty).X - visibleBounds.Left, 0, w);
+        int RelY(Control c) => Math.Clamp(c.PointToScreen(Point.Empty).Y - visibleBounds.Top, 0, h);
+        var sidebarW = _sidebar.Visible && _sidebar.IsHandleCreated
+            ? Math.Clamp(RelX(_sidebar) + _sidebar.Width, 0, w)
+            : 0;
+        var statusTop = _shellStatus.Visible && _shellStatus.IsHandleCreated
+            ? Math.Clamp(RelY(_shellStatus), 0, h)
+            : h;
+        var contentTop = _contentHost.IsHandleCreated ? Math.Clamp(RelY(_contentHost), 0, statusTop) : 0;
+        var pagesTop = _pages.IsHandleCreated ? Math.Clamp(RelY(_pages), contentTop, statusTop) : contentTop;
+
+        var splitX = w;
+        if (_dashboard.Visible && _dashboard.IsHandleCreated)
+        {
+            var rightWidget = _dashboard.Controls.Find("DashboardPerformance", true).FirstOrDefault()
+                ?? _dashboard.Controls.Find("DashboardSpecifications", true).FirstOrDefault();
+            if (rightWidget is { Visible: true, IsHandleCreated: true })
+            {
+                var rx = RelX(rightWidget);
+                if (rx > sidebarW + 40 && rx < w - 40) splitX = rx;
+            }
+        }
+
+        var titleBar = new Rectangle(sidebarW, 0, Math.Max(0, w - sidebarW), contentTop);
+        var sidebar = new Rectangle(0, 0, sidebarW, statusTop);
+        var replay = new Rectangle(sidebarW, contentTop, Math.Max(0, w - sidebarW), Math.Max(0, pagesTop - contentTop));
+        var clips = new Rectangle(sidebarW, pagesTop, Math.Max(0, splitX - sidebarW), Math.Max(0, statusTop - pagesTop));
+        var widgets = new Rectangle(splitX, pagesTop, Math.Max(0, w - splitX), Math.Max(0, statusTop - pagesTop));
+        var status = new Rectangle(0, statusTop, w, Math.Max(0, h - statusTop));
+        return new(titleBar, sidebar, replay, clips, widgets, status);
+    }
+
+    private void SampleMetrics()
+
+    {
+        if (IsDisposed || _disposingResources) return;
+
+        var self = ReadSelfProcessStats();
+
+        var now = Stopwatch.GetTimestamp(); var cpu = self.Cpu;
+
+        var seconds = Stopwatch.GetElapsedTime(_lastCpuTime, now).TotalSeconds;
+
+        var usage = seconds <= 0 ? 0 : Math.Clamp((cpu - _lastCpu).TotalSeconds / seconds / Environment.ProcessorCount * 100, 0, 100);
+
+        _lastCpu = cpu; _lastCpuTime = now; _dashboard.UpdateUsage(usage, self.WorkingSet, self.PrivateBytes);
+
+        if (_statsWindow is not null)
+        {
+            var profile = _context.Quality.Profile();
+            var estBytes = (long)(profile.Bitrate / 8.0 * Math.Max(1, _context.ReplaySeconds));
+            var targetDesc = _gameFocus.Checked ? "Game Only" : (_quickTarget.SelectedItem is InstantReplay.Poc.Platform.Display d ? DisplayLabel(d) : _quickTarget.Text);
+            _statsWindow.UpdateTelemetry(new TelemetrySnapshot(
+                usage,
+                self.WorkingSet,
+                self.PrivateBytes,
+                estBytes,
+                _context.IsRecording,
+                _context.FrameRate,
+                $"{profile.Height}p",
+                (int)(profile.Bitrate / 1_000_000),
+                _context.EncoderDescription,
+                _context.CaptureMicrophone,
+                _context.ReplaySeconds,
+                string.IsNullOrWhiteSpace(targetDesc) ? "Display" : targetDesc,
+                _context.Shortcut.Name,
+                _context.ClipsDirectory,
+                _dashboard.CurrentSpecifications.Cpu,
+                _dashboard.CurrentSpecifications.Gpu,
+                _context.DetectedGame,
+                _context.GamingModeActive,
+                _context.RecordingSessions.Sum(session => session.CaptureBacklogDrops)));
+        }
+
+    }
+
+    private Task RefreshStorageAsync()
+
+    {
+
+        if (!_storageJob.IsCompleted || IsDisposed) return _storageJob;
+
+        return _storageJob = ReadStorageAsync();
+
+    }
+
+    private async Task ReadStorageAsync()
+
+    {
+
+        var folder = _context.ClipsDirectory;
+
+        var snapshot = await Task.Run(() =>
+
+        {
+
+            try
+
+            {
+
+                long bytes = 0; var count = 0;
+
+                foreach (var file in new DirectoryInfo(folder).EnumerateFiles())
+
+                {
+
+                    if ((file.Attributes & FileAttributes.ReparsePoint) != 0 || file.Name.Contains(".partial.", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    if (!file.Extension.Equals(".mp4", StringComparison.OrdinalIgnoreCase) && !file.Extension.Equals(".m4a", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    try { bytes += file.Length; count++; } catch (FileNotFoundException) { }
+
+                }
+
+                var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder))!);
+
+                return new StorageSnapshot(bytes, drive.AvailableFreeSpace, drive.TotalSize, count);
+
+            }
+
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+
+            { return new StorageSnapshot(0, 0, 0, 0, "Storage unavailable. Check that the clips folder and drive are accessible."); }
+
+        });
+
+        if (IsDisposed || !string.Equals(folder, _context.ClipsDirectory, StringComparison.OrdinalIgnoreCase)) return;
+
+        _storageReadAt = DateTime.UtcNow; _lastStorage = snapshot; _dashboard.UpdateStorage(snapshot); _statsWindow?.UpdateStorage(snapshot);
+
+        _storageValue.Text = snapshot.Error ?? $"{DashboardView.SizeLabel(snapshot.ClipBytes)} in {snapshot.Files} saved files\r\n{DashboardView.SizeLabel(snapshot.FreeBytes)} free of {DashboardView.SizeLabel(snapshot.TotalBytes)} drive capacity\r\n\r\n{folder}";
+
+    }
+
+    internal void ShowStatsWindow()
+    {
+        if (_statsWindow is not null) { if (_statsWindow.WindowState == FormWindowState.Minimized) _statsWindow.WindowState = FormWindowState.Normal; _statsWindow.Activate(); return; }
+        var window = _statsWindow = new RecorderStatsWindow();
+        if (_lastStorage is not null) window.UpdateStorage(_lastStorage);
+        window.FormClosed += (_, _) => { _statsWindow = null; UpdateMetricsTimer(); };
+        window.VisibleChanged += (_, _) => UpdateMetricsTimer(); window.Resize += (_, _) => UpdateMetricsTimer();
+        window.Show(); UpdateMetricsTimer(); SampleMetrics();
+    }
+
+    internal bool EditorLayoutCovered=>_transition.CoversNativeVideo;
+    internal Task TimelineTransition=>_editorWorkspace?.TrackTransition??Task.CompletedTask;
+    internal void ToggleInspector()=>_ = ToggleInspectorAsync();
+    private async Task ToggleInspectorAsync(Action? prepareExpanded=null)
+
+    {
+
+        if (_editor.Busy || _dockingInspector || _editorBody is null || !_editorPage.Visible) return;
+        _editor.SettleSection();
+        var request = ++_inspectorRequest;
+        var expanded = !(_pendingInspectorExpanded ?? _inspectorExpanded);
+        _pendingInspectorExpanded = expanded;
+        try
+        {
+            if (_transition.CoversNativeVideo)
+                await _transition.Completion;
+            if (IsDisposed || request != _inspectorRequest) return;
+            var from = (int)Math.Round(_transition.InspectorWidth ?? _inspectorHost.Width);
+            var toggleFrom=new Rectangle(_editorBody.PointToClient(_inspectorToggle.PointToScreen(Point.Empty)),_inspectorToggle.Size);
+            if(_transition.ToggleLeft is{} movingLeft)toggleFrom.X=(int)Math.Round(movingLeft);
+            var originalGlyph=_transition.ToggleGlyph??_inspectorToggle.Glyph;var originalAngle=_transition.ToggleAngle??0;
+            Rectangle Bounds(Control control)=>_editorBody.RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
+            var host=_preview.Controls.Find("VideoSurface",true).Single();var transport=_preview.Controls.Find("PreviewTransport",true).Single();
+            var frameBefore=Bounds(_previewHost);var videoBefore=Bounds(host);var controlsBefore=Bounds(transport);
+            var transportBefore=_preview.CaptureTransport(_editorBody);
+            var picture=_preview.DisplayedPictureBounds;picture.Offset(videoBefore.Location);
+            var tabsBefore=_editor.PaneTabs.Select(Bounds).ToArray();
+            var shareBefore=_editor.ShareAction.Visible ? Bounds(_editor.ShareAction) : Rectangle.Empty;
+            var timelineBefore=Bounds(_editor.Timeline);var viewportBefore=Bounds(_editor.Timeline.Parent!);
+            var cursorBefore=_editor.Timeline.CursorBounds(_editorBody);
+            var timelineTools=_editorBody.Controls.Find("TimelineControls",true).Single();var toolsBefore=Bounds(timelineTools);
+            var transition = _transition.Prepare(_editorBody, kind: NavigationMotion.Inspector,cursor:cursorBefore);
+            if (!await _transition.WaitForExitAsync(transition)) return;
+            _inspectorExpanded = expanded;
+            SettleInspector(); _editorBody.PerformLayout(); _editorPage.Invalidate(true);
+            await Task.Yield();
+            _editorBody.PerformLayout();_editorWorkspace?.PerformLayout();_previewHost.PerformLayout();_preview.PerformLayout();
+            if(expanded){prepareExpanded?.Invoke();_editorBody.PerformLayout();_editor.PerformLayout();}
+            var toggle = new Rectangle(_editorBody.PointToClient(_inspectorToggle.PointToScreen(Point.Empty)),_inspectorToggle.Size);
+            await _transition.RevealAsync(_editorBody, transition, new PanelSlide(from, _inspectorHost.Width, _inspectorHost.Height,
+                FromRight: _inspectorRight, Toggle: new SlideToggle(toggleFrom, toggle, originalAngle,originalGlyph==_inspectorToggle.Glyph?0:180,_inspectorToggle,originalGlyph),
+                Inspector:new(frameBefore,Bounds(_previewHost),new(picture,videoBefore,Bounds(host),controlsBefore,Bounds(transport),Rectangle.Empty,
+                    _preview.CaptureTransport(_editorBody).Where(pair=>transportBefore.ContainsKey(pair.Key)).Select(pair=>new TransportMotion(pair.Key,transportBefore[pair.Key],pair.Value)).ToArray(),_preview.BackColor),
+                    _editor.PaneTabs.Select((tab,i)=>new InspectorTab(tab.Glyph!,tab.Text,tab.Font,_editor.SelectedSection==i+1,tabsBefore[i],Bounds(tab),expanded,tab.AccentTint)).ToArray(),
+                    new(timelineBefore,Bounds(_editor.Timeline),viewportBefore,Bounds(_editor.Timeline.Parent!),
+                        _editor.Timeline,new(cursorBefore,_editor.Timeline.CursorBounds(_editorBody)),toolsBefore,Bounds(timelineTools)),
+                    new(shareBefore,_editor.ShareAction.Visible ? Bounds(_editor.ShareAction) : Rectangle.Empty,_editor.ShareAction))),settleNativeVideo:true);
+        }
+        catch (Exception error) { _transition.Cancel(); if (!IsDisposed) ReportError("inspector_transition_failed", error); }
+        finally { if (request == _inspectorRequest) _pendingInspectorExpanded = null; }
+
+    }
+
+    private async Task MoveInspectorAsync()
+    {
+        if (_editor.Busy || _dockingInspector || _pendingInspectorExpanded is not null || _editorBody is null || _editorWorkspace is null || !_editorPage.Visible) return;
+        _dockingInspector = true; var resumeVideo=false; string? movingClip=null;
+        try
+        {
+            if (_transition.CoversNativeVideo) await _transition.Completion;
+            if (IsDisposed || !_editorPage.Visible) return;
+            _editor.SettleSection();
+            resumeVideo=_preview.IsPlaying; movingClip=_preview.LoadedPath; if(resumeVideo)_preview.Pause();
+            Rectangle Bounds(Control c) => _editorBody.RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
+            var paneBefore = Bounds(_inspectorHost); var videoBefore = Bounds(_previewHost);
+            var timelineBounds=Bounds(_editorWorkspace.Deck);
+            var version = _transition.Prepare(_editorBody, kind: NavigationMotion.Layout, freezePainting: true);
+            var targetRight=!_inspectorRight;var width=paneBefore.Width;var total=_editorBody.ClientSize.Width;
+            var paneAfter=new Rectangle(targetRight?total-width:0,0,width,paneBefore.Height);
+            var videoAfter=new Rectangle(targetRight?0:total-videoBefore.Width,0,videoBefore.Width,videoBefore.Height);
+            var move=_editor.Controls.Find("MoveEditorTools",true).OfType<RoundedButton>().Single();
+            var iconBounds=_editorBody.RectangleToClient(move.RectangleToScreen(move.ClientRectangle));
+            var items=new List<ToolDisclosureItem>
+            {
+                new("DockTimeline",timelineBounds,timelineBounds,0,0,TranslateSnapshot:true),
+                new("DockVideo",videoBefore,videoAfter,videoAfter.Height,0,TranslateSnapshot:true)
+            };
+            items.Add(new("DockTools",paneBefore,paneAfter,paneAfter.Height,12,TranslateSnapshot:true,
+                IconTurn:new(move,iconBounds,0,180),SecondaryIconTurn:new(_inspectorToggle,_editorBody.RectangleToClient(_inspectorToggle.RectangleToScreen(_inspectorToggle.ClientRectangle)),0,180)));
+            await _transition.RevealAsync(_editorBody,version,tools:items,
+                settleNativeVideo:true,commitAfterMotion:()=>{_inspectorRight=targetRight;SettleInspector();_editorBody.PerformLayout();});
+            SaveWindowPreferences();
+        }
+        catch (Exception error) { _transition.Cancel(); if (!IsDisposed) { SettleInspector(); ReportError("editor_docking_failed", error); } }
+        finally { if(resumeVideo&&!IsDisposed&&_editorPage.Visible&&movingClip is not null&&_preview.LoadedPath==movingClip)_preview.Play(); _dockingInspector = false; }
+    }
+
+    private void SettleInspector()
+
+    {
+
+        if (_editorBody is null) return;
+
+        _inspectorToggle.Text = _inspectorExpanded ? "Hide editing tools" : "Show editing tools";
+        var glyph = _inspectorExpanded ? "\uE76B" : "\uE76C";
+        if (_inspectorToggle.Glyph != glyph) _inspectorToggle.WithIcon(glyph, true);
+        if(!_inspectorExpanded)_editor.SetPaneExpanded(false);
+        _editorWorkspace?.ConfigureInspector(_inspectorHost,_inspectorExpanded,_inspectorRight);
+        _inspectorHost.Visible = true;
+        _editor.SetPaneExpanded(_inspectorExpanded); _editor.SetDockSide(_inspectorRight); _editor.SetBounds(0, 0, _inspectorHost.Width, _inspectorHost.Height);
+
+    }
+
+    internal void ToggleVideoFullscreen()
+
+    {
+
+        if (_fullscreenWindow is not null) { ExitVideoFullscreen(); return; }
+
+        if (!_editorPage.Visible || _preview.LoadedPath is null) return;
+
+        _fullscreenWindow = new VideoFullscreen(_preview, _previewHost);
+
+        _fullscreenWindow.FormClosed += (_, _) => _fullscreenWindow = null;
+
+        _fullscreenWindow.Show(this);
+
+    }
+
+    private void ExitVideoFullscreen() => _fullscreenWindow?.Close();
+
+    private static (TimeSpan Cpu, long WorkingSet, long PrivateBytes) ReadSelfProcessStats()
+    {
+        var handle = GetCurrentProcess();
+        var cpu = GetProcessTimes(handle, out _, out _, out var kernel, out var user)
+            ? TimeSpan.FromTicks(kernel + user)
+            : TimeSpan.Zero;
+        var mem = new ProcessMemoryCountersEx { cb = (uint)Marshal.SizeOf<ProcessMemoryCountersEx>() };
+        return K32GetProcessMemoryInfo(handle, ref mem, mem.cb)
+            ? (cpu, (long)mem.WorkingSetSize, (long)mem.PrivateUsage)
+            : (cpu, 0, 0);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessMemoryCountersEx
+    {
+        public uint cb;
+        public uint PageFaultCount;
+        public nuint PeakWorkingSetSize;
+        public nuint WorkingSetSize;
+        public nuint QuotaPeakPagedPoolUsage;
+        public nuint QuotaPagedPoolUsage;
+        public nuint QuotaPeakNonPagedPoolUsage;
+        public nuint QuotaNonPagedPoolUsage;
+        public nuint PagefileUsage;
+        public nuint PeakPagefileUsage;
+        public nuint PrivateUsage;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetProcessTimes(nint hProcess, out long lpCreationTime, out long lpExitTime, out long lpKernelTime, out long lpUserTime);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool K32GetProcessMemoryInfo(nint hProcess, ref ProcessMemoryCountersEx ppsmemCounters, uint cb);
+
+}
+
+
+
+internal sealed class VideoFullscreen : Form
+
+{
+
+    private readonly ClipPreview _preview;
+
+    private readonly Control _home;
+
+    internal VideoFullscreen(ClipPreview preview, Control home)
+
+    {
+
+        _preview = preview; _home = home;
+
+        Text = "Bread Clip — fullscreen video"; Name = "FullscreenVideo";
+
+        FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual;
+
+        Bounds = Screen.FromControl(home).Bounds; BackColor = Color.Black; KeyPreview = true; ShowInTaskbar = false;
+
+        Controls.Add(preview); preview.SetFullscreen(true);
+
+        KeyDown += (_, args) => { if (args.KeyCode is Keys.Escape or Keys.F11) { Close(); args.Handled = args.SuppressKeyPress = true; } };
+
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs args)
+
+    {
+
+        _home.Controls.Add(_preview); _preview.Dock = DockStyle.Fill; _preview.SetFullscreen(false);
+
+        base.OnFormClosing(args);
+
+    }
+
+}
+
+

@@ -1,0 +1,244 @@
+{
+  "version": 1,
+  "downloadBytes": 236760591,
+  "files": [
+    {
+      "url": "https://files.pythonhosted.org/packages/a9/16/7757fb84c819accc7d7e9af5291b261e4abb8627ee040f99e7d35ef2457a/anyio-4.16.0-py3-none-any.whl",
+      "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+      "bytes": 134521,
+      "path": "wheels/anyio-4.16.0-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/32/5a/743a83666ded197df8b9957e2800bef9a39d52b23be2ca211bbd14b5fb22/av-19.0.2-cp312-abi3-win_amd64.whl",
+      "sha256": "3ce5a1d7b916d13c16ac58f1756f0fee4af2d53f02bc1403e18550b50d375a22",
+      "bytes": 28150949,
+      "path": "wheels/av-19.0.2-cp312-abi3-win_amd64.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/58/50/6c0d534c5f134586a8e1ba4e330569e32f057e33372ae556463212fb4cd3/click-8.5.0-py3-none-any.whl",
+      "sha256": "255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360",
+      "bytes": 125251,
+      "path": "wheels/click-8.5.0-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl",
+      "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+      "bytes": 25335,
+      "path": "wheels/colorama-0.4.6-py2.py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/20/b9/3ae145ed28a3d11ddfe5e3e98c8cd56ffef3c914e61b65790364e9e602c0/ctranslate2-4.8.5-cp313-cp313-win_amd64.whl",
+      "sha256": "9667fa5589dec8b57eaa31d4602935259092e4185e016afb0c7d4a5efaaaedfb",
+      "bytes": 20407479,
+      "path": "wheels/ctranslate2-4.8.5-cp313-cp313-win_amd64.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/05/99/49ee85903dee060d9f08297b4a342e5e0bcfca2f027a07b4ee0a38ab13f9/faster_whisper-1.2.1-py3-none-any.whl",
+      "sha256": "79a66ad50688c0b794dd501dc340a736992a6342f7f95e5811be60b5224a26a7",
+      "bytes": 1118909,
+      "path": "wheels/faster_whisper-1.2.1-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/1d/1a/1fcf0d3886bad15b92459a0e529dd86a1ec4d9ef30e789df48044fd3698c/filelock-4.2.7-py3-none-any.whl",
+      "sha256": "d08972bbca2b8767ee552aff877b091dd111ffb1d22de7de885766ea7d719d5e",
+      "bytes": 164345,
+      "path": "wheels/filelock-4.2.7-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/e8/2d/d2a548598be01649e2d46231d151a6c56d10b964d94043a335ae56ea2d92/flatbuffers-25.12.19-py2.py3-none-any.whl",
+      "sha256": "7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4",
+      "bytes": 26661,
+      "path": "wheels/flatbuffers-25.12.19-py2.py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl",
+      "sha256": "8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f",
+      "bytes": 221738,
+      "path": "wheels/fsspec-2026.9.0-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl",
+      "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+      "bytes": 37515,
+      "path": "wheels/h11-0.16.0-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/97/4d/2c76a992b370ff77d0b5219275779f8c9a7dabb8ee649deb265dfed84d0f/hf_xet-1.8.0-cp38-abi3-win_amd64.whl",
+      "sha256": "92188598dedc1e1f5609bd718d4db8687a6c89915553912571e2f587892eecec",
+      "bytes": 3911559,
+      "path": "wheels/hf_xet-1.8.0-cp38-abi3-win_amd64.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/af/c2/ce417c397afa5181f0e3c6ff01a4d01639414e1adef08730d97571297151/httpcore2-2.16.0-py3-none-any.whl",
+      "sha256": "5c4358319f2602d984ad93182c9fee5160f22e9da7babdda870a5e7c4e2dc34f",
+      "bytes": 85070,
+      "path": "wheels/httpcore2-2.16.0-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/7b/3d/2e4bc4fd1ef9770871669adb348d612a6e4786b303a23f9935b81c48dd60/httpx2-2.16.0-py3-none-any.whl",
+      "sha256": "fd2c5d7909e8d86fe92d53020c310ca0e4e431b838c207c5754b9bbf0308d49a",
+      "bytes": 97880,
+      "path": "wheels/httpx2-2.16.0-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/d4/55/ff47f1b082ecf5f43f4bc1e3b932d68eead171dabbbd1a92666c686301d7/huggingface_hub-2.4.0-py3-none-any.whl",
+      "sha256": "42ecfd93ede47bdd333daebbf66a32d7bfe2e18752754fe4d2d4f98a0179d801",
+      "bytes": 857021,
+      "path": "wheels/huggingface_hub-2.4.0-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl",
+      "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+      "bytes": 69583,
+      "path": "wheels/idna-3.20-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/90/8c/140a40398a66b4471211be1affdb6ed24c486d581bd28d07b7f2fcb69540/numpy-2.5.4-cp313-cp313-win_amd64.whl",
+      "sha256": "8b4d2fd2d34e5f8c9235ee787de5631a37a28402b15cb80814df973d2be54129",
+      "bytes": 12566113,
+      "path": "wheels/numpy-2.5.4-cp313-cp313-win_amd64.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/59/bf/a1d282b4c753ba3e9b31f4c11abd2bc2390513dc5e3792ca3b78e42401c3/onnxruntime-1.31.1-cp313-cp313-win_amd64.whl",
+      "sha256": "0558f29d5f6ac09957390c9c5495931485ee8ae7f0ce781ccee86a0ae5c2348b",
+      "bytes": 14888304,
+      "path": "wheels/onnxruntime-1.31.1-cp313-cp313-win_amd64.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl",
+      "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+      "bytes": 129956,
+      "path": "wheels/packaging-26.3-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/23/85/397c73524e0cd212067e0c969aa245b01d50183439550d24d9f55781b776/pillow-11.3.0-cp313-cp313-win_amd64.whl",
+      "sha256": "0bce5c4fd0921f99d2e858dc4d4d64193407e1b99478bc5cacecba2311abde51",
+      "bytes": 6978450,
+      "path": "wheels/pillow-11.3.0-cp313-cp313-win_amd64.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/8a/55/b77bda4e5e5f5971fb51b07663694690e9afdb9402136c16a522bd621cad/protobuf-7.36.2-cp310-abi3-win_amd64.whl",
+      "sha256": "a300819d441e078a5608c0d3c709796bb548136058fda017ae51d425b44fd353",
+      "bytes": 456514,
+      "path": "wheels/protobuf-7.36.2-cp310-abi3-win_amd64.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/97/c9/39d5b874e8b28845e4ec2202b5da735d0199dbe5b8fb85f91398814a9a46/pyyaml-6.0.3-cp313-cp313-win_amd64.whl",
+      "sha256": "79005a0d97d5ddabfeeea4cf676af11e647e41d81c9a7722a193022accdb6b7c",
+      "bytes": 154090,
+      "path": "wheels/pyyaml-6.0.3-cp313-cp313-win_amd64.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/ca/76/9729240a93d789252f1c85039fca38118c36eac64c0ecf3d8238525e5254/sherpa_onnx-1.12.26-cp313-cp313-win_amd64.whl",
+      "sha256": "43cbb80249a44021e6a4d97abe81d14aefbfcbfe3fb369709f844fb56505799d",
+      "bytes": 2055248,
+      "path": "wheels/sherpa_onnx-1.12.26-cp313-cp313-win_amd64.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/f6/c4/fd9c4cb8bf6b4d5edc468df6d097758c762f010226789f88bfc8c0bf2a19/sherpa_onnx_core-1.12.26-py3-none-win_amd64.whl",
+      "sha256": "509ec6f8e50193a487f20ad488c49291a04b6a544934fbf84786a61b57ed17be",
+      "bytes": 14880904,
+      "path": "wheels/sherpa_onnx_core-1.12.26-py3-none-win_amd64.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/d1/6c/24f074c9a0efb98e61b20aafe6b2641922d5db24e447d5d6daffd9e17555/tokenizers-0.23.3-cp310-abi3-win_amd64.whl",
+      "sha256": "1f0823bb00c5fdc98e487354d54dd55a03848d61a1a0bf29a68c77f24f3b26c3",
+      "bytes": 2872101,
+      "path": "wheels/tokenizers-0.23.3-cp310-abi3-win_amd64.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/a7/03/921a3d3c75785aca9ebfbfcabfbc3a1be12e2ab5265deb026d55a5a3f83e/tqdm-4.70.1-py3-none-any.whl",
+      "sha256": "c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73",
+      "bytes": 80199,
+      "path": "wheels/tqdm-4.70.1-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/51/e9/3a7820be2bb0fe53b6bc9c3be26d3d1158004e4c3ab953aa6840b955b1e9/truststore-0.10.5-py3-none-any.whl",
+      "sha256": "9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c",
+      "bytes": 19017,
+      "path": "wheels/truststore-0.10.5-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+      "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+      "bytes": 45571,
+      "path": "wheels/typing_extensions-4.16.0-py3-none-any.whl",
+      "kind": "wheel"
+    },
+    {
+      "url": "https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip",
+      "sha256": "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38",
+      "bytes": 11441267,
+      "path": "python.zip",
+      "kind": "python"
+    },
+    {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
+      "sha256": "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488",
+      "bytes": 6958444,
+      "path": "segmentation.tar.bz2",
+      "kind": "archive"
+    },
+    {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+      "sha256": "357a834f702b80161e5b981182c038e18553c1f2ca752ed6cec2052365d4129b",
+      "bytes": 29596978,
+      "path": "speaker.onnx",
+      "kind": "model"
+    },
+    {
+      "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/config.json",
+      "sha256": "a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8",
+      "bytes": 2249,
+      "path": "whisper/config.json",
+      "kind": "model"
+    },
+    {
+      "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/model.bin",
+      "sha256": "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1",
+      "bytes": 75538270,
+      "path": "whisper/model.bin",
+      "kind": "model"
+    },
+    {
+      "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/tokenizer.json",
+      "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+      "bytes": 2203239,
+      "path": "whisper/tokenizer.json",
+      "kind": "model"
+    },
+    {
+      "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/vocabulary.txt",
+      "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913",
+      "bytes": 459861,
+      "path": "whisper/vocabulary.txt",
+      "kind": "model"
+    }
+  ]
+}
