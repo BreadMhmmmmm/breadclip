@@ -20,3 +20,5 @@ git switch feature/audio-studio
 ```
 
 **Next implementation task:** correlate the intermittent dropout with render and capture positions, queue occupancy, underruns and full-wrap discards. Repeat the sustained transport check and compare default endpoint IDs after removal before wiring the routing engine.
+
+The original guest returned to a black screen after reset and is paused. BreadClip Audio Recovery is a linked clone of the clean pre-driver checkpoint and reached the Administrator sign-in screen. Its optical media is AudioStudioBufferDiagnosticsRecovery.viso, which adds the self-contained verifier archive to the diagnostic runner media. Confirm the audit desktop before preparing guest-only signing and the lab device. The original guest's trace remains on its disk.
