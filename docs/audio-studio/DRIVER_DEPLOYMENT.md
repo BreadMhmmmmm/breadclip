@@ -63,3 +63,7 @@ The local lab’s headless boot reached its virtual TPM firmware, with no frameb
 A self-contained x64 verifier ZIP is staged at `artifacts/audio-studio-cable-prototype/GuestVerifier-win-x64.zip`. Extract the entire folder before running BufferChecks.exe. It includes .NET and Windows Desktop runtimes. `E:\BreadClip-Lab\Media\AudioStudioVerifier.viso` references only that ZIP for future read-only transfer. Guest media attachment and reading are pending.
 
 The portable updater cannot silently install or replace this package. An explicit driver setup/uninstall and compatible version check are required. No driver installed or signed.
+
+On the subsequent headless resume, UEFI rejected the no-prompt wrapper with “No mapping.” SATA port 1 now holds the verified original Microsoft ISO. The UEFI menu went black following optical media replacement, and the VM is saved. See artifacts/audio-studio-cable-prototype/guest-resume.log. Windows Setup was not observed.
+
+The unsigned SYS, validated INF and generated x64 catalog are in artifacts/audio-studio-cable-prototype/guest-driver-catalog. The read-only E:/BreadClip-Lab/Media/AudioStudioGuestTest.viso stages the package and self-contained verifier. Use them only after Windows setup and a clean guest checkpoint.

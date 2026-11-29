@@ -18,3 +18,5 @@
 | Endpoints, external microphone, Discord, OBS, DSP, UI/DPI, failover, signing and soak | Pending. Discovery is read-only. No virtual device or Studio UI has been installed, shipped or validated. |
 
 Hardware evidence is limited to the local Windows 11 x64 Ryzen/RTX reference PC and its active shared playback setup. Intel CPUs and graphics, AMD GPU encoding, laptop hybrid, USB/interface, Bluetooth transitions, other Windows builds, clean guest/production installation and user-facing Sonar comparison are unverified.
+
+- The patched INF passed WDK InfVerif /w. Inf2Cat generated the 10_GE_X64 catalog with zero errors and warnings from the compiled package in artifacts/audio-studio-cable-prototype/guest-driver-catalog. Signing, driver loading and the live WASAPI check remain pending.

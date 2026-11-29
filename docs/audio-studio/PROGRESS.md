@@ -25,3 +25,6 @@
 - Verified the patch against the pinned upstream Git index. EWDK 28000.3231 compiled x64 Debug with signing and catalog generation disabled. The queue checks and existing signal analyzer passed. Guest loading, live transport and latency are still pending.
 
 - Published the verifier self-contained for Windows x64 and ran its analyzer. Saved the headless guest while it was in virtual TPM firmware. Live testing is blocked on a bootable isolated Windows guest.
+
+- Resumed the lab headlessly. It passed TPM initialization and reached UEFI boot selection. The no-prompt optical wrapper failed with UEFI “No mapping.” Reattached the original verified Microsoft ISO to SATA port 1.
+- WDK InfVerif passed in Windows Driver mode. Inf2Cat generated the Windows 11 x64 catalog with zero errors and warnings. The catalog and driver remain unsigned. The read-only AudioStudioGuestTest.viso stages that package and the self-contained verifier.
