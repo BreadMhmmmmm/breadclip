@@ -12,6 +12,16 @@ if (args.SequenceEqual(new[] { "audio-studio-discovery" }))
     try { await AudioStudioDiscoveryChecks.RunAsync(); return 0; }
     catch (Exception error) { Console.Error.WriteLine(error); return 1; }
 }
+if (args.Length is 1 or 3 && args[0] == "audio-studio-cable")
+{
+    try
+    {
+        if (args.Length == 1) AudioStudioCableChecks.SelfTest();
+        else await AudioStudioCableChecks.RunAsync(args[1], args[2]);
+        return 0;
+    }
+    catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+}
 if (args.SequenceEqual(new[] { "gaming-mode-core" }))
 {
     try { GamingModeChecks.State(); return 0; }
