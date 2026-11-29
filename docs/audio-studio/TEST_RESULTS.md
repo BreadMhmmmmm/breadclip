@@ -28,3 +28,5 @@ Hardware evidence is limited to the local Windows 11 x64 Ryzen/RTX reference PC 
 - The two-pass cable verifier built in Release and passed synthetic PCM16 and float32 checks. Fixtures reject a 20 ms aligned dropout, channel leakage, swapped channels, missing tail, unexpected tones from the other run, and audible lead or tail. Actual driver transport remains untested.
 
 - The WaveRT teardown patch applied to the pinned source, rebuilt with EWDK 28000.3231 and passed INF validation. Inf2Cat generated a fresh x64 catalog with zero errors and warnings. The unsigned package and two-pass verifier are staged on AudioStudioGuestTestTeardown.viso. Stream shutdown remains untested in the guest.
+
+- The native PCM queue matched a fixed-seed reference FIFO over 10,000 mixed operations. Frame-aligned writes, reads, overflow, underrun, discard and reset were exercised, including output-boundary checks. MSVC /W4 /WX passed. This is a single-threaded queue test. WaveRT callbacks and timing still require guest validation.

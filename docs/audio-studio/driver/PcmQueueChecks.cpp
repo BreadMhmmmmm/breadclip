@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cassert>
+#include <deque>
 #include <iostream>
+#include <random>
 
 int main()
 {
@@ -44,5 +46,48 @@ int main()
     for (unsigned i = 0; i < 2 * frame; ++i)
         assert(output[i] == 0);
 
+    std::mt19937 random(0x4252434c);
+    std::deque<unsigned char> reference;
+    for (unsigned step = 0; step < 10000; ++step)
+    {
+        const auto bytes = static_cast<unsigned>(random() % (input.size() / frame + 1) * frame);
+        switch (random() % 8)
+        {
+        case 0:
+            reference.clear();
+            queue.Clear();
+            break;
+        case 1:
+            queue.Discard(bytes);
+            for (unsigned i = 0; i < bytes && !reference.empty(); ++i)
+                reference.pop_front();
+            break;
+        case 2:
+        case 3:
+        case 4:
+            output.fill(0xff);
+            queue.Read(output.data(), bytes);
+            for (unsigned i = 0; i < bytes; ++i)
+            {
+                const auto expected = reference.empty() ? 0 : reference.front();
+                assert(output[i] == expected);
+                if (!reference.empty())
+                    reference.pop_front();
+            }
+            if (bytes < output.size())
+                assert(output[bytes] == 0xff);
+            break;
+        default:
+            for (unsigned i = 0; i < bytes; ++i)
+                input[i] = static_cast<unsigned char>(1 + random() % 254);
+            queue.Write(input.data(), bytes);
+            reference.insert(reference.end(), input.data(), input.data() + bytes);
+            while (reference.size() > capacity)
+                reference.pop_front();
+            break;
+        }
+    }
+
+    std::cout << "PASS: 10000 mixed PCM queue operations matched the reference FIFO.\n";
     std::cout << "PASS: PCM queue order, wraparound, overflow, underrun, discard, clear\n";
 }
