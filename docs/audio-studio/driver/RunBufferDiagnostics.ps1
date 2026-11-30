@@ -1,4 +1,7 @@
-param([Parameter(Mandatory)][string]$CertificatePath)
+param(
+    [Parameter(Mandatory)][string]$CertificatePath,
+    [Parameter(Mandatory)][string]$DeviceInstanceId
+)
 
 $ErrorActionPreference = 'Stop'
 if ((Get-CimInstance Win32_ComputerSystem).Model -ne 'VirtualBox' -or
@@ -18,6 +21,11 @@ $kit = Get-PSDrive -PSProvider FileSystem | ForEach-Object {
     Join-Path $_.Root 'Program Files\Windows Kits\10\bin\10.0.28000.0'
 } | Where-Object { Test-Path (Join-Path $_ 'x64\signtool.exe') } | Select-Object -First 1
 if (!$kit) { throw 'The EWDK disc is unavailable.' }
+
+$hardwareIds = (Get-PnpDeviceProperty -InstanceId $DeviceInstanceId -KeyName 'DEVPKEY_Device_HardwareIds').Data
+if ($DeviceInstanceId -notmatch '^ROOT\\DEVGEN\\\{[0-9A-F-]+\}$' -or $hardwareIds -notcontains 'ROOT\BreadClipLabCable') {
+    throw 'Expected the DevGen instance for ROOT\BreadClipLabCable.'
+}
 
 $work = 'C:\BreadClipBufferDiagnostics'
 $driver = Join-Path $work 'Driver'
@@ -42,7 +50,7 @@ $before = @(Invoke-Checked $verifier @('audio-studio-cable','defaults'))
 if ($before.Count -ne 6) { throw 'Expected six default roles.' }
 $before | Set-Content (Join-Path $work 'defaults-before.txt')
 Invoke-Checked 'pnputil.exe' @('/add-driver',(Join-Path $driver 'SimpleAudioSample.inf'),'/install')
-$device = @(Get-PnpDevice -PresentOnly -InstanceId 'ROOT\DEVGEN\{1D4FE80B-39A1-3942-BDBC-2BFEB4D515C1}')
+$device = @(Get-PnpDevice -PresentOnly -InstanceId $DeviceInstanceId)
 if ($device.Count -ne 1 -or $device[0].Status -ne 'OK' -or $device[0].FriendlyName -ne 'Bread Clip Lab Cable') { throw 'Expected one working lab device.' }
 $version = (Get-PnpDeviceProperty -InstanceId $device[0].InstanceId -KeyName 'DEVPKEY_Device_DriverVersion').Data
 if ($version -ne '23.59.59.2') { throw "Unexpected active lab driver version $version." }
