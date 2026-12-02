@@ -121,14 +121,31 @@ internal static class AudioStudioCableChecks
         var buffer = new byte[format.AverageBytesPerSecond * (seconds + 8)];
         var offset = 0;
         var full = false;
+        long playbackRequestQpc = 0;
+        long firstAudibleCallbackQpc = 0;
+        var sampleBytes = format.BitsPerSample / 8;
         var gate = new object();
         capture.DataAvailable += (_, args) =>
         {
+            var callbackQpc = System.Diagnostics.Stopwatch.GetTimestamp();
             lock (gate)
             {
                 if (args.BytesRecorded > buffer.Length - offset) { full = true; return; }
                 args.Buffer.AsSpan(0, args.BytesRecorded).CopyTo(buffer.AsSpan(offset));
                 offset += args.BytesRecorded;
+                if (playbackRequestQpc == 0 || firstAudibleCallbackQpc != 0 || callbackQpc < playbackRequestQpc)
+                    return;
+
+                var samples = args.Buffer.AsSpan(0, args.BytesRecorded);
+                for (var i = 0; i + format.BlockAlign <= samples.Length; i += format.BlockAlign)
+                {
+                    if (!(Math.Abs(Read(samples[i..], isFloat)) > .003 &&
+                        Math.Abs(Read(samples[(i + sampleBytes)..], isFloat)) > .003))
+                        continue;
+
+                    firstAudibleCallbackQpc = callbackQpc;
+                    break;
+                }
             }
         };
         capture.RecordingStopped += (_, args) => Complete(stopped, args.Exception);
@@ -145,7 +162,11 @@ internal static class AudioStudioCableChecks
         try
         {
             await Task.Delay(250);
-            lock (gate) leadEnd = offset;
+            lock (gate)
+            {
+                leadEnd = offset;
+                playbackRequestQpc = System.Diagnostics.Stopwatch.GetTimestamp();
+            }
             player.Play();
             await played.Task.WaitAsync(TimeSpan.FromSeconds(seconds + 6));
             player.Stop();
@@ -160,6 +181,12 @@ internal static class AudioStudioCableChecks
         }
         if (full || leadEnd % format.BlockAlign != 0 || tailOffset % format.BlockAlign != 0 || offset % format.BlockAlign != 0)
             throw new InvalidDataException("Capture exceeded its bound or contained a partial frame.");
+
+        if (firstAudibleCallbackQpc != 0)
+        {
+            var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(playbackRequestQpc, firstAudibleCallbackQpc);
+            Console.WriteLine($"Playback request to audible capture callback ({tones.Left}/{tones.Right} Hz): {elapsed.TotalMilliseconds:F2} ms.");
+        }
 
         try
         {
