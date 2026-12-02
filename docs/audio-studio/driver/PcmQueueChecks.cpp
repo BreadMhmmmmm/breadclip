@@ -59,6 +59,25 @@ int main()
     assert(memcmp(output.data(), input.data() + period, period) == 0);
     std::cout << "PASS: capture ahead of render inserts silence despite equal aggregate movement.\n";
 
+    queue.Clear();
+    constexpr unsigned reserve = Queue::CaptureReserveBytes;
+    queue.Write(input.data(), reserve - frame);
+    assert(!queue.CaptureReady());
+    assert(queue.BytesQueued() == reserve - frame);
+    queue.Write(input.data() + reserve - frame, frame);
+    assert(queue.CaptureReady());
+    queue.Read(output.data(), reserve + frame);
+    assert(memcmp(output.data(), input.data(), reserve) == 0);
+    for (unsigned i = reserve; i < reserve + frame; ++i)
+        assert(output[i] == 0);
+    queue.Write(input.data(), frame);
+    assert(queue.CaptureReady());
+    queue.Read(output.data(), frame);
+    assert(memcmp(output.data(), input.data(), frame) == 0);
+    queue.Clear();
+    assert(!queue.CaptureReady());
+    std::cout << "PASS: capture reserve preserves queued PCM and resets on clear.\n";
+
     std::mt19937 random(0x4252434c);
     std::deque<unsigned char> reference;
     for (unsigned step = 0; step < 10000; ++step)

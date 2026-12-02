@@ -61,10 +61,10 @@ index 5365603..5fe78d8 100644
      },
 diff --git a/audio/simpleaudiosample/Source/Inc/BreadClipPcmQueue.h b/audio/simpleaudiosample/Source/Inc/BreadClipPcmQueue.h
 new file mode 100644
-index 0000000..13f3064
+index 0000000..9716405
 --- /dev/null
 +++ b/audio/simpleaudiosample/Source/Inc/BreadClipPcmQueue.h
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,71 @@
 +// Bread Clip lab cable. The adapter serializes access to this queue.
 +#pragma once
 +
@@ -79,12 +79,21 @@ index 0000000..13f3064
 +    // shortcut: 40 ms fixed PCM16 stereo queue, replace when the lab proves clock and latency requirements.
 +    static constexpr unsigned Capacity = BytesPerSecond * 40 / 1000;
 +
++    static constexpr unsigned CaptureReserveBytes = BytesPerSecond * 8 / 1000;
++
 +    unsigned BytesQueued() const { return used; }
++
++    bool CaptureReady()
++    {
++        captureReady = captureReady || used >= CaptureReserveBytes;
++        return captureReady;
++    }
 +
 +    void Clear()
 +    {
 +        head = 0;
 +        used = 0;
++        captureReady = false;
 +    }
 +
 +    void Discard(unsigned bytes)
@@ -124,6 +133,7 @@ index 0000000..13f3064
 +private:
 +    unsigned head = 0;
 +    unsigned used = 0;
++    bool captureReady = false;
 +    unsigned char storage[Capacity];
 +};
 diff --git a/audio/simpleaudiosample/Source/Inc/common.h b/audio/simpleaudiosample/Source/Inc/common.h
@@ -358,7 +368,7 @@ index 7c19130..1bb98de 100644
  
      return ntStatus;
 diff --git a/audio/simpleaudiosample/Source/Main/minwavertstream.cpp b/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
-index c189c93..6e6b345 100644
+index c189c93..f717d4f 100644
 --- a/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
 +++ b/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
 @@ -33,11 +33,30 @@ Return Value:
@@ -1348,9 +1358,7 @@ index c189c93..6e6b345 100644
 -    }
 -    else
 -    {
-+    else if (!m_bCapture && !m_ulNotificationsPerBuffer && !m_CableProtected && ByteDisplacement)
-+        ReadCyclicRender(ByteDisplacement);
- 
+-
 -        if (m_bEoSReceived)
 -        {
 -            // since EoS flag is set, we'll need to make sure not to read data beyond EOS position.
@@ -1376,7 +1384,9 @@ index c189c93..6e6b345 100644
 -        {
 -            m_bLastBufferRendered = TRUE;
 -        }
--
++    else if (!m_bCapture && !m_ulNotificationsPerBuffer && !m_CableProtected && ByteDisplacement)
++        ReadCyclicRender(ByteDisplacement);
+ 
 -        if (!g_DoNotCreateDataFiles)
 -        {
 -            // Read from buffer and write to a file.
@@ -1387,7 +1397,7 @@ index c189c93..6e6b345 100644
      // Increment the DMA position by the number of bytes displaced since the last
      // call to UpdatePosition() and ensure we properly wrap at buffer length.
      //
-@@ -1389,71 +992,107 @@ VOID CMiniportWaveRTStream::UpdatePosition
+@@ -1389,71 +992,116 @@ VOID CMiniportWaveRTStream::UpdatePosition
  
  //=============================================================================
  #pragma code_seg()
@@ -1413,13 +1423,6 @@ index c189c93..6e6b345 100644
 -    // Normally this will loop no more than once for a single wrap, but if
 -    // many bytes have been displaced then this may loops many times.
 -    while (ByteDisplacement > 0)
--    {
--        ULONG runWrite = min(ByteDisplacement, m_ulDmaBufferSize - bufferOffset);
--        
--        m_ToneGenerator.GenerateSine(m_pDmaBuffer + bufferOffset, runWrite);
--           	
--        bufferOffset = (bufferOffset + runWrite) % m_ulDmaBufferSize;
--        ByteDisplacement -= runWrite;
 +    auto* cable = m_pMiniport->GetAdapterCommObj()->GetCable();
 +    const ULONG keep = static_cast<ULONG>(min(bytes, m_ulDmaBufferSize));
 +    const ULONGLONG skipped = bytes - keep;
@@ -1428,6 +1431,7 @@ index c189c93..6e6b345 100644
 +
 +    KeAcquireSpinLockAtDpcLevel(&cable->Lock);
 +    cable->Queue.Discard(static_cast<unsigned>(min(skipped, BreadClipPcmQueue::Capacity)));
++    const bool ready = cable->Queue.CaptureReady();
 +#if DBG
 +    if (cable->RenderRunning)
 +    {
@@ -1435,16 +1439,30 @@ index c189c93..6e6b345 100644
 +            cable->FirstCaptureSkipQpc = KeQueryPerformanceCounter(NULL).QuadPart;
 +        cable->CaptureRingSkippedBytes += skipped;
 +        const ULONG queued = cable->Queue.BytesQueued();
-+        if (keep > queued)
++        if (ready && keep > queued)
 +        {
 +            if (!cable->CaptureQueueUnderrunBytes)
 +                cable->FirstQueueUnderrunQpc = KeQueryPerformanceCounter(NULL).QuadPart;
 +            cable->CaptureQueueUnderrunBytes += keep - queued;
 +        }
-     }
++    }
 +#endif
-+    cable->Queue.Read(m_pDmaBuffer + offset, first);
-+    cable->Queue.Read(m_pDmaBuffer, keep - first);
++    if (ready)
+     {
+-        ULONG runWrite = min(ByteDisplacement, m_ulDmaBufferSize - bufferOffset);
+-        
+-        m_ToneGenerator.GenerateSine(m_pDmaBuffer + bufferOffset, runWrite);
+-           	
+-        bufferOffset = (bufferOffset + runWrite) % m_ulDmaBufferSize;
+-        ByteDisplacement -= runWrite;
++        cable->Queue.Read(m_pDmaBuffer + offset, first);
++        cable->Queue.Read(m_pDmaBuffer, keep - first);
++    }
++    else
++    {
++        RtlZeroMemory(m_pDmaBuffer + offset, first);
++        RtlZeroMemory(m_pDmaBuffer, keep - first);
+     }
 +    KeReleaseSpinLockFromDpcLevel(&cable->Lock);
  }
  
@@ -1550,7 +1568,7 @@ index c189c93..6e6b345 100644
  CMiniportWaveRTStream::SetContentId
  (
      _In_  ULONG                   contentId,
-@@ -1481,64 +1120,25 @@ Return Value:
+@@ -1481,64 +1129,25 @@ Return Value:
  
      DPF_ENTER(("[CMiniportWaveRT::SetContentId]"));
  
@@ -1631,7 +1649,7 @@ index c189c93..6e6b345 100644
  } // SetContentId
  
  //=============================================================================
-@@ -1550,10 +1150,6 @@ TimerNotifyRT
+@@ -1550,10 +1159,6 @@ TimerNotifyRT
      _In_opt_  PVOID        DeferredContext
  )
  {
@@ -1642,7 +1660,7 @@ index c189c93..6e6b345 100644
      UNREFERENCED_PARAMETER(Timer);
  
      _IRQL_limited_to_(DISPATCH_LEVEL);
-@@ -1568,46 +1164,31 @@ TimerNotifyRT
+@@ -1568,46 +1173,31 @@ TimerNotifyRT
      KIRQL oldIrql;
      KeAcquireSpinLock(&_this->m_PositionSpinLock, &oldIrql);
  
@@ -1703,7 +1721,7 @@ index c189c93..6e6b345 100644
      {
          //Event type: eMINIPORT_GLITCH_REPORT
          //Parameter 1: Current linear buffer position 
-@@ -1621,29 +1202,13 @@ TimerNotifyRT
+@@ -1621,29 +1211,13 @@ TimerNotifyRT
                                      0); 
      }
  
