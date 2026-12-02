@@ -7,6 +7,8 @@ using InstantReplay.Poc.Diagnostics;
 using InstantReplay.Poc.Encoding;
 using InstantReplay.Poc.Platform;
 
+if (args.SequenceEqual(new[] { "desktop-companion" })) return DesktopCompanionChecks.Run();
+
 if (args.SequenceEqual(new[] { "audio-studio-discovery" }))
 {
     try { await AudioStudioDiscoveryChecks.RunAsync(); return 0; }
@@ -20,8 +22,9 @@ if (args.Length > 0 && args[0] == "audio-studio-cable")
         else if (args.Length == 2 && args[1] == "list") AudioStudioCableChecks.ListEndpoints();
         else if (args.Length == 2 && args[1] == "defaults") AudioStudioCableChecks.ListDefaults();
         else if (args.Length == 3 && args[1] == "probe") AudioStudioCableChecks.ProbeRender(args[2]);
+        else if (args.Length == 4 && args[1] == "sustain") await AudioStudioCableChecks.RunAsync(args[2], args[3], sustained: true);
         else if (args.Length == 3) await AudioStudioCableChecks.RunAsync(args[1], args[2]);
-        else throw new ArgumentException("Usage: audio-studio-cable [list | defaults | probe <render ID> | <render ID> <capture ID>]");
+        else throw new ArgumentException("Usage: audio-studio-cable [list | defaults | probe <render ID> | [sustain] <render ID> <capture ID>]");
         return 0;
     }
     catch (Exception error) { Console.Error.WriteLine(error); return 1; }

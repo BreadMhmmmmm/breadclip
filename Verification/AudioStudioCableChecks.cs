@@ -84,7 +84,7 @@ internal static class AudioStudioCableChecks
         }
     }
 
-    internal static async Task RunAsync(string renderId, string captureId)
+    internal static async Task RunAsync(string renderId, string captureId, bool sustained = false)
     {
         using var endpoints = new MMDeviceEnumerator();
         using var render = endpoints.GetDevice(renderId);
@@ -93,13 +93,21 @@ internal static class AudioStudioCableChecks
             !IsLabEndpoint(input, DataFlow.Capture, CaptureName, WindowsCaptureName))
             throw new InvalidOperationException($"Select the active {RenderName} and {CaptureName} lab endpoints explicitly.");
 
+        if (sustained)
+        {
+            const int seconds = 60;
+            await CheckPassAsync(render, input, First, Second, seconds);
+            Console.WriteLine($"PASS {seconds}-second WASAPI signal preserved stereo continuity and quiet lead and tail.");
+            return;
+        }
+
         await CheckPassAsync(render, input, First, Second);
         await CheckPassAsync(render, input, Second, First);
         Console.WriteLine("PASS both WASAPI runs preserved stereo and stayed quiet before playback and after stop.");
     }
 
     private static async Task CheckPassAsync(
-        MMDevice render, MMDevice input, (int Left, int Right) tones, (int Left, int Right) other)
+        MMDevice render, MMDevice input, (int Left, int Right) tones, (int Left, int Right) other, int seconds = 2)
     {
         using var capture = new WasapiCapture(input, true, 50);
         var format = capture.WaveFormat;
@@ -110,7 +118,7 @@ internal static class AudioStudioCableChecks
 
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var played = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var buffer = new byte[format.AverageBytesPerSecond * 10];
+        var buffer = new byte[format.AverageBytesPerSecond * (seconds + 8)];
         var offset = 0;
         var full = false;
         var gate = new object();
@@ -125,7 +133,7 @@ internal static class AudioStudioCableChecks
         };
         capture.RecordingStopped += (_, args) => Complete(stopped, args.Exception);
 
-        var tone = Signal(tones);
+        var tone = Signal(tones, seconds);
         using var source = new RawSourceWaveStream(new MemoryStream(tone, writable: false), new WaveFormat(Rate, 16, 2));
         using var player = new WasapiOut(render, AudioClientShareMode.Shared, true, 50);
         player.PlaybackStopped += (_, args) => Complete(played, args.Exception);
@@ -139,7 +147,7 @@ internal static class AudioStudioCableChecks
             await Task.Delay(250);
             lock (gate) leadEnd = offset;
             player.Play();
-            await played.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            await played.Task.WaitAsync(TimeSpan.FromSeconds(seconds + 6));
             player.Stop();
             await Task.Delay(250); // Leave room for Audio Client and cable buffers to drain.
             lock (gate) tailOffset = offset;
@@ -155,7 +163,7 @@ internal static class AudioStudioCableChecks
 
         try
         {
-            Validate(buffer.AsSpan(0, offset), leadEnd, tailOffset, isFloat, tones, other);
+            Validate(buffer.AsSpan(0, offset), leadEnd, tailOffset, isFloat, tones, other, seconds);
         }
         catch (InvalidDataException)
         {
@@ -171,10 +179,10 @@ internal static class AudioStudioCableChecks
         else completion.TrySetException(error);
     }
 
-    private static byte[] Signal((int Left, int Right) tones)
+    private static byte[] Signal((int Left, int Right) tones, int seconds = 2)
     {
-        var data = new byte[Rate * 2 * 4];
-        for (var frame = 0; frame < Rate * 2; frame++)
+        var data = new byte[Rate * seconds * 4];
+        for (var frame = 0; frame < Rate * seconds; frame++)
         {
             Write(frame, 0, tones.Left);
             Write(frame, 1, tones.Right);
@@ -187,7 +195,7 @@ internal static class AudioStudioCableChecks
     }
 
     private static void Validate(ReadOnlySpan<byte> capture, int leadEnd, int tailOffset, bool isFloat,
-        (int Left, int Right) tones, (int Left, int Right) other)
+        (int Left, int Right) tones, (int Left, int Right) other, int seconds = 2)
     {
         var sampleBytes = isFloat ? 4 : 2;
         var stride = 2 * sampleBytes;
@@ -228,11 +236,12 @@ internal static class AudioStudioCableChecks
             good++;
         }
 
-        // Allow stream startup and drain at the edges. Require at least 1.6 seconds of the two-second signal.
+        // Allow up to 400 ms at the edges, independent of playback duration.
+        var required = seconds * 50 - 20;
         var gaps = good == 0 ? 0 : (lastGood - firstGood) / block + 1 - good;
-        if (good < 80 || gaps != 0)
+        if (good < required || gaps != 0)
             throw new InvalidDataException(
-                $"Cable continuity failed for {tones.Left}/{tones.Right} Hz: {good}/80 required stereo blocks, " +
+                $"Cable continuity failed for {tones.Left}/{tones.Right} Hz: {good}/{required} required stereo blocks, " +
                 $"{gaps} interior gaps, {lowLevel} low-level blocks, {leakage} leaking blocks (20 ms each)." +
                 (firstGap >= 0 ? DescribeGap(capture, firstGap) : ""));
 
