@@ -118,6 +118,8 @@ internal static class AudioStudioCableChecks
 
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var played = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var leadCaptured = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var minimumLeadBytes = format.AverageBytesPerSecond / 10;
         var buffer = new byte[format.AverageBytesPerSecond * (seconds + 8)];
         var offset = 0;
         var full = false;
@@ -133,6 +135,8 @@ internal static class AudioStudioCableChecks
                 if (args.BytesRecorded > buffer.Length - offset) { full = true; return; }
                 args.Buffer.AsSpan(0, args.BytesRecorded).CopyTo(buffer.AsSpan(offset));
                 offset += args.BytesRecorded;
+                if (offset >= minimumLeadBytes && !leadCaptured.Task.IsCompleted)
+                    leadCaptured.TrySetResult();
                 if (playbackRequestQpc == 0 || firstAudibleCallbackQpc != 0 || callbackQpc < playbackRequestQpc)
                     return;
 
@@ -148,7 +152,12 @@ internal static class AudioStudioCableChecks
                 }
             }
         };
-        capture.RecordingStopped += (_, args) => Complete(stopped, args.Exception);
+        capture.RecordingStopped += (_, args) =>
+        {
+            Complete(stopped, args.Exception);
+            if (!leadCaptured.Task.IsCompleted)
+                leadCaptured.TrySetException(args.Exception ?? new EndOfStreamException("Capture stopped before the quiet lead was available."));
+        };
 
         var tone = Signal(tones, seconds);
         using var source = new RawSourceWaveStream(new MemoryStream(tone, writable: false), new WaveFormat(Rate, 16, 2));
@@ -162,6 +171,15 @@ internal static class AudioStudioCableChecks
         try
         {
             await Task.Delay(250);
+            try
+            {
+                await leadCaptured.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            catch (TimeoutException error)
+            {
+                throw new TimeoutException("The capture endpoint did not deliver 100 ms of lead audio before playback.", error);
+            }
+
             lock (gate)
             {
                 leadEnd = offset;

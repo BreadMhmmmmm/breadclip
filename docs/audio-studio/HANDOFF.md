@@ -46,3 +46,5 @@ The 23.59.59.4 reserve driver subsequently passed 20 consecutive short two-pass 
 The 23.59.59.4 reserve candidate passed the 60-second shared WASAPI continuity test with DebugView off. The new verifier command is audio-studio-cable sustain <render ID> <capture ID>. Next measure the transport latency with a matched no-reserve control.
 
 The no-reserve control is complete. The reserve is the better lab candidate in the sequential same-guest comparison, although its 6/8 timing batch confirms remaining intermittent failures. The reserve package is restored in the guest. Next verify repeated sustained transfer under defined load and distinguish actual in-tone loss from verifier capture startup.
+
+Repeated 60-second testing still fails intermittently with the reserve. The updated verifier gates playback on actual capture startup. Next reproduce the long run with this verifier and correlate interior gaps with guest scheduling and the driver's queue consumption.
