@@ -127,10 +127,10 @@ index 0000000..13f3064
 +    unsigned char storage[Capacity];
 +};
 diff --git a/audio/simpleaudiosample/Source/Inc/common.h b/audio/simpleaudiosample/Source/Inc/common.h
-index 2d2db7d..ce03c36 100644
+index 2d2db7d..664378c 100644
 --- a/audio/simpleaudiosample/Source/Inc/common.h
 +++ b/audio/simpleaudiosample/Source/Inc/common.h
-@@ -245,6 +245,21 @@ DEFINE_GUID(IID_IAdapterCommon,
+@@ -245,6 +245,24 @@ DEFINE_GUID(IID_IAdapterCommon,
  ///////////////////////////////////////////////////////////////////////////////
  // IAdapterCommon
  //
@@ -146,13 +146,16 @@ index 2d2db7d..ce03c36 100644
 +    ULONGLONG CaptureQueueUnderrunBytes = 0;
 +    ULONGLONG CaptureRingSkippedBytes = 0;
 +    ULONGLONG RenderFullWrapBytes = 0;
++    LONGLONG FirstQueueUnderrunQpc = 0;
++    LONGLONG FirstCaptureSkipQpc = 0;
++    LONGLONG FirstRenderWrapQpc = 0;
 +#endif
 +};
 +
  DECLARE_INTERFACE_(IAdapterCommon, IUnknown)
  {
      STDMETHOD_(NTSTATUS,        Init) 
-@@ -456,6 +471,7 @@ DECLARE_INTERFACE_(IAdapterCommon, IUnknown)
+@@ -456,6 +474,7 @@ DECLARE_INTERFACE_(IAdapterCommon, IUnknown)
          _In_        BOOL                bEnable
      );
  
@@ -355,7 +358,7 @@ index 7c19130..1bb98de 100644
  
      return ntStatus;
 diff --git a/audio/simpleaudiosample/Source/Main/minwavertstream.cpp b/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
-index c189c93..c3b30c2 100644
+index c189c93..6e6b345 100644
 --- a/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
 +++ b/audio/simpleaudiosample/Source/Main/minwavertstream.cpp
 @@ -33,11 +33,30 @@ Return Value:
@@ -1384,7 +1387,7 @@ index c189c93..c3b30c2 100644
      // Increment the DMA position by the number of bytes displaced since the last
      // call to UpdatePosition() and ensure we properly wrap at buffer length.
      //
-@@ -1389,71 +992,92 @@ VOID CMiniportWaveRTStream::UpdatePosition
+@@ -1389,71 +992,107 @@ VOID CMiniportWaveRTStream::UpdatePosition
  
  //=============================================================================
  #pragma code_seg()
@@ -1406,6 +1409,17 @@ index c189c93..c3b30c2 100644
 +VOID CMiniportWaveRTStream::WriteBytes(ULONGLONG bytes)
  {
 -    ULONG bufferOffset = m_ullLinearPosition % m_ulDmaBufferSize;
+-
+-    // Normally this will loop no more than once for a single wrap, but if
+-    // many bytes have been displaced then this may loops many times.
+-    while (ByteDisplacement > 0)
+-    {
+-        ULONG runWrite = min(ByteDisplacement, m_ulDmaBufferSize - bufferOffset);
+-        
+-        m_ToneGenerator.GenerateSine(m_pDmaBuffer + bufferOffset, runWrite);
+-           	
+-        bufferOffset = (bufferOffset + runWrite) % m_ulDmaBufferSize;
+-        ByteDisplacement -= runWrite;
 +    auto* cable = m_pMiniport->GetAdapterCommObj()->GetCable();
 +    const ULONG keep = static_cast<ULONG>(min(bytes, m_ulDmaBufferSize));
 +    const ULONGLONG skipped = bytes - keep;
@@ -1417,51 +1431,20 @@ index c189c93..c3b30c2 100644
 +#if DBG
 +    if (cable->RenderRunning)
 +    {
++        if (skipped && !cable->CaptureRingSkippedBytes)
++            cable->FirstCaptureSkipQpc = KeQueryPerformanceCounter(NULL).QuadPart;
 +        cable->CaptureRingSkippedBytes += skipped;
 +        const ULONG queued = cable->Queue.BytesQueued();
 +        if (keep > queued)
++        {
++            if (!cable->CaptureQueueUnderrunBytes)
++                cable->FirstQueueUnderrunQpc = KeQueryPerformanceCounter(NULL).QuadPart;
 +            cable->CaptureQueueUnderrunBytes += keep - queued;
-+    }
++        }
+     }
 +#endif
 +    cable->Queue.Read(m_pDmaBuffer + offset, first);
 +    cable->Queue.Read(m_pDmaBuffer, keep - first);
-+    KeReleaseSpinLockFromDpcLevel(&cable->Lock);
-+}
- 
--    // Normally this will loop no more than once for a single wrap, but if
--    // many bytes have been displaced then this may loops many times.
--    while (ByteDisplacement > 0)
-+// The shared engine owns writes to the cyclic buffer. Copy only the interval just consumed.
-+VOID CMiniportWaveRTStream::ReadCyclicRender(ULONGLONG bytes)
-+{
-+    auto* cable = m_pMiniport->GetAdapterCommObj()->GetCable();
-+    KeAcquireSpinLockAtDpcLevel(&cable->Lock);
-+    if (cable->CaptureRunning)
-     {
--        ULONG runWrite = min(ByteDisplacement, m_ulDmaBufferSize - bufferOffset);
--        
--        m_ToneGenerator.GenerateSine(m_pDmaBuffer + bufferOffset, runWrite);
--           	
--        bufferOffset = (bufferOffset + runWrite) % m_ulDmaBufferSize;
--        ByteDisplacement -= runWrite;
-+        if (bytes >= m_ulDmaBufferSize)
-+        {
-+#if DBG
-+            cable->RenderFullWrapBytes += bytes;
-+#endif
-+            // The producer may have overwritten the elapsed interval after a full wrap.
-+            cable->Queue.Clear();
-+        }
-+        else
-+        {
-+            const ULONG offset = static_cast<ULONG>(m_ullWritePosition);
-+            const ULONG count = static_cast<ULONG>(bytes);
-+            const ULONG first = min(count, m_ulDmaBufferSize - offset);
-+            cable->Queue.Write(m_pDmaBuffer + offset, first);
-+            if (count > first)
-+                cable->Queue.Write(m_pDmaBuffer, count - first);
-+        }
-     }
 +    KeReleaseSpinLockFromDpcLevel(&cable->Lock);
  }
  
@@ -1482,20 +1465,48 @@ index c189c93..c3b30c2 100644
 -ByteDisplacement - # of bytes to process.
 -
 ---*/
-+// Called under the stream position lock or after its notification timer is drained.
-+VOID CMiniportWaveRTStream::SetCableRunning(bool running)
++// The shared engine owns writes to the cyclic buffer. Copy only the interval just consumed.
++VOID CMiniportWaveRTStream::ReadCyclicRender(ULONGLONG bytes)
  {
 -    ULONG bufferOffset = m_ullLinearPosition % m_ulDmaBufferSize;
 -
 -    // Normally this will loop no more than once for a single wrap, but if
 -    // many bytes have been displaced then this may loops many times.
 -    while (ByteDisplacement > 0)
--    {
++    auto* cable = m_pMiniport->GetAdapterCommObj()->GetCable();
++    KeAcquireSpinLockAtDpcLevel(&cable->Lock);
++    if (cable->CaptureRunning)
+     {
 -        ULONG runWrite = min(ByteDisplacement, m_ulDmaBufferSize - bufferOffset);
 -        m_SaveData.WriteData(m_pDmaBuffer + bufferOffset, runWrite);
 -        bufferOffset = (bufferOffset + runWrite) % m_ulDmaBufferSize;
 -        ByteDisplacement -= runWrite;
--    }
++        if (bytes >= m_ulDmaBufferSize)
++        {
++#if DBG
++            if (!cable->RenderFullWrapBytes)
++                cable->FirstRenderWrapQpc = KeQueryPerformanceCounter(NULL).QuadPart;
++            cable->RenderFullWrapBytes += bytes;
++#endif
++            // The producer may have overwritten the elapsed interval after a full wrap.
++            cable->Queue.Clear();
++        }
++        else
++        {
++            const ULONG offset = static_cast<ULONG>(m_ullWritePosition);
++            const ULONG count = static_cast<ULONG>(bytes);
++            const ULONG first = min(count, m_ulDmaBufferSize - offset);
++            cable->Queue.Write(m_pDmaBuffer + offset, first);
++            if (count > first)
++                cable->Queue.Write(m_pDmaBuffer, count - first);
++        }
+     }
++    KeReleaseSpinLockFromDpcLevel(&cable->Lock);
++}
++
++// Called under the stream position lock or after its notification timer is drained.
++VOID CMiniportWaveRTStream::SetCableRunning(bool running)
++{
 +    auto* cable = m_pMiniport->GetAdapterCommObj()->GetCable();
 +    KIRQL oldIrql;
 +    KeAcquireSpinLock(&cable->Lock, &oldIrql);
@@ -1504,11 +1515,18 @@ index c189c93..c3b30c2 100644
 +    const auto underrun = cable->CaptureQueueUnderrunBytes;
 +    const auto skipped = cable->CaptureRingSkippedBytes;
 +    const auto wrapped = cable->RenderFullWrapBytes;
++    const auto underrunQpc = cable->FirstQueueUnderrunQpc;
++    const auto skippedQpc = cable->FirstCaptureSkipQpc;
++    const auto wrappedQpc = cable->FirstRenderWrapQpc;
++    const bool report = m_bCapture && !running && cable->CaptureRunning;
 +    if (m_bCapture && running)
 +    {
 +        cable->CaptureQueueUnderrunBytes = 0;
 +        cable->CaptureRingSkippedBytes = 0;
 +        cable->RenderFullWrapBytes = 0;
++        cable->FirstQueueUnderrunQpc = 0;
++        cable->FirstCaptureSkipQpc = 0;
++        cable->FirstRenderWrapQpc = 0;
 +    }
 +#endif
 +    if (m_bCapture)
@@ -1517,10 +1535,10 @@ index c189c93..c3b30c2 100644
 +        cable->RenderRunning = running;
 +    KeReleaseSpinLock(&cable->Lock, oldIrql);
 +#if DBG
-+    if (m_bCapture && !running)
++    if (report)
 +        DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL,
-+            "BreadClipCable: capture underrun=%llu ring skipped=%llu render full wrap=%llu bytes\n",
-+            underrun, skipped, wrapped);
++            "BreadClipCable: capture underrun=%llu ring skipped=%llu render full wrap=%llu bytes; first QPC underrun=%lld capture skip=%lld render wrap=%lld\n",
++            underrun, skipped, wrapped, underrunQpc, skippedQpc, wrappedQpc);
 +#endif
  }
  
@@ -1532,7 +1550,7 @@ index c189c93..c3b30c2 100644
  CMiniportWaveRTStream::SetContentId
  (
      _In_  ULONG                   contentId,
-@@ -1481,64 +1105,25 @@ Return Value:
+@@ -1481,64 +1120,25 @@ Return Value:
  
      DPF_ENTER(("[CMiniportWaveRT::SetContentId]"));
  
@@ -1613,7 +1631,7 @@ index c189c93..c3b30c2 100644
  } // SetContentId
  
  //=============================================================================
-@@ -1550,10 +1135,6 @@ TimerNotifyRT
+@@ -1550,10 +1150,6 @@ TimerNotifyRT
      _In_opt_  PVOID        DeferredContext
  )
  {
@@ -1624,7 +1642,7 @@ index c189c93..c3b30c2 100644
      UNREFERENCED_PARAMETER(Timer);
  
      _IRQL_limited_to_(DISPATCH_LEVEL);
-@@ -1568,46 +1149,31 @@ TimerNotifyRT
+@@ -1568,46 +1164,31 @@ TimerNotifyRT
      KIRQL oldIrql;
      KeAcquireSpinLock(&_this->m_PositionSpinLock, &oldIrql);
  
@@ -1685,7 +1703,7 @@ index c189c93..c3b30c2 100644
      {
          //Event type: eMINIPORT_GLITCH_REPORT
          //Parameter 1: Current linear buffer position 
-@@ -1621,29 +1187,13 @@ TimerNotifyRT
+@@ -1621,29 +1202,13 @@ TimerNotifyRT
                                      0); 
      }
  

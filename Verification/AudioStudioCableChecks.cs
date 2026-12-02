@@ -131,6 +131,7 @@ internal static class AudioStudioCableChecks
         player.PlaybackStopped += (_, args) => Complete(played, args.Exception);
         player.Init(source);
         var captureStartUtc = DateTimeOffset.UtcNow;
+        var captureStartQpc = System.Diagnostics.Stopwatch.GetTimestamp();
         capture.StartRecording();
         int leadEnd, tailOffset;
         try
@@ -159,6 +160,7 @@ internal static class AudioStudioCableChecks
         catch (InvalidDataException)
         {
             Console.Error.WriteLine($"Capture request window (UTC): {captureStartUtc:O} to {DateTimeOffset.UtcNow:O}; verifier PID {Environment.ProcessId}.");
+            Console.Error.WriteLine($"Capture request QPC: {captureStartQpc}; frequency: {System.Diagnostics.Stopwatch.Frequency} Hz.");
             throw;
         }
     }
