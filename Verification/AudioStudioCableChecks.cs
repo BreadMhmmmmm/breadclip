@@ -234,7 +234,32 @@ internal static class AudioStudioCableChecks
             throw new InvalidDataException(
                 $"Cable continuity failed for {tones.Left}/{tones.Right} Hz: {good}/80 required stereo blocks, " +
                 $"{gaps} interior gaps, {lowLevel} low-level blocks, {leakage} leaking blocks (20 ms each)." +
-                (firstGap >= 0 ? $" First gap at capture frame {firstGap}." : ""));
+                (firstGap >= 0 ? DescribeGap(capture, firstGap) : ""));
+
+        string DescribeGap(ReadOnlySpan<byte> data, int frame)
+        {
+            var samples = data.Slice(frame * stride, block);
+            var quietFrames = 0;
+            var currentQuietRun = 0;
+            var longestQuietRun = 0;
+            for (var i = 0; i < samples.Length; i += stride)
+            {
+                var quiet = Math.Abs(Read(samples[i..], isFloat)) <= .003 &&
+                    Math.Abs(Read(samples[(i + sampleBytes)..], isFloat)) <= .003;
+                if (quiet)
+                {
+                    quietFrames++;
+                    longestQuietRun = Math.Max(longestQuietRun, ++currentQuietRun);
+                }
+                else
+                {
+                    currentQuietRun = 0;
+                }
+            }
+
+            return $" First gap at capture frame {frame}. " +
+                $"Quiet stereo frames in that block: {quietFrames}/{block / stride}, longest run: {longestQuietRun}.";
+        }
 
         void RequireSilence(ReadOnlySpan<byte> data, string stage)
         {
@@ -283,7 +308,7 @@ internal static class AudioStudioCableChecks
         Reject(valid, quiet, tail);
         signal.CopyTo(valid, quiet);
         valid.AsSpan(quiet + Rate * 4, Rate / 50 * 4).Clear();
-        Reject(valid, quiet, tail, "First gap at capture frame 60000.");
+        Reject(valid, quiet, tail, "First gap at capture frame 60000. Quiet stereo frames in that block: 960/960, longest run: 960.");
         signal.CopyTo(valid, quiet);
         for (var i = quiet; i < tail; i += 4)
             valid.AsSpan(i, 2).CopyTo(valid.AsSpan(i + 2, 2));
