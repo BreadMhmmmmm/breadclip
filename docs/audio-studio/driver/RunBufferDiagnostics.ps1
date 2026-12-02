@@ -54,14 +54,19 @@ $device = @(Get-PnpDevice -PresentOnly -InstanceId $DeviceInstanceId)
 if ($device.Count -ne 1 -or $device[0].Status -ne 'OK' -or $device[0].FriendlyName -ne 'Bread Clip Lab Cable') { throw 'Expected one working lab device.' }
 $version = (Get-PnpDeviceProperty -InstanceId $device[0].InstanceId -KeyName 'DEVPKEY_Device_DriverVersion').Data
 if ($version -ne '23.59.59.2') { throw "Unexpected active lab driver version $version." }
+for ($attempt = 0; $attempt -lt 15; $attempt++) {
+    $lines = @(Invoke-Checked $verifier @('audio-studio-cable','list'))
+    $render = @($lines | Where-Object { $_ -match '^Render: ".+"$' })
+    $capture = @($lines | Where-Object { $_ -match '^Capture: ".+"$' })
+    if ($render.Count -eq 1 -and $capture.Count -eq 1) { break }
+    if ($attempt -lt 14) { Start-Sleep -Seconds 2 }
+}
+if ($render.Count -ne 1 -or $capture.Count -ne 1) { throw 'Expected one active lab endpoint pair after installation.' }
+
 $after = @(Invoke-Checked $verifier @('audio-studio-cable','defaults'))
 $after | Set-Content (Join-Path $work 'defaults-after.txt')
 if (Compare-Object $before $after) { throw 'Default role IDs changed.' }
 
-$lines = @(Invoke-Checked $verifier @('audio-studio-cable','list'))
-$render = @($lines | Where-Object { $_ -match '^Render: ".+"$' })
-$capture = @($lines | Where-Object { $_ -match '^Capture: ".+"$' })
-if ($render.Count -ne 1 -or $capture.Count -ne 1) { throw 'Expected one lab endpoint pair.' }
 $debugger = Join-Path $PSScriptRoot 'dbgviewcli64.exe'
 $debugLog = Join-Path $work 'kernel.log'
 $trials = Join-Path $work 'trials.log'
