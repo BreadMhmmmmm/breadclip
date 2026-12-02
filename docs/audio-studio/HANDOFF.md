@@ -40,3 +40,5 @@ The fresh guest now runs driver 23.59.59.2 in Test Mode with its link disconnect
 The fresh guest is now on 23.59.59.3. In the timestamped batch, 5/8 trials failed and all 13 capture summaries showed queue underruns only. The next implementation task is a bounded queue reserve experiment with a matching no-reserve control and a latency check. Keep the analyzer thresholds unchanged.
 
 The guest has the lab-only 23.59.59.4 reserve experiment. It did not meet the continuity gate. Keep 23.59.59.3 as the no-reserve baseline. The next task is to distinguish startup/drain underflow from in-tone underflow and confirm whether the two WaveRT streams advance using a common timing origin before considering more buffering.
+
+The 23.59.59.4 reserve driver subsequently passed 20 consecutive short two-pass trials without DebugView. Keep it as a lab candidate. Next run a longer continuous signal without DebugView and measure onset with a matched 23.59.59.3 control before accepting the reserve.
