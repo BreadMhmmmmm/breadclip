@@ -44,3 +44,5 @@ The guest has the lab-only 23.59.59.4 reserve experiment. It did not meet the co
 The 23.59.59.4 reserve driver subsequently passed 20 consecutive short two-pass trials without DebugView. Keep it as a lab candidate. Next run a longer continuous signal without DebugView and measure onset with a matched 23.59.59.3 control before accepting the reserve.
 
 The 23.59.59.4 reserve candidate passed the 60-second shared WASAPI continuity test with DebugView off. The new verifier command is audio-studio-cable sustain <render ID> <capture ID>. Next measure the transport latency with a matched no-reserve control.
+
+The no-reserve control is complete. The reserve is the better lab candidate in the sequential same-guest comparison, although its 6/8 timing batch confirms remaining intermittent failures. The reserve package is restored in the guest. Next verify repeated sustained transfer under defined load and distinguish actual in-tone loss from verifier capture startup.
