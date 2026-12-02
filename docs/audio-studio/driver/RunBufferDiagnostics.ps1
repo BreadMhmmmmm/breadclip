@@ -87,7 +87,10 @@ try {
         "Exit code: $($trial.ExitCode)" | Tee-Object $trials -Append
     }
 } finally {
-    if (!$collector.HasExited) { & $debugger --stop }
+    if (!$collector.HasExited) {
+        & $debugger --stop
+        if (!$collector.WaitForExit(10000)) { throw 'DebugView did not exit and flush its log.' }
+    }
 }
 if (!(Test-Path $debugLog) -or !(Select-String -Path $debugLog -SimpleMatch 'BreadClipCable:' -Quiet)) {
     throw 'No cable counter lines were captured.'
