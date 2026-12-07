@@ -680,9 +680,11 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
                 microphoneDevice = session.MicrophoneDevice, discord = session.CapturesDiscord, discordProcessId = discord, audioMix = mix, frameRate, quality = preset.ToString(), edgeTab = useEdgeTab });
             if (microphone && !session.CapturesMicrophone)
                 Notify("Microphone not recording", session.MicrophoneError ?? "Check your Windows default input and microphone access, then apply recording settings to retry.", ToolTipIcon.Warning);
+            if (!session.CapturesAudio)
+                Notify("Game sound not recording", "Video is recording without sound. Check your Windows output device, then apply recording settings to retry.", ToolTipIcon.Warning);
             _failureWatch = new CancellationTokenSource();
             var failureToken = _failureWatch.Token;
-            _failureTask = Task.WhenAll(WatchFailureAsync(session, failureToken), WatchMicrophoneAsync(session, failureToken));
+            _failureTask = Task.WhenAll(WatchFailureAsync(session, failureToken), WatchMicrophoneAsync(session, failureToken), WatchPlaybackAsync(session, failureToken));
             return true;
         }
         catch (Exception error)
@@ -836,6 +838,35 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
             UpdateMenuState();
             Notify("Microphone not recording", "Video is still recording. Check your microphone and apply your recording settings to retry.", ToolTipIcon.Warning);
         }
+    }
+    private async Task WatchPlaybackAsync(RollingSession session, CancellationToken cancel)
+    {
+        try
+        {
+            Exception? reported = null;
+            while (session.PlaybackAvailabilityChanged is { } changed)
+            {
+                var interruption = session.PlaybackInterruption;
+                if (!ReferenceEquals(interruption, reported))
+                {
+                    if (cancel.IsCancellationRequested || _exiting || !ReferenceEquals(_session, session)) return;
+                    if (interruption is not null)
+                    {
+                        RecordError(interruption);
+                        Notify("Playback device disconnected", "Video is still recording. Game sound will return when an output is connected.", ToolTipIcon.Warning);
+                    }
+                    else
+                    {
+                        ClearError();
+                        Notify("Game sound reconnected", $"Recording {session.PlaybackDevice} again.", ToolTipIcon.Info);
+                    }
+                    reported = interruption;
+                    UpdateMenuState();
+                }
+                await changed.WaitAsync(cancel);
+            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
     }
     private async Task WatchFailureAsync(RollingSession session, CancellationToken cancel)
     {

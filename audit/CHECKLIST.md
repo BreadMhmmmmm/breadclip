@@ -21,7 +21,7 @@ Status: `[x]` done with evidence, `[~]` partly done, `[ ]` not started, `[!]` bl
 - [~] Themes: Dark and Light scanned; other themes outstanding
 - [~] Accessibility: names and target sizes scanned; keyboard, contrast, screen reader outstanding
 - [ ] Recording stress and game FPS
-- [~] Failure scenarios: existing suite plus injected microphone loss; the rest outstanding
+- [~] Failure scenarios: existing suite plus injected microphone and playback loss; the rest outstanding
 - [ ] Independent review of the diff
 - [ ] Version bump, HANDOFF.md, packaged build and package verification
 - [ ] AUDIT_REPORT, PERFORMANCE_REPORT, DESIGN_REVIEW, REDESIGN_CONCEPTS, TEST_REPORT, CHANGELOG, FINAL_RECOMMENDATIONS

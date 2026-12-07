@@ -103,6 +103,9 @@ internal sealed class RollingRecorder : IAsyncDisposable
     internal Exception? MicrophoneInterruption => _microphone?.Interruption;
     public bool CapturesMicrophone => _microphone is { Failure.IsFaulted: false, Interruption: null };
     public string? MicrophoneDevice => _microphone?.DeviceName;
+    internal Task? PlaybackAvailabilityChanged => _audio?.AvailabilityChanged;
+    internal Exception? PlaybackInterruption => _audio?.Interruption;
+    internal string? PlaybackDevice => _audio?.DeviceName;
     private string? _microphoneStartError;
     public string? MicrophoneError => _microphone?.Failure.Exception?.InnerException?.Message ?? _microphone?.Interruption?.Message ?? _microphoneStartError;
     public bool CapturesDiscord => _discord is not null;

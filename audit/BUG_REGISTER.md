@@ -32,12 +32,14 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-032 | P3 | Choosing a club pet tried to save an invalid in-app mascot and still said "Saved" | Desktop pet changes, mascot kept | Pet and mascot saved as one value | `CustomisationPage.Studio` | Old fault from code reading; new behaviour in `customisation-board` |
 | BC-033 | P3 | "Move later" could not reach the last Home place | Reaches it | Off-by-one insert | `CustomisationPage.Studio` | Old fault from code reading; new behaviour in `customisation-board` |
 | BC-034 | P3 | Customisation sliders wrote settings to disk on every step; full reset had no undo | One save after the drag; Undo | Saved per change event | `CustomisationPage.Studio` | Old fault from code reading; new behaviour in `customisation-board` |
+| BC-016 | P1 | Unplugging the playback device stopped recording and cleared replay history (when game or Discord audio is not captured separately) | Recording continues and sound moves to the new output | Device loss was treated as a fatal recorder error | `WasapiPcmBuffer`, `RollingRecorder`, `TrayApplicationContext` | `playback-reconnect-smoke` with injected loss on the real output; no physical unplug |
+| BC-035 | P1 | Changing the Windows default output while recording left capture on the old device, so clips were silent | Follows the default | Output chosen once at start | `WasapiPcmBuffer` | Old fault from code reading; new path in `playback-reconnect-smoke` with a simulated notification |
+| BC-037 | P2 | Surround (5.1/7.1) or above 96 kHz outputs recorded video with no sound and no message | Mixed to stereo; a message if sound is unavailable | Format refused, error only logged | `WasapiPcmBuffer`, `TrayApplicationContext` | Format check in the suite; Windows conversion confirmed on a stereo output. No surround device tested |
 
 ## Open
 
 | ID | Sev | Issue | Notes |
 |---|---|---|---|
-| BC-016 | P1 | Losing the gameplay playback device can fault recording and discard replay history | From code reading; not reproduced. Applies when process loopback is not used |
 | BC-017 | P2 | Display interruption clears replay history; recovery usually 5-7 s, once 37 s | From the user's log |
 | BC-018 | P4 | `design/motion.md` durations disagree with `MotionTokens.cs` | |
 | BC-019 | P2 | Minimum window 1094x939 is taller than a 720p/768p work area | Real behaviour unverified |
