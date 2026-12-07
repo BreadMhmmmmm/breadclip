@@ -137,7 +137,8 @@ internal sealed class ComboSegments
             foreach (var item in items)
             {
                 var button = new RoundedButton(_label(item)) { Name = Bar.Name + _label(item).Replace(" ", ""), NavigationStyle = true, StableDisabledAppearance = true, AutoSize = false, MinimumSize = Size.Empty, Font = UiScale.Font(10f, minPt: 7.75f), AccessibleName = $"{Bar.AccessibleName} {_label(item)}", AccessibleRole = AccessibleRole.RadioButton };
-                button.Click += (_, _) => { if (_source.Enabled) _source.SelectedItem = item; };
+                // The highlight answers the press. Applying the choice can take longer, and then has the last word.
+                button.Click += (_, _) => { if (!_source.Enabled || Equals(_source.SelectedItem, item)) return; Bar.Select(button); _source.SelectedItem = item; Refresh(); };
                 Bar.Controls.Add(button);
             }
             Bar.ResumeLayout(true);

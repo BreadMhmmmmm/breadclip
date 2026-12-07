@@ -144,7 +144,7 @@ internal sealed class TimelineWorkspace:GlassPanel
     private bool _layout,_layoutAgain;
     private readonly UiTransition _trackTransition = new();
     private int _trackVersion, _previousSplit;
-    private bool _revealingInitialAudio;
+    private Rectangle? _previousPage;
     private CursorGeometry _previousCursor;
     private Rectangle _previousVideo,_previousControls,_previousPicture;
     private Rectangle _previousPreviewFrame;
@@ -170,7 +170,7 @@ internal sealed class TimelineWorkspace:GlassPanel
     internal void PrepareTrackChange()
     {
         _pane.Settle();
-        _revealingInitialAudio = _timeline.AnalyzingAudio;
+        _previousPage=_timeline.ChangingPage is{} turn?RectangleToClient(turn.Page.RectangleToScreen(turn.Page.ClientRectangle)):null;
         _previousPreviewFrame=_preview.Bounds;
         _timeline.FreezeRowHeights();
         _previousCursor=_trackTransition.TimelineCursorBounds??_timeline.CursorBounds(this);
@@ -197,18 +197,16 @@ internal sealed class TimelineWorkspace:GlassPanel
         var version = _trackVersion; _trackVersion = 0;
         if (version == 0){if(!_timeline.AnalyzingAudio)_timeline.RevealFilmstrip();return;}
         var after=_timeline.CaptureTrackBounds(this);var before=_previousTracks??after;
-        var rows=before.Keys.Union(after.Keys).Select(key=>
+        // From top to bottom. The height alone says whether a row stays, arrives or leaves.
+        static int Rank(string key)=>key=="ruler"?0:key=="video"?1:key.StartsWith("effect-",StringComparison.Ordinal)?2:3;
+        var rows=before.Keys.Union(after.Keys).OrderBy(Rank).ThenBy(key=>Rank(key)==2?int.Parse(key[7..]):after.TryGetValue(key,out var place)?place.Y:-1).Select(key=>
         {
             var first=before.GetValueOrDefault(key);var last=after.GetValueOrDefault(key);
-            if(!before.ContainsKey(key))
-            {
-                var origin = _revealingInitialAudio && key.StartsWith("audio-", StringComparison.Ordinal)
-                    ? after["video"].Bottom : last.Y + 18;
-                first = new(last.X,origin,last.Width,0);
-            }
-            if(!after.ContainsKey(key))last=new(first.X,first.Y+18,first.Width,0);
-            return new ToolDisclosureItem(key,first,last,0,0,Fade:first.Height==0);
+            if(!before.ContainsKey(key))first=new(last.X,last.Y,last.Width,0);
+            if(!after.ContainsKey(key))last=new(first.X,first.Y,first.Width,0);
+            return new ToolDisclosureItem(key,first,last,0,0);
         }).ToArray();
+        var page=_timeline.ChangingPage is{} turn&&_previousPage is{} old?new PageTurn(old,RectangleToClient(turn.Page.RectangleToScreen(turn.Page.ClientRectangle)),turn.Direction):null;
         var viewport=RectangleToClient(_timeline.Parent!.RectangleToScreen(_timeline.Parent.ClientRectangle));
         TimelinePreview? resize=null;
         var preview=_preview.Controls.OfType<ClipPreview>().FirstOrDefault();
@@ -218,7 +216,7 @@ internal sealed class TimelineWorkspace:GlassPanel
             resize=new(_previousPicture,_previousVideo,RectangleToClient(host.RectangleToScreen(host.ClientRectangle)),_previousControls,RectangleToClient(controls.RectangleToScreen(controls.ClientRectangle)),new Rectangle(0,_previousSplit-_grip.Height,Width,_grip.Height),
                 preview.CaptureTransport(this).Where(pair=>_previousTransport?.ContainsKey(pair.Key)==true).Select(pair=>new TransportMotion(pair.Key,_previousTransport![pair.Key],pair.Value)).ToArray(),preview.BackColor,_previousPreviewFrame,_preview.Bounds);
         }
-        await _trackTransition.RevealAsync(this,version,new(_previousSplit,_deck.Top,Height,Tracks:rows,TrackViewport:viewport,Preview:resize,Cursor:new(_previousCursor,_timeline.CursorBounds(this))));
+        await _trackTransition.RevealAsync(this,version,new(_previousSplit,_deck.Top,Height,Tracks:rows,TrackViewport:viewport,Preview:resize,Cursor:new(_previousCursor,_timeline.CursorBounds(this)),Page:page,EmptyRow:_timeline.PaintEmptyRow));
         if(!_trackTransition.CoversNativeVideo&&!_timeline.AnalyzingAudio)_timeline.RevealFilmstrip();
     }
     private int _rowLayoutHeight;

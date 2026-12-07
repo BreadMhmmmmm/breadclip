@@ -104,6 +104,7 @@ internal sealed class ClipExpansionRenderer : IDisposable
     }
     internal void ReleaseFrames()
     {
+        _trackCanvas?.Dispose(); _trackCanvas = null;
         foreach (var preview in _sidebarPreviews.Values) preview.Dispose();
         _sidebarPreviews.Clear();
         foreach (var overlay in _sidebarDurationOverlays.Values) overlay.Dispose();
@@ -305,6 +306,48 @@ internal sealed class ClipExpansionRenderer : IDisposable
             return target.EndDraw().Success;
         }
         catch(SharpGen.Runtime.SharpGenException){return false;}
+    }
+    private TrackCanvas? _trackCanvas;
+    internal bool DrawTimeline(PanelSlide slide, System.Drawing.Size size, double at, double page, CursorGeometry? cursor)
+    {
+        try { _trackCanvas ??= new(this, slide); _target!.BeginDraw(); TimelineScene.Draw(_trackCanvas, slide, size, at, page, cursor); return _target.EndDraw().Success; }
+        catch (SharpGen.Runtime.SharpGenException) { return false; }
+    }
+    private sealed class TrackCanvas : ITimelineCanvas, IDisposable
+    {
+        private readonly ClipExpansionRenderer _owner; private readonly ID2D1Bitmap? _empty; private readonly ID2D1SolidColorBrush _fill; private ID2D1Bitmap? _cursor; private float _cursorX;
+        private ID2D1HwndRenderTarget Target => _owner._target!;
+        internal TrackCanvas(ClipExpansionRenderer owner, PanelSlide slide)
+        {
+            _owner = owner; _fill = Target.CreateSolidColorBrush(new Color4(0, 0, 0, 1));
+            if (slide.EmptyRow is not { } paint || slide.Tracks is not { Count: > 0 } rows) return;
+            using var line = new Bitmap(Math.Max(1, rows[0].After.Width), 1, System.Drawing.Imaging.PixelFormat.Format32bppPArgb); using (var g = Graphics.FromImage(line)) paint(g, line.Width); _empty = owner.UploadOverlay(line);
+        }
+        private static RawRectF Raw(RectangleF r) => new(r.Left, r.Top, r.Right, r.Bottom);
+        public void Piece(bool after, Rectangle to, Rectangle from, float opacity = 1)
+        { if (to.Width > 0 && to.Height > 0 && from.Width > 0 && from.Height > 0 && opacity > 0) Target.DrawBitmap(after ? _owner._editor! : _owner._background!, Raw(to), opacity, to.Size == from.Size ? BitmapInterpolationMode.NearestNeighbor : BitmapInterpolationMode.Linear, Raw(from)); }
+        public void Empty(Rectangle to) { if (_empty is not null) Target.DrawBitmap(_empty, Raw(to), 1, BitmapInterpolationMode.NearestNeighbor, new RawRectF(0, 0, to.Width, 1)); }
+        public void Fill(Rectangle area, System.Drawing.Color color) { _fill.Color = new Color4(color.R / 255f, color.G / 255f, color.B / 255f, 1); Target.FillRectangle(new RectangleF(area.X, area.Y, area.Width, area.Height), _fill); }
+        public void Clip(Rectangle area) => Target.PushAxisAlignedClip(Raw(area), AntialiasMode.Aliased);
+        public void Unclip() => Target.PopAxisAlignedClip();
+        public void Video(Rectangle area, System.Drawing.Color surround, RectangleF to, Rectangle from)
+        {
+            using var shape = _owner._factory!.CreateRoundedRectangleGeometry(new RoundedRectangle(area, 12, 12));
+            Target.PushLayer(new LayerParameters { ContentBounds = _owner._full, GeometricMask = shape, MaskAntialiasMode = AntialiasMode.PerPrimitive, MaskTransform = Matrix3x2.Identity, Opacity = 1 }, _owner._layer!);
+            Fill(area, surround); Target.DrawBitmap(_owner._background!, Raw(to), 1, BitmapInterpolationMode.Linear, Raw(from)); Target.PopLayer();
+        }
+        // The playhead is pictured once, longer than it can get, and cut to length.
+        public void Cursor(CursorGeometry cursor, Rectangle area)
+        {
+            if (_cursor is null || _cursorX != cursor.X - MathF.Floor(cursor.X))
+            {
+                _cursor?.Dispose(); _cursorX = cursor.X - MathF.Floor(cursor.X); using var image = new Bitmap(40, (int)_owner._full.Height + 200, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (var g = Graphics.FromImage(image)) { g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; WaveformTimeline.PaintCursor(g, new(20 + _cursorX, 0, image.Height)); } _cursor = _owner.UploadOverlay(image);
+            }
+            var length = cursor.Bottom - cursor.Top; if (length <= 0) return; Clip(area);
+            var to = new Rectangle((int)MathF.Floor(cursor.X) - 20, cursor.Top, 40, length); Target.DrawBitmap(_cursor, Raw(to), 1, BitmapInterpolationMode.NearestNeighbor, new RawRectF(0, 0, 40, length)); Unclip();
+        }
+        public void Dispose() { _empty?.Dispose(); _cursor?.Dispose(); _fill.Dispose(); }
     }
     internal bool DrawInspector(TransitionSurface surface,Rectangle video,Rectangle picture)
     {

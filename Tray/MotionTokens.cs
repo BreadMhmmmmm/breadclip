@@ -2,7 +2,9 @@ namespace InstantReplay.Tray;
 
 internal enum NavigationMotion { Page, OpenClip, CloseClip, Layout, Sidebar, Inspector, ToolPage, Disclosure, Timeline, Inline }
 internal readonly record struct SlideToggle(Rectangle From, Rectangle To, double FromAngle, double ToAngle,RoundedButton? Button=null,string? Glyph=null);
-internal readonly record struct PanelSlide(int From, int To, int Height, bool FromRight = false, SlideToggle? Toggle = null, IReadOnlyList<ToolDisclosureItem>? Tracks = null, Rectangle? TrackViewport = null, TimelinePreview? Preview=null,TimelineCursor? Cursor=null,InspectorResize? Inspector=null,Point? FixedRight=null,IReadOnlyList<SidebarStrip>? DockStrips=null,IReadOnlyList<SidebarStrip>? DockBorders=null,IReadOnlyList<SidebarClipCard>? ClipCards=null,SidebarStrip? ClipViewport=null,RectangleF BrandClipFrom=default,RectangleF BrandClipTo=default,RectangleF BrandWordmarkBounds=default)
+// A settings page that changes within a track movement.
+internal sealed record PageTurn(Rectangle Before,Rectangle After,int Direction);
+internal readonly record struct PanelSlide(int From, int To, int Height, bool FromRight = false, SlideToggle? Toggle = null, IReadOnlyList<ToolDisclosureItem>? Tracks = null, Rectangle? TrackViewport = null, TimelinePreview? Preview=null,TimelineCursor? Cursor=null,InspectorResize? Inspector=null,Point? FixedRight=null,IReadOnlyList<SidebarStrip>? DockStrips=null,IReadOnlyList<SidebarStrip>? DockBorders=null,IReadOnlyList<SidebarClipCard>? ClipCards=null,SidebarStrip? ClipViewport=null,RectangleF BrandClipFrom=default,RectangleF BrandClipTo=default,RectangleF BrandWordmarkBounds=default,PageTurn? Page=null,Action<Graphics,int>? EmptyRow=null)
 {
     internal RectangleF SidebarSnapshotBounds(Rectangle bounds, float edge, int width)
     {

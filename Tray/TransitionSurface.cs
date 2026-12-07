@@ -62,7 +62,7 @@ internal sealed class TransitionSurface : IDisposable
         if (!SystemInformation.VirtualScreen.Contains(bounds)) return null;
         for(var above=GetWindow(owner.Handle,3);above!=0;above=GetWindow(above,3))
         {
-            if (above == ownedCover) continue;
+            if (above == ownedCover || SelectionGlide.Owns(above)) continue;
             // A window hidden from capture, such as the recording tab, is not in the picture.
             if (GetWindowDisplayAffinity(above,out var affinity) && affinity==0x11) continue;
             if (!IsWindowVisible(above) || DwmGetWindowAttribute(above,14,out int cloaked,4)==0 && cloaked!=0) continue;
@@ -99,9 +99,9 @@ internal sealed class TransitionSurface : IDisposable
 
     internal void Blit(nint target,int x,int y,int width=-1,int height=-1,int sx=0,int sy=0)
     { if(width<0)width=Width; if(height<0)height=Height; if(width>0&&height>0)BitBlt(target,x,y,width,height,Dc,sx,sy,0x00CC0020); }
-    internal void PresentLayered(nint window,Point location)
+    internal void PresentLayered(nint window,Point location,bool opaque=false)
     {
-        var size=new Size(Width,Height);var source=Point.Empty;var blend=new LayerBlend{Alpha=255,Format=1};
+        var size=new Size(Width,Height);var source=Point.Empty;var blend=new LayerBlend{Alpha=255,Format=(byte)(opaque?0:1)};
         if(!UpdateLayeredWindow(window,0,ref location,ref size,Dc,ref source,0,ref blend,2))throw new Win32Exception(Marshal.GetLastWin32Error());
     }
     internal void MakeOpaqueAlpha()

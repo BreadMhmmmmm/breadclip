@@ -74,6 +74,7 @@ internal sealed partial class PreviewEditor
         else if (tool == _requestedTool) _paneToggle?.PerformClick();
         else await ShowToolAsync(tool);
     }
+    internal Func<Task>? TrackMotion;
     internal async Task ShowToolAsync(EditorTool tool,Action? prepare=null)
     {
         if (Busy || IsDisposed || tool == _requestedTool) return;
@@ -83,6 +84,12 @@ internal sealed partial class PreviewEditor
         var request = ++_sectionRequest;
         _requestedTool = tool;
         _rail.Select(tool); _toolTitle.Text = EditorToolRail.Tools.First(entry => entry.Tool == tool).Title; _toolTitle.Update();
+        if (MovesTracks(tool) && PaneMoves?.Invoke() != true)
+        {
+            _sectionMotion.Cancel(); _rail.SettleButtons();
+            Timeline.ChangeTogether(_sectionContent, tool < _tool ? -1 : 1, () => { ApplyTool(tool); prepare?.Invoke(); _sectionContent.PerformLayout(); ToolOpened(tool); });
+            if (TrackMotion?.Invoke() is { } moving) await moving; return;
+        }
         foreach(var edge in _sectionEdges)edge.SetMotionActive(true);
         try
         {
@@ -92,8 +99,6 @@ internal sealed partial class PreviewEditor
             try{ApplyTool(tool);prepare?.Invoke();_sectionContent.PerformLayout();}
             finally{_preparingTool=false;}
             await _sectionMotion.RevealAsync(_sectionContent,version);
-            // Its track follows once the pane is still, so that one movement never interrupts the other.
-            await _rail.SelectionMotion;
             if(!IsDisposed&&request==_sectionRequest)ToolOpened(tool);
         }
         finally

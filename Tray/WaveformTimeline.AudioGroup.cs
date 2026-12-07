@@ -13,9 +13,31 @@ internal sealed partial class WaveformTimeline
     internal void SetTrackVisibility(bool zoom,bool speed,bool filters,bool audio,bool sounds=false)
     {
         if(_showZoom==zoom&&_showSpeed==speed&&_showFilters==filters&&_audioVisible==audio&&_showSounds==sounds)return;
-        TracksChanging?.Invoke();CancelMotionDrag();_showZoom=zoom;_showSpeed=speed;_showFilters=filters;_audioVisible=audio;_showSounds=sounds;
+        if(!_together)TracksChanging?.Invoke();CancelMotionDrag();_showZoom=zoom;_showSpeed=speed;_showFilters=filters;_audioVisible=audio;_showSounds=sounds;
         if(_selectedMotion>0&&!Shown(_selectedMotion))ClearMotionSelection();
-        LayoutLevels();TracksChanged?.Invoke();Invalidate();
+        LayoutLevels();if(!_together)TracksChanged?.Invoke();Invalidate();
+    }
+    // Opening a tool can change both its settings page and the tracks. They then move as one.
+    private bool _together;
+    internal (Control Page,int Direction)? ChangingPage{get;private set;}
+    internal void ChangeTogether(Control page,int direction,Action change)
+    {
+        ChangingPage=(page,direction);
+        try{TracksChanging?.Invoke();_together=true;try{change();}finally{_together=false;}TracksChanged?.Invoke();}
+        finally{ChangingPage=null;}
+    }
+    // One line of the empty space below the rows.
+    internal void PaintEmptyRow(Graphics g,int width)
+    {
+        var size=_paintSize;_paintSize=new(width,Math.Max(Height,200));
+        try
+        {
+            g.TranslateTransform(0,-(RulerHeight+80));WindowTheme.ClearCanvas(g,BackColor);var area=new Rectangle(LabelWidth,0,Math.Max(1,width-LabelWidth-RightInset),PaintSize.Height);PaintRuler(g,area);
+            using var outside=new SolidBrush(Color.FromArgb(145,WindowTheme.TimelineBackground));
+            if(X(_start)>area.Left)g.FillRectangle(outside,area.Left,RulerHeight,Math.Min(area.Width,X(_start)-area.Left),PaintSize.Height);
+            if(X(_end)<area.Right)g.FillRectangle(outside,Math.Max(area.Left,X(_end)),RulerHeight,area.Right-Math.Max(area.Left,X(_end)),PaintSize.Height);
+        }
+        finally{_paintSize=size;}
     }
     private static double NiceTickStep(double raw)
     {foreach(var step in new[]{.01,.02,.05,.1,.2,.5,1,2,5,10,15,30,60,120,300,600,1800,3600,7200,14400})if(step>=raw)return step;return 28800;}

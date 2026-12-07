@@ -29,23 +29,6 @@ internal sealed class NavigationSidebar : GlassPanel
     internal bool UnderlineSelection { get; set; }
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool HeaderButtons { get; set; }
-    private void PresentSelection(RectangleF previous, RectangleF current)
-    {
-        // Keep the animation on the normal buffered paint path. Forcing an
-        // immediate erase/redraw of every child on every frame made the pill
-        // visibly hitch as the native controls repainted in sequence.
-        if (Name == "Sidebar")
-        {
-            var dirty = Rectangle.Ceiling(RectangleF.Union(previous, current));
-            dirty.Inflate(4, 4);
-            Invalidate(dirty, invalidateChildren: true);
-            return;
-        }
-        Invalidate(false);
-        foreach (Control button in Controls)
-            if (previous.IntersectsWith(button.Bounds) || current.IntersectsWith(button.Bounds))
-                button.Invalidate(false);
-    }
     internal Control? AnimatedItem => _iconTimer.Enabled ? _selected : null;
     internal NavigationSidebar(bool horizontal = false)
     {
@@ -96,18 +79,24 @@ internal sealed class NavigationSidebar : GlassPanel
         base.OnHandleDestroyed(e);
     }
     private Control? _selected;
-    internal RectangleF IndicatorBounds => _pill;
+    internal RectangleF IndicatorBounds => _glide?.Current ?? _pill;
     internal bool IsDestination(Control button)=>_selected==button;
-    internal bool Moving => _motion.Running;
+    internal bool Moving => _motion.Running || _glide is { Running: true };
+    private SelectionGlide? _glide;
+    // While the glide pictures the menu: 1 is without any highlight, 2 is fully lit.
+    private int _picture;
+    private float PillRadius => Name switch { "Sidebar" or "RecordingPresetChoices" => UiScale.Radius(8), "CropAspectChoices" => 13f*DeviceDpi/96f, _ => 8f };
+    private void PictureMenu(Graphics graphics, bool lit) { _picture = lit ? 2 : 1; try { PaintSnapshot(graphics); } finally { _picture = 0; } }
     internal double HighlightAmount(Control button)
     {
+        if (_picture != 0) return _picture - 1;
         var overlap = RectangleF.Intersect(_pill, button.Bounds);
         return button.Width <= 0 || button.Height <= 0 ? 0 : Math.Clamp(overlap.Width * overlap.Height / (button.Width * (double)button.Height), 0, 1);
     }
     internal void SetDragPillX(float centerX)
     {
         if (!Segmented || Controls.Count == 0) return;
-        _motion.Stop();
+        _motion.Stop(); _glide?.Cancel();
         var w = _pill.Width > 4 ? _pill.Width : Math.Max(20f, Width / (float)Controls.Count - 4f);
         var h = _pill.Height > 4 ? _pill.Height : Math.Max(16f, Height - 4f);
         var x = Math.Clamp(centerX - w / 2f, 2f, Math.Max(2f, Width - w - 2f));
@@ -129,17 +118,12 @@ internal sealed class NavigationSidebar : GlassPanel
             Invalidate(true);
             return;
         }
-        _motion.Start(190, t =>
-        {
-            _pill = new RectangleF(
-                start.X + (dest.X - start.X) * (float)t,
-                start.Y + (dest.Y - start.Y) * (float)t,
-                start.Width + (dest.Width - start.Width) * (float)t,
-                start.Height + (dest.Height - start.Height) * (float)t);
-            Invalidate(true);
-        }, easing: MotionTokens.InspectorEase, interactive: true, highRefresh: true);
+        _pill = dest; (_glide ??= new(this)).To(start, dest, PillRadius, PictureMenu); Invalidate(true);
     }
 
+    // The page picture keeps the menu's old size while the highlight finishes over it.
+    internal void HoldHighlight() { if (_glide is { Running: true } glide) { glide.Held = true; Update(); foreach (Control child in Controls) child.Update(); } }
+    internal async Task ReleaseHighlight() { if (_glide is not { Held: true } glide) return; await Task.WhenAny(glide.Completion, Task.Delay(500)); glide.Held = false; glide.Cancel(); }
     internal void Select(Control selected)
     {
         if (_selected == selected) { RefreshIconAnimation(); return; }
@@ -148,38 +132,31 @@ internal sealed class NavigationSidebar : GlassPanel
         previous?.Invalidate(); selected.Invalidate(); RefreshIconAnimation();
         var target = selected.Bounds; var start = _pill;
         var targetColor=selected is RoundedButton {AccentTint:{} tint}?EditorTrackColors.OnSurface(tint):WindowTheme.Accent;
-        var previousColor=previous is RoundedButton {AccentTint:{} previousTint}?EditorTrackColors.OnSurface(previousTint):targetColor;
-        var startColor=_motion.Running&&!_selectionColor.IsEmpty?_selectionColor:previousColor;
         _selectionTarget = target;
         if (first || !Visible || !IsHandleCreated) { _pill = target;_selectionColor=targetColor; Invalidate(); return; }
-        var duration = Name == "Sidebar" ? MotionTokens.PageGlideMs : Name == "RecordingPresetChoices" ? MotionTokens.TextGlideMs : MotionTokens.SelectionMs;
-        Func<double, double> ease = Name is "Sidebar" or "RecordingPresetChoices" ? MotionTokens.PageGlideEase : MotionTokens.SelectionEase;
-        _motion.Start(duration, t =>
-        {
-            var previous = _pill;
-            _selectionColor=WindowTheme.Blend(startColor,targetColor,t);
-            _pill = new RectangleF(start.X + (target.X - start.X) * (float)t, start.Y + (target.Y - start.Y) * (float)t,
-                start.Width + (target.Width - start.Width) * (float)t, start.Height + (target.Height - start.Height) * (float)t);
-            PresentSelection(previous, _pill);
-        }, easing: ease, interactive: true,
-            highRefresh: Name is "Sidebar" or "EditorToolTabs");
+        _motion.Stop(); _selectionColor = targetColor; _pill = target;
+        // The menu takes its final look at once, under a highlight that moves on its own.
+        (_glide ??= new(this)).To(start, target, PillRadius, PictureMenu);
+        Invalidate(true);
     }
     internal void ClearSelection()
     {
         if(_selected is null&&_pill.IsEmpty)return;
-        _motion.Stop(); _selected = null; _pill = RectangleF.Empty;
+        _motion.Stop(); _glide?.Cancel(); _selected = null; _pill = RectangleF.Empty;
         RefreshIconAnimation(); Invalidate(); foreach(Control button in Controls) button.Invalidate();
     }
     internal void SettleLayout(bool force=false)
     {
-        if (!force && _motion.Running && _selected?.Bounds == _selectionTarget) return;
-        _motion.Stop(); RefreshIconAnimation(); if (_selected is not null) _pill = _selected.Bounds;
+        if (!force && Moving && _selected?.Bounds == _selectionTarget) return;
+        _motion.Stop(); if (_glide is { Held: false }) _glide.Cancel(); RefreshIconAnimation(); if (_selected is not null) _pill = _selected.Bounds;
         Invalidate(); foreach (Control button in Controls) button.Invalidate();
     }
     internal void PaintIndicator(Graphics graphics, Point offset)
     {
-        if (_pill.Width <= 0 || _pill.Height <= 0) return;
-        var bounds = _pill; bounds.Offset(-offset.X, -offset.Y); bounds.Width--; bounds.Height--;
+        if (_pill.Width <= 0 || _pill.Height <= 0 || _picture == 1) return;
+        var bounds = _pill;
+        if (_picture == 2) { if (_horizontal) { bounds.X = -60; bounds.Width = Width + 120; } else { bounds.Y = -60; bounds.Height = Height + 120; } }
+        bounds.Offset(-offset.X, -offset.Y); bounds.Width--; bounds.Height--;
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         if (UnderlineSelection)
         {
@@ -198,7 +175,7 @@ internal sealed class NavigationSidebar : GlassPanel
         }
         var segmentAccent=_selected is RoundedButton {AccentTint:{} tintColor}?EditorTrackColors.OnSurface(tintColor):WindowTheme.Accent;
         if(Segmented&&_motion.Running&&!_selectionColor.IsEmpty)segmentAccent=_selectionColor;
-        var pillRadius = Name switch { "Sidebar" or "RecordingPresetChoices" => UiScale.Radius(8), "CropAspectChoices" => 13f*DeviceDpi/96f, _ => 8f };
+        var pillRadius = PillRadius;
         using var path = WindowTheme.Round(bounds, pillRadius); using var fill = new SolidBrush(Segmented?Cards?WindowTheme.Blend(WindowTheme.BorderHover,segmentAccent,.12):segmentAccent:WindowTheme.AccentSurface);
         if (Name == "RecordingPresetChoices" && !WindowTheme.Light && !SystemInformation.HighContrast)
             RecordingControlSurface.Paint(graphics, path, bounds, segmentAccent, WindowTheme.Blend(segmentAccent, WindowTheme.Input, .25));
@@ -337,6 +314,6 @@ internal sealed class NavigationSidebar : GlassPanel
             (i + 1) * Width / Controls.Count - i * Width / Controls.Count - 4, Math.Max(1, Height - (Segmented?4:12)));
         SettleLayout();
     }
-    protected override void OnVisibleChanged(EventArgs args) { if (!Visible) _motion?.Stop(); base.OnVisibleChanged(args); if (_iconTimer is not null) RefreshIconAnimation(); }
-    protected override void Dispose(bool disposing) { if (disposing) { _sidebarSurface?.Dispose();_sidebarSurface=null; _iconTimer.Stop(); _iconTimer.Dispose(); _motion.Dispose(); } base.Dispose(disposing); }
+    protected override void OnVisibleChanged(EventArgs args) { if (!Visible) { _motion?.Stop(); _glide?.Cancel(); } base.OnVisibleChanged(args); if (_iconTimer is not null) RefreshIconAnimation(); }
+    protected override void Dispose(bool disposing) { if (disposing) { _sidebarSurface?.Dispose();_sidebarSurface=null; _iconTimer.Stop(); _iconTimer.Dispose(); _glide?.Dispose(); _motion.Dispose(); } base.Dispose(disposing); }
 }

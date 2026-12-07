@@ -137,15 +137,27 @@ internal sealed partial class PreviewEditor
     private void ShowTrack(int lane) { if (_trackChips.Length == 5 && !Timeline.Shown(lane)) _trackChips[lane == 4 ? 4 : lane - 1].PerformClick(); }
     // A track opened by a tool goes away again if nothing was put on it, so looking
     // through the tools does not keep shrinking the video.
-    private int _borrowedTrack;
+    private int _borrowedTrack; private bool _holdTracks;
+    private void ApplyTracks() => Timeline.SetTrackVisibility(_trackChips[0].Emphasized, _trackChips[1].Emphasized, _trackChips[2].Emphasized, _trackChips[3].Emphasized, _trackChips[4].Emphasized);
+    private static int TrackOf(EditorTool tool) => tool switch { EditorTool.Zoom => 1, EditorTool.Speed => 2, EditorTool.Sounds => 4, _ => 0 };
+    private bool MovesTracks(EditorTool tool)
+    {
+        if (_preview.LoadedPath is null || _trackChips.Length != 5) return false; var lane = TrackOf(tool);
+        return lane > 0 && !Timeline.Shown(lane) || _borrowedTrack > 0 && _borrowedTrack != lane && Timeline.Shown(_borrowedTrack) && Blocks(_borrowedTrack).Length == 0;
+    }
     private void ToolOpened(EditorTool tool)
     {
         if (IsDisposed || tool != _tool || tool != _requestedTool || !_paneExpanded || _preview.LoadedPath is null) return;
-        var lane = tool switch { EditorTool.Zoom => 1, EditorTool.Speed => 2, EditorTool.Sounds => 4, _ => 0 };
-        if (_borrowedTrack is > 0 and var borrowed && borrowed != lane) { _borrowedTrack = 0; if (Timeline.Shown(borrowed) && Blocks(borrowed).Length == 0) _trackChips[borrowed == 4 ? 4 : borrowed - 1].PerformClick(); }
+        // One track leaving and another arriving is one change.
+        var lane = TrackOf(tool); _holdTracks = true;
+        try
+        {
+            if (_borrowedTrack is > 0 and var borrowed && borrowed != lane) { _borrowedTrack = 0; if (Timeline.Shown(borrowed) && Blocks(borrowed).Length == 0) _trackChips[borrowed == 4 ? 4 : borrowed - 1].PerformClick(); }
+            if (lane > 0) { if (!Timeline.Shown(lane)) _borrowedTrack = lane; ShowTrack(lane); }
+        }
+        finally { _holdTracks = false; if (_trackChips.Length == 5) ApplyTracks(); }
         if (lane == 0) return;
-        if (!Timeline.Shown(lane)) _borrowedTrack = lane;
-        ShowTrack(lane); if (SelectedBlock(lane) >= 0 || !CanEditCreator()) return;
+        if (SelectedBlock(lane) >= 0 || !CanEditCreator()) return;
         var at = _preview.Position.TotalSeconds; var here = Array.FindIndex(Blocks(lane), block => at >= block.Start && at < block.End);
         if (here < 0 || lane == 4) return;
         if (lane == 1) _selectedZoom = here; else _speedList.SelectedIndex = here;
@@ -162,7 +174,7 @@ internal sealed partial class PreviewEditor
         {
             var chip = _trackChips[i]; chip.WithIcon(EditorToolRail.Tools.First(entry => entry.Tool == tools[i]).Glyph); chip.MinimumSize = Size.Empty; chip.Size = new(i == 4 ? 136 : 88, 30); chip.Margin = new(0, 5, 6, 0);
             void Describe() => chip.AccessibleDescription = $"{(chip.Emphasized ? "Shown. Hide" : "Hidden. Show")} the {labels[Array.IndexOf(_trackChips, chip)].ToLowerInvariant()} track. Edits are kept.";
-            chip.Click += (_, _) => { chip.Emphasized = !chip.Emphasized; Describe(); Timeline.SetTrackVisibility(_trackChips[0].Emphasized, _trackChips[1].Emphasized, _trackChips[2].Emphasized, _trackChips[3].Emphasized, _trackChips[4].Emphasized); };
+            chip.Click += (_, _) => { chip.Emphasized = !chip.Emphasized; Describe(); if (!_holdTracks) ApplyTracks(); };
             row.Controls.Add(chip); Describe();
         }
         Timeline.SetTrackVisibility(false, false, false, true);

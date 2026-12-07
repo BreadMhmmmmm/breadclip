@@ -39,6 +39,13 @@ internal sealed partial class RecorderWindow
         var clips = page == _libraryPage || page == _editorPage;
         return page == _helpPage ? _helpNav : (_customisationPage is not null && page == _customisationPage) ? _customisationNav : page == _settingsPage ? _settingsNav : clips ? _clipsNav : _homeNav;
     }
+    // A page built on its first visit takes a moment. The highlight does not wait for it.
+    private void PressNavigation(RoundedButton button)
+    {
+        if (EditorBusy || _activePage == _editorPage) return;
+        foreach (var other in new[] { _settingsNav, _homeNav, _clipsNav, _helpNav, _customisationNav }) other.Emphasized = other == button;
+        _sidebar.Select(button);
+    }
     private void HighlightNavigation(Control page)
     {
         var clips=page==_libraryPage || page==_editorPage;

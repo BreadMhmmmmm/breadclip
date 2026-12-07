@@ -729,10 +729,10 @@ internal sealed partial class RecorderWindow
 
         _pendingPage = page;
         var clipRoute=kind is NavigationMotion.OpenClip or NavigationMotion.CloseClip;
-        var deferHighlight = animate && !clipRoute;
-        if (deferHighlight)
-            _pageTitle.Text = NavigationTitle(page);
-        else HighlightNavigation(page);
+        // The highlight answers the press. It moves on its own while the page is built.
+        HighlightNavigation(page);
+        if (leavingEditor && animate) _sidebar.HoldHighlight();
+        if (animate && !clipRoute) _pageTitle.Text = NavigationTitle(page);
         var sidebarFrom=_sidebar.Width;var toggleFrom=_sidebarToggle.Bounds;
         var editorViewport=_shell!.RectangleToClient(_root.RectangleToScreen(_root.ClientRectangle));
         var homeLibraryRoute = _tourSample is null && ((_activePage == _dashboard && page == _libraryPage) ||
@@ -837,16 +837,13 @@ internal sealed partial class RecorderWindow
         }
         else if (page == _dashboard) _ = _dashboard.PrepareVisibleAsync();
 
+        // Leaving the editor also opens the menu. The highlight arrives first.
+        if (leavingEditor) { await _sidebar.ReleaseHighlight(); if (IsDisposed || _pendingPage != page) return -1; }
         if (!loading)
         {
-            var reveal = _transition.RevealAsync(surface, transition, _routeSidebar, headerHeight:pageHeaderHeight, clipViewport:_routeClipViewport,
-                motionStarted: deferHighlight ? () => HighlightNavigation(page) : null);
+            var reveal = _transition.RevealAsync(surface, transition, _routeSidebar, headerHeight:pageHeaderHeight, clipViewport:_routeClipViewport);
             if (releasedPath is not null) _ = ReleaseHiddenPreviewAsync(reveal,releasedPath);
-            if (deferHighlight)
-            {
-                await reveal;
-                if (!IsDisposed && _activePage == page && _pendingPage == page) HighlightNavigation(page);
-            }
+            if (animate && !clipRoute) await reveal;
             if(leavingEditor){await reveal;if(!IsDisposed&&_activePage==page){page.Invalidate(true);page.Update();}}
         }
 

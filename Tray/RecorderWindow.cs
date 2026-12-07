@@ -789,6 +789,7 @@ internal sealed partial class RecorderWindow : Form
 		BuildHomeEditor();
 		_customisationNav.Click += (object? _, EventArgs _) =>
 		{
+			recorderWindow.PressNavigation(recorderWindow._customisationNav);
 			recorderWindow.Navigate(recorderWindow.EnsureCustomisationPage());
 		};
 		_arrangeHome.Click += async (object? _, EventArgs _) =>
@@ -842,6 +843,7 @@ internal sealed partial class RecorderWindow : Form
 		};
 		_helpNav.Click += (object? _, EventArgs _) =>
 		{
+			recorderWindow.PressNavigation(recorderWindow._helpNav);
 			recorderWindow.EnsureHelpBuilt();
 			recorderWindow.Navigate(recorderWindow._helpPage);
 		};
@@ -1149,6 +1151,7 @@ internal sealed partial class RecorderWindow : Form
 		{
 			RefreshTimelineSize();
 		};
+		editor.TrackMotion = () => workspace.TrackTransition;
 		editor.Timeline.TracksChanging += workspace.PrepareTrackChange;
 		editor.Timeline.TracksChanged += () =>
 		{

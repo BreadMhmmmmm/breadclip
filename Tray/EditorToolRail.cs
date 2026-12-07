@@ -34,20 +34,20 @@ internal sealed class EditorToolRail : GlassPanel
     ];
     private readonly EditorRailButton[] _buttons;
     private readonly ToolTip _tips = new();
-    private readonly UiSpring _pill;
     private bool _open = true, _labels = true, _wide = true;
     private EditorTool _selected = EditorTool.Export;
     internal event Action<EditorTool>? ToolInvoked;
     internal bool ShowsLabels => _labels;
     internal bool Wide => _wide;
     // The selection is one shape that travels between the tools.
-    internal double PillTop => _pill.Value;
+    internal double PillTop => _glide.Current?.Y ?? _pillTop;
+    internal double RestingTop => _pillTop;
     internal IReadOnlyList<EditorRailButton> Buttons => _buttons;
     internal bool PaneOpen => _open;
 
     internal EditorToolRail()
     {
-        _pill = new(0, _ => InvalidatePill(), () => { var done = _pillDone; _pillDone = null; done?.TrySetResult(); }, rest: .3);
+        _glide = new(this);
         Name = "EditorToolRail"; AccessibleName = "Editing tools"; AccessibleRole = AccessibleRole.ToolBar; Margin = Padding.Empty;
         _buttons = Tools.Select(entry => new EditorRailButton(this, entry.Tool, entry.Label, entry.Title, entry.Glyph)).ToArray();
         foreach (var button in _buttons)
@@ -66,22 +66,27 @@ internal sealed class EditorToolRail : GlassPanel
         _buttons[next].Focus();
     }
     internal void FocusTool(EditorTool tool) => _buttons.First(button => button.Tool == tool).Focus();
-    private double _paintedPill; private TaskCompletionSource? _pillDone;
-    internal Task SelectionMotion => _pill.Running ? (_pillDone ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task : Task.CompletedTask;
-    private void InvalidatePill()
+    private readonly SelectionGlide _glide; private double _pillTop; private int _item;
+    internal Task SelectionMotion => _glide.Completion;
+    // While the glide pictures the rail: 1 is without any highlight, 2 is fully lit.
+    internal int Picture { get; private set; }
+    private void PictureRail(Graphics graphics, bool lit)
     {
-        if (_buttons is null) return;
-        var height = _buttons[0].Height; var top = Math.Min(_paintedPill, _pill.Value) - 1; var bottom = Math.Max(_paintedPill, _pill.Value) + height + 1;
-        _paintedPill = _pill.Value;
-        foreach (var button in _buttons) if (button.Bottom >= top && button.Top <= bottom) button.Invalidate();
-        // Drawn at once: waiting for an idle moment leaves strips of the old place behind.
-        if (Visible && IsHandleCreated) foreach (var button in _buttons) button.Update();
+        Picture = lit ? 2 : 1;
+        try
+        {
+            OnPaintBackground(new(graphics, ClientRectangle)); OnPaint(new(graphics, ClientRectangle));
+            foreach (var button in _buttons) { var state = graphics.Save(); graphics.TranslateTransform(button.Left, button.Top); graphics.SetClip(button.ClientRectangle, System.Drawing.Drawing2D.CombineMode.Intersect); button.PaintPicture(graphics); graphics.Restore(state); }
+        }
+        finally { Picture = 0; }
     }
     private void MovePill(bool animate)
     {
-        var target = _buttons.First(button => button.Tool == _selected).Top;
-        if (animate && _open && Visible && IsHandleCreated) _pill.To(target, response: .3, damping: .86);
-        else _pill.Set(target);
+        var target = _buttons.First(button => button.Tool == _selected); var from = new RectangleF(target.Left, (float)_pillTop, target.Width, target.Height);
+        if (!animate && _glide.Running && _pillTop == target.Top && Visible) return;
+        _pillTop = target.Top;
+        if (animate && _open) _glide.To(from, target.Bounds, 10 * DeviceDpi / 96f, PictureRail); else _glide.Cancel();
+        foreach (var button in _buttons) button.Invalidate();
     }
     internal void Select(EditorTool tool)
     {
@@ -92,7 +97,8 @@ internal sealed class EditorToolRail : GlassPanel
             if (button.Tool == tool && !ContainsFocus) RoveTo(button);
         }
     }
-    internal void Settle() { MovePill(false); foreach (var button in _buttons) button.Settle(); }
+    internal void SettleButtons() { foreach (var button in _buttons) button.Settle(); }
+    internal void Settle() { _glide.Cancel(); MovePill(false); foreach (var button in _buttons) button.Settle(); }
     internal void SetPane(bool open)
     {
         if (_open == open) return;
@@ -107,6 +113,8 @@ internal sealed class EditorToolRail : GlassPanel
         var available = Math.Max(_buttons.Length, Height - inset * 2);
         var labels = _wide || available >= (int)(LabelledItem * scale) * _buttons.Length;
         var item = _wide ? Math.Min((int)(WideItem * scale), available / _buttons.Length) : labels ? (int)(LabelledItem * scale) : Math.Min((int)(CompactItem * scale), available / _buttons.Length);
+        // Keep the rows where they are when a track takes or gives back a little height.
+        if (_wide) { if (_item > 0 && _item * _buttons.Length <= available && item - _item <= 5) item = _item; else if (item < (int)(WideItem * scale)) item = Math.Max(item - 4, Math.Min(item, (int)(30 * scale))); _item = item; } else _item = 0;
         if (labels != _labels || string.IsNullOrEmpty(_tips.GetToolTip(_buttons[0])) && !labels)
         {
             _labels = labels;
@@ -115,7 +123,7 @@ internal sealed class EditorToolRail : GlassPanel
         for (var i = 0; i < _buttons.Length; i++) _buttons[i].SetBounds(inset, inset + i * item, Math.Max(1, Width - inset * 2), Math.Max(1, item - 2));
         MovePill(false);
     }
-    protected override void Dispose(bool disposing) { if (disposing) { _tips.Dispose(); _pill.Dispose(); _pillDone?.TrySetResult(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { _tips.Dispose(); _glide.Dispose(); } base.Dispose(disposing); }
 }
 
 internal sealed class EditorRailButton : Button
@@ -172,6 +180,7 @@ internal sealed class EditorRailButton : Button
         base.OnKeyDown(e);
     }
     protected override void OnPaintBackground(PaintEventArgs e) => WindowTheme.PaintCanvas(e.Graphics, this, Parent?.BackColor ?? WindowTheme.Surface);
+    internal void PaintPicture(Graphics graphics) => OnPaint(new(graphics, ClientRectangle));
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; OnPaintBackground(e);
@@ -183,19 +192,21 @@ internal sealed class EditorRailButton : Button
             using var hover = new SolidBrush(Color.FromArgb((int)((_pressed ? 30 : 16) * Math.Max(_hover, _pressed ? 1 : 0)), WindowTheme.Text));
             g.FillPath(hover, shape);
         }
-        if (_rail.PaneOpen)
+        if (_rail.Picture == 2) { using var lit = new SolidBrush(Color.FromArgb(34, WindowTheme.Text)); g.FillRectangle(lit, ClientRectangle); }
+        else if (_rail.PaneOpen && _rail.Picture == 0)
         {
-            var top0 = (float)(_rail.PillTop - Top);
+            var top0 = (float)(_rail.RestingTop - Top);
             if (top0 < Height && top0 + Height > 0)
             {
                 using var pill = WindowTheme.Round(new RectangleF(.5f, top0 + .5f, Width - 1.5f, Height - 1.5f), 10 * scale);
                 using var fill = new SolidBrush(Color.FromArgb(34, WindowTheme.Text)); g.FillPath(fill, pill);
             }
         }
+        var chosen = _rail.Picture == 0 ? _selection : _rail.Picture - 1;
         // A tint that is too faint on this theme gives way to the text colour.
         var tint = EditorToolRail.Tint(Tool); if (WindowTheme.Contrast(tint, WindowTheme.Surface) < 3) tint = WindowTheme.Text;
-        var colour = WindowTheme.Blend(WindowTheme.Blend(WindowTheme.Secondary, WindowTheme.Text, _hover * .7), WindowTheme.Text, _selection);
-        var iconColour = WindowTheme.Blend(colour, tint, _selection);
+        var colour = WindowTheme.Blend(WindowTheme.Blend(WindowTheme.Secondary, WindowTheme.Text, _hover * .7), WindowTheme.Text, chosen);
+        var iconColour = WindowTheme.Blend(colour, tint, chosen);
         if (!Enabled) { colour = WindowTheme.Blend(colour, WindowTheme.Surface, .55); iconColour = colour; }
         var icon = (int)Math.Round(20 * scale); var labels = _rail.ShowsLabels;
         if (_rail.Wide)

@@ -190,6 +190,7 @@ internal sealed class UiTransition : Control
         if (control is ModernComboBox combo) combo.FinishSelectionTransition();
         foreach (Control child in control.Controls) FinishText(child);
     }
+    internal bool Covers(Control control) => _cover is { Visible: true } cover && cover.Bounds.IntersectsWith(control.RectangleToScreen(control.ClientRectangle));
     internal int Prepare(Control content, bool loading = false, bool backwards = false, bool layoutOnly = false, NavigationMotion kind = NavigationMotion.Page, int headerHeight = 0, Rectangle? origin = null, bool freezePainting = false,CursorGeometry? cursor=null)
     {
         var started = Stopwatch.GetTimestamp();
@@ -211,13 +212,15 @@ internal sealed class UiTransition : Control
         var before = interrupted ?? (kind is NavigationMotion.Disclosure or NavigationMotion.ToolPage?NativeSnapshot(content):kind==NavigationMotion.Inspector?TransitionSurface.CaptureVisible(content)??Snapshot(content,hideTimelineCursor:true):kind==NavigationMotion.Timeline?TransitionSurface.CaptureVisible(content)??Snapshot(content,hideTimelineCursor:true):TransitionSurface.CaptureVisible(content)??Snapshot(content));
         BeforeCaptureMilliseconds = Stopwatch.GetElapsedTime(captureAt).TotalMilliseconds;
         if (before is null || content.FindForm() is not { } owner) { before?.Dispose(); Cancel(); return 0; }
+        using (var picture = Graphics.FromImage(before.Image)) { SelectionGlide.Settle(picture, content); picture.Flush(FlushIntention.Sync); }
         _preparedAt = started; _owner = owner; _content = content; _kind = layoutOnly ? NavigationMotion.Layout : kind; _headerHeight = headerHeight; _direction = backwards ? -1 : 1;
         var clipped = origin is { } bounds ? Rectangle.Intersect(bounds, content.ClientRectangle) : Rectangle.Empty;
         _clipOrigin = kind is NavigationMotion.OpenClip or NavigationMotion.CloseClip && clipped.Width > 0 && clipped.Height > 0 ? clipped : null;
         _owner.LocationChanged += FollowOwner; _content.SizeChanged += ContentResized;
         var coverAt = Stopwatch.GetTimestamp();
-        _cover ??= new TransitionCover(); _cover.TopMost = owner.TopMost; _cover.SetBefore(before,cursor); _cover.Bounds = content.RectangleToScreen(content.ClientRectangle);_cover.Canvas=content;
+        _cover ??= new TransitionCover(); if (_cover.TopMost != owner.TopMost) _cover.TopMost = owner.TopMost; _cover.SetBefore(before,cursor); _cover.Bounds = content.RectangleToScreen(content.ClientRectangle);_cover.Canvas=content;
         if (!_cover.Visible) _cover.Show(owner);
+        SelectionGlide.Raise();
         _cover.Update(); // Commit the drawn cover before changing native layout.
         GdiFlush(); CoverCommitMilliseconds = Stopwatch.GetElapsedTime(coverAt).TotalMilliseconds;
         if (freezePainting) PauseCoveredPainting(content);
@@ -475,7 +478,7 @@ internal sealed class UiTransition : Control
         private Rectangle? _origin,_clipViewport;
         private PanelSlide? _slide;
         private IReadOnlyList<ToolDisclosureItem>? _tools;
-        internal IReadOnlyDictionary<string,Rectangle>? ToolBounds=>(_tools??_slide?.Tracks)?.ToDictionary(t=>t.Key,t=>Interpolate(t.Before,t.After));
+        internal IReadOnlyDictionary<string,Rectangle>? ToolBounds=>_kind==NavigationMotion.Timeline&&_slide?.Tracks is{} tracks?TimelineScene.Rows(tracks,Eased).Where(row=>row.Bounds.Height>0).ToDictionary(row=>row.Item.Key,row=>row.Bounds):(_tools??_slide?.Tracks)?.ToDictionary(t=>t.Key,t=>Interpolate(t.Before,t.After));
         private Rectangle Interpolate(Rectangle a,Rectangle b)=>new((int)Math.Round(a.X+(b.X-a.X)*Eased),(int)Math.Round(a.Y+(b.Y-a.Y)*Eased),(int)Math.Round(a.Width+(b.Width-a.Width)*Eased),(int)Math.Round(a.Height+(b.Height-a.Height)*Eased));
         private int _direction, _headerHeight, _duration;
         private double _progress;
@@ -585,7 +588,7 @@ internal sealed class UiTransition : Control
         internal void Begin(TransitionSurface after, NavigationMotion kind, int direction, PanelSlide? slide,IReadOnlyList<ToolDisclosureItem>? tools, int headerHeight, Rectangle? origin, Action painted, Action completed,Rectangle? clipViewport=null)
         {
             _after = after; _kind = kind; _direction = direction; _slide = slide;_tools=tools; _headerHeight = headerHeight; _origin = origin;_clipViewport=clipViewport; _painted = painted; _hint = false;
-            if(kind==NavigationMotion.Inspector && slide?.Inspector is not null || kind==NavigationMotion.Sidebar && slide is{FromRight:false} || kind is NavigationMotion.Page or NavigationMotion.CloseClip or NavigationMotion.ToolPage || origin is not null && kind==NavigationMotion.OpenClip)
+            if(kind==NavigationMotion.Inspector && slide?.Inspector is not null || kind==NavigationMotion.Sidebar && slide is{FromRight:false} || kind is NavigationMotion.Page or NavigationMotion.CloseClip or NavigationMotion.ToolPage or NavigationMotion.Timeline || origin is not null && kind==NavigationMotion.OpenClip)
             {
                 try
                 {
@@ -611,7 +614,7 @@ internal sealed class UiTransition : Control
             _duration = kind==NavigationMotion.Page?MotionTokens.PageGlideMs:kind==NavigationMotion.ToolPage?MotionTokens.TextGlideMs:kind is NavigationMotion.Disclosure or NavigationMotion.Inline ? MotionTokens.DisclosureMs : kind==NavigationMotion.Inspector ? MotionTokens.InspectorMs : kind == NavigationMotion.OpenClip ? MotionTokens.ClipOpenMs : kind == NavigationMotion.CloseClip ? MotionTokens.ClipCloseMs : slide is not null ? MotionTokens.SidebarMs : MotionTokens.RouteMs;
             _progress = 0; Invalidate(); Update();
             _motion.Start(_duration, progress => { _progress = progress; if (progress > 0) Invalidate(); }, completed, progress => progress, interactive: kind is NavigationMotion.Page or NavigationMotion.OpenClip or NavigationMotion.CloseClip or NavigationMotion.ToolPage,
-                highRefresh: kind is NavigationMotion.Page or NavigationMotion.OpenClip or NavigationMotion.CloseClip or NavigationMotion.ToolPage);
+                highRefresh: kind is NavigationMotion.Timeline or NavigationMotion.Page or NavigationMotion.OpenClip or NavigationMotion.CloseClip or NavigationMotion.ToolPage);
         }
         private bool _captureWithoutCursor;
         private CursorGeometry? _initialCursor;
@@ -698,6 +701,11 @@ internal sealed class UiTransition : Control
                 var video=Interpolate(inspector.Video.BeforeVideo,inspector.Video.AfterVideo);
                 if(!inspectorRenderer.DrawInspector(_inspectorFrame,video,inspector.Video.Picture))
                 {inspectorRenderer.Dispose();_expansionRenderer=null;SetStyle(ControlStyles.OptimizedDoubleBuffer,true);DrawScene(args.Graphics);}
+            }
+            else if(_kind==NavigationMotion.Timeline&&_slide is{} trackSlide&&_expansionRenderer is{HasFrames:true} trackRenderer)
+            {
+                if(!trackRenderer.DrawTimeline(trackSlide,Size,Eased,PageProgress,CurrentCursor))
+                {trackRenderer.Dispose();_expansionRenderer=null;SetStyle(ControlStyles.OptimizedDoubleBuffer,true);DrawScene(args.Graphics);}
             }
             else if (_kind == NavigationMotion.ToolPage && _expansionRenderer is { HasFrames: true } toolRenderer)
             {
@@ -937,39 +945,14 @@ internal sealed class UiTransition : Control
             if (opacity < 1) attributes.SetColorMatrix(new ColorMatrix { Matrix33 = opacity });
             graphics.DrawImage(frame.Image, Rectangle.Round(destination), source.X, source.Y, source.Width, source.Height, GraphicsUnit.Pixel, attributes);
         }
+        private double PageProgress=>MotionTokens.SelectionEase(Math.Min(1,_progress*_duration/MotionTokens.TextGlideMs));
         private void DrawTimelineSplit(Graphics graphics, PanelSlide slide)
         {
-            var split = (float)(slide.From + (slide.To - slide.From) * Eased);
-            // One opaque preview moves with the split. Track slots rise into
-            // place and push their neighbours, without crossfading waveforms.
-            if(slide.Preview is{} preview)
-            {
-                var frame=new Rectangle(0,0,Width,Math.Max(1,(int)Math.Round(split)-preview.Grip.Height));
-                if(preview.BeforeFrame is{} firstFrame&&preview.AfterFrame is{} lastFrame)
-                {
-                    Slice(graphics,_after!,new RectangleF(0,0,Width,frame.Height),new RectangleF(0,0,Width,Math.Max(1,slide.To-preview.Grip.Height)));
-                    frame=Interpolate(firstFrame,lastFrame);
-                }
-                EditorPreviewFrame.PaintSurface(graphics,frame,WindowTheme.Background,preview.Canvas);
-                DrawPreview(graphics,preview);
-                Slice(graphics,_before!,new RectangleF(0,frame.Bottom,Width,preview.Grip.Height),preview.Grip);
-            }
-            else Slice(graphics,_before!,new RectangleF(0,0,Width,split),new RectangleF(0,0,Width,slide.From));
-            Slice(graphics,_after!,new RectangleF(0,split,Width,Height-slide.To),new RectangleF(0,slide.To,Width,Height-slide.To));
-            if(slide.Tracks is{Count:>0} rows&&slide.TrackViewport is{} viewport)
-            {
-                var offset=(int)Math.Round(split-slide.To);var current=viewport;current.Y+=offset;current.Height-=offset;
-                var before=viewport;before.Y+=slide.From-slide.To;before.Height-=slide.From-slide.To;
-                var state=graphics.Save();graphics.SetClip(current,CombineMode.Intersect);
-                DrawToolDisclosure(graphics,rows,clearCanvas:false,beforeViewport:before,afterViewport:viewport);
-                if(!_captureWithoutCursor&&CurrentCursor is{} cursor)
-                {
-                    graphics.SetClip(new Rectangle(cursor.Left,current.Top,Math.Max(1,cursor.Right-cursor.Left),current.Height),CombineMode.Intersect);
-                    WaveformTimeline.PaintCursor(graphics,cursor with{Bottom=Math.Min(cursor.Bottom,current.Bottom-2)});
-                }
-                graphics.Restore(state);
-            }
+            if(_emptyRow is null&&slide.EmptyRow is{} paint&&slide.Tracks is{Count:>0} rows)
+            {_emptyRow=new(Math.Max(1,rows[0].After.Width),1);using var line=Graphics.FromImage(_emptyRow.Image);paint(line,_emptyRow.Width);line.Flush(FlushIntention.Sync);}
+            TimelineScene.Draw(new GdiTimelineCanvas(graphics,_before!,_after!,_emptyRow),slide,Size,Eased,PageProgress,_captureWithoutCursor?null:CurrentCursor);
         }
+        private TransitionSurface? _emptyRow;
         private void DrawPreview(Graphics graphics,TimelinePreview preview)
         {
             var video=Interpolate(preview.BeforeVideo,preview.AfterVideo);var controls=Interpolate(preview.BeforeControls,preview.AfterControls);
@@ -1315,7 +1298,7 @@ internal sealed class UiTransition : Control
             }
             graphics.Restore(state);
         }
-        internal void Clear() { LiveReveal=false; Opacity=1; var oldRegion=Region;Region=null;oldRegion?.Dispose();_motion.Stop(); _painted = null; _before?.Dispose(); _after?.Dispose(); _expansionRenderer?.ReleaseFrames(); if (_slide?.ClipCards is {} cards) foreach(var card in cards){card.CardImage?.Dispose();card.FooterImage?.Dispose();} SetStyle(ControlStyles.OptimizedDoubleBuffer,true); _before = _after = null; _slide = null;_initialCursor=null;_tools=null;_origin=_clipViewport=null;Canvas=null; _hint = false;_sidebarFrame?.Dispose();_sidebarBackdrop?.Dispose();_sidebarFrame=_sidebarBackdrop=null;_inspectorFrame?.Dispose();_inspectorFrame=null;_dockGlow?.Dispose();_dockGlow=null; }
+        internal void Clear() { LiveReveal=false;_emptyRow?.Dispose();_emptyRow=null; Opacity=1; var oldRegion=Region;Region=null;oldRegion?.Dispose();_motion.Stop(); _painted = null; _before?.Dispose(); _after?.Dispose(); _expansionRenderer?.ReleaseFrames(); if (_slide?.ClipCards is {} cards) foreach(var card in cards){card.CardImage?.Dispose();card.FooterImage?.Dispose();} SetStyle(ControlStyles.OptimizedDoubleBuffer,true); _before = _after = null; _slide = null;_initialCursor=null;_tools=null;_origin=_clipViewport=null;Canvas=null; _hint = false;_sidebarFrame?.Dispose();_sidebarBackdrop?.Dispose();_sidebarFrame=_sidebarBackdrop=null;_inspectorFrame?.Dispose();_inspectorFrame=null;_dockGlow?.Dispose();_dockGlow=null; }
         protected override void Dispose(bool disposing) { if (disposing) { Clear(); _sharePainter?.Dispose(); _inspectorIconFont.Dispose(); _expansionRenderer?.Dispose(); _motion.Dispose(); } base.Dispose(disposing); }
         protected override bool ShowWithoutActivation => true;
         protected override CreateParams CreateParams { get { var parameters = base.CreateParams; parameters.ExStyle |= 0x08000080; return parameters; } }
