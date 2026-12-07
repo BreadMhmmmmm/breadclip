@@ -64,25 +64,26 @@ internal sealed partial class PreviewEditor
         _sharingPreset.FormattingEnabled=true;
         _sharingPreset.Format+=(_,args)=>{if(args.ListItem is SharingPreset p)args.Value=p.DisplayName;};
         _shareModes[0].WithIcon("\uE95E");_shareModes[1].WithIcon("\uE7F4");_shareModes[2].WithIcon("\uE713");
+        foreach(var mode in _shareModes)mode.StackedIcon=true;
         _shareModeChoice=StudioChoices("SharePresetMode",_shareModes,StudioPreset,index=>
         { if(!Busy)_ = ChangeShareModeAsync(index); });
         _shareModes[1].AccentTint=WindowTheme.Accent;_shareModes[0].AccentTint=DiscordBrand.Blurple;_shareModes[2].AccentTint=Color.FromArgb(84,181,181);
         _shareModes[0].IconPainter=(graphics,bounds,_)=>DiscordBrand.DrawTrackIcon(graphics,bounds);
-        var presetHost=new GlassLayout{Name="SharePresetChoices",ColumnCount=1,RowCount=1,Width=340,Height=48,Margin=new Padding(0,4,0,6)};
+        var presetHost=new GlassLayout{Name="SharePresetChoices",ColumnCount=1,RowCount=1,Width=340,Height=58,Margin=new Padding(0,4,0,6)};
         presetHost.ColumnStyles.Add(new(SizeType.Percent,100));presetHost.RowStyles.Add(new(SizeType.Percent,100));
-        _shareModeChoice.Size=new(340,44);_shareModeChoice.MaximumSize=new(340,44);
+        _shareModeChoice.Size=new(340,54);_shareModeChoice.MaximumSize=new(340,54);
         _shareModeChoice.Anchor=AnchorStyles.None;_shareModeChoice.Margin=Padding.Empty;
         presetHost.Controls.Add(_shareModeChoice,0,0);
         _exportTools.Controls.Add(StudioGroup(_exportTools,"Preset","\uE8B7",StudioPreset,[presetHost]));
         for(var i=0;i<_shareQualityButtons.Length;i++)
         {
-            var index=i;var button=_shareQualityButtons[i];button.AccentTint=StudioResolution;button.Name="ShareQuality"+i;button.NavigationStyle=true;button.AutoSize=false;button.MinimumSize=Size.Empty;
+            var index=i;var button=_shareQualityButtons[i];button.AccentTint=StudioResolution;button.Name="ShareQuality"+i;button.StackedIcon=true;button.NavigationStyle=true;button.AutoSize=false;button.MinimumSize=Size.Empty;
             button.Click+=(_,_)=>_presetQuality.SelectedIndex=index;_shareQualityChoice.Controls.Add(button);
         }
-        _shareQualityChoice.Height=51;
+        _shareQualityChoice.Height=62;
         _shareResolutionValue.Font=_studioValueFont;
         _shareResolution.ValueChanged+=(_,_)=>{if(_presetQuality.SelectedIndex!=_shareResolution.Value)_presetQuality.SelectedIndex=_shareResolution.Value;};
-        var resolutionRow=new GlassLayout{ColumnCount=1,RowCount=2,Height=84,Width=340,Margin=new(0,4,0,10)};
+        var resolutionRow=new GlassLayout{ColumnCount=1,RowCount=2,Height=96,Width=340,Margin=new(0,4,0,10)};
         resolutionRow.ColumnStyles.Add(new(SizeType.Percent,100));
         resolutionRow.RowStyles.Add(new(SizeType.Absolute,28));resolutionRow.RowStyles.Add(new(SizeType.Percent,100));
         _shareResolution.Dock=_shareQualityChoice.Dock=DockStyle.Fill;
@@ -121,7 +122,7 @@ internal sealed partial class PreviewEditor
             RefreshShareSummary();
         };
         _presetLimit.ValueChanged+=(_,_)=>RefreshShareSummary();
-        _preview.MediaLoaded+=RefreshShareSummary;_preview.MediaReleased+=RefreshShareSummary;
+        _preview.MediaLoaded+=()=>{RefreshShareAvailability(Math.Clamp(_presetQuality.SelectedIndex,0,MaximumShareQuality));RefreshShareSummary();};_preview.MediaReleased+=RefreshShareSummary;
         BusyChanged+=()=>RefreshShareSummary();
         _shareFormReady=true;SyncShareQuality();RefreshShareSummary();
     }
@@ -147,6 +148,11 @@ internal sealed partial class PreviewEditor
     {
         var index=Math.Clamp(_presetQuality.SelectedIndex,0,4);
         if(index>MaximumShareQuality){_presetQuality.SelectedIndex=MaximumShareQuality;return;}
+        RefreshShareAvailability(index);
+    }
+    // A loaded clip changes what can be chosen, not the saved preset.
+    private void RefreshShareAvailability(int index)
+    {
         for(var i=0;i<_shareQualityButtons.Length;i++)
         {
             var available=i<=MaximumShareQuality;var button=_shareQualityButtons[i];
@@ -154,7 +160,7 @@ internal sealed partial class PreviewEditor
             button.AccessibleDescription=available?"Choose output resolution":$"Unavailable. Source maximum {_preview.SourceSize.Height}p.";
         }
         _shareResolution.Maximum=4;_shareResolution.SelectableMaximum=MaximumShareQuality;
-        for(var i=0;i<_shareQualityButtons.Length;i++){_shareQualityButtons[i].Emphasized=i==index;_shareQualityButtons[i].AccessibleDescription=i==index?"Selected sharing quality":"Choose sharing quality";}
+        for(var i=0;i<_shareQualityButtons.Length;i++){_shareQualityButtons[i].Emphasized=i==index;if(i<=MaximumShareQuality)_shareQualityButtons[i].AccessibleDescription=i==index?"Selected sharing quality":"Choose sharing quality";}
         _shareQualityChoice.Select(_shareQualityButtons[index]);
         if(_shareResolution.Value!=index)_shareResolution.Value=index;
     }

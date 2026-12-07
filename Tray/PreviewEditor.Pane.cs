@@ -1,3 +1,5 @@
+using InstantReplay.Poc.Encoding;
+
 namespace InstantReplay.Tray;
 
 internal sealed partial class PreviewEditor
@@ -12,128 +14,102 @@ internal sealed partial class PreviewEditor
             foreach(Control child in control.Controls)ResizeText(child);
         }
         ResizeText(this);
-        ApplyHeaderTypography();
+        _toolTitle.Font=_toolTitleFont;
         if(_shareButton is {} share)share.Font=_sectionFont;
-        _inspectorLayout.RowStyles[0].Height=38;
-        _inspectorLayout.RowStyles[1].Height=66;
-        _inspectorLayout.RowStyles[5].Height=0;
-        _inspectorLayout.RowStyles[6].Height=76;
+        _inspectorLayout.RowStyles[0].Height=44;
+        _inspectorLayout.RowStyles[1].Height=_inspectorLayout.RowStyles[5].Height=_inspectorLayout.RowStyles[6].Height=0;
         _shareResolutionValue.Font=_studioValueFont;
-        _masterVolume.AccentTint=StudioAudio;
-        _zoomAmount.AccentTint=StudioVideo;ApplyStudioPalette();
+        ApplyStudioPalette();
     }
     internal RoundedButton ShareAction=>(RoundedButton)_shareButton!;
-    internal IReadOnlyList<RoundedButton> PaneTabs=>_sectionTabs[1..];
-    internal const int ExpandedWidth = 320, CollapsedWidth = 52;
+    internal const int ExpandedWidth = 336, CollapsedWidth = EditorToolRail.RailWidth;
     private readonly TableLayoutPanel _inspectorLayout;
-    private readonly GlassLayout _inspectorHeader = new() { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty, AccessibleName = "Editing tools", AccessibleRole = AccessibleRole.Grouping };
+    private readonly GlassLayout _inspectorHeader = new() { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = Padding.Empty, AccessibleName = "Editing tools", AccessibleRole = AccessibleRole.Grouping };
+    private readonly Font _toolTitleFont=new(UiFonts.Family,11f,FontStyle.Bold);
+    private readonly GlassLabel _toolTitle=new(){Name="EditorToolTitle",Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,Margin=new(3,0,0,0)};
+    private readonly EditorToolRail _rail=new();
+    internal EditorToolRail Rail=>_rail;
     private Button? _paneToggle;
     private Button? _shareButton;
     private Func<Action?,Task>? _expandPane;
-    private bool _paneExpanded=true, _paneConfigured;
+    private bool _paneExpanded=true, _paneRight;
 
     private readonly GlassFlow _editorHistory = new() { Name = "EditorHistory", AccessibleName = "Edit history", Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
-    private readonly RoundedButton _moveTools = new("Move tools left") { Name = "MoveEditorTools", AutoSize = false, MinimumSize = Size.Empty, Dock = DockStyle.Fill, RaisedSurface = true };
+    private readonly RoundedButton _moveTools = new("Move tools left") { Name = "MoveEditorTools", AutoSize = false, MinimumSize = Size.Empty };
     internal void ConfigurePaneToggle(Button toggle,Func<Action?,Task> expandPane,Func<Task> movePane)
     {
         _expandPane=expandPane;
-        ((RoundedButton)toggle).Borderless=false; ((RoundedButton)toggle).RaisedSurface=true;
-        _paneToggle = toggle; ((RoundedButton)toggle).WithIcon("\uE76B",true);
+        _paneToggle = toggle; ((RoundedButton)toggle).WithIcon("",true);
         _inspectorHeader.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         _inspectorHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        _inspectorHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 44));
-        _inspectorHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 44));
-        _inspectorHeader.Controls.Add(_editorHistory, 0, 0);
-        _moveTools.Margin = new Padding(3, 3, 5, 3); _moveTools.WithIcon("\uE90C", true); _moveTools.MinimumSize = Size.Empty;
-        _moveTools.Click += async (_, _) => await movePane();
-        _inspectorHeader.Controls.Add(_moveTools, 1, 0);
-        _inspectorHeader.Controls.Add(toggle,2,0);
-        foreach (var button in new[] { _undo, _redo, _resetEdits })
+        _inspectorHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
+        _inspectorHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 32));
+        _inspectorHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 32));
+        _resetEdits.Text = "Reset edits"; _resetEdits.WithIcon("", true);
+        _moveTools.WithIcon("", true); _moveTools.Click += async (_, _) => await movePane();
+        foreach (var button in new[] { _undo, _redo, _resetEdits, _moveTools, (RoundedButton)toggle })
         {
-            button.Dock = DockStyle.None; button.Borderless = false; button.RaisedSurface = true;
-            button.MinimumSize = Size.Empty; button.Size = new(36, 36); button.Margin = new Padding(0, 2, 6, 2);
-            _editorHistory.Controls.Add(button);
+            button.Dock = DockStyle.None; button.Anchor = AnchorStyles.None; button.Borderless = true; button.RaisedSurface = false;
+            button.AutoSize = false; button.MinimumSize = Size.Empty; button.Size = new(30, 30); button.Margin = new Padding(1);
         }
-        _resetEdits.WithIcon("\uE75C"); _resetEdits.Text = "Reset";
-        _resetEdits.AutoSize = false; _resetEdits.MinimumSize = Size.Empty; _resetEdits.Size = new(90, 36); _resetEdits.Margin = new(8,2,0,2);
-        SetPaneExpanded(true);
-        Resize+=(_,_)=>LayoutCollapsedRail();
-        _inspectorHeader.Resize+=(_,_)=>LayoutPaneToggle();
+        _editorHistory.Padding = new Padding(0, 6, 0, 0);
+        _editorHistory.Controls.AddRange([_undo, _redo, _resetEdits]);
+        _inspectorHeader.Controls.Add(_toolTitle, 0, 0); _inspectorHeader.Controls.Add(_editorHistory, 1, 0);
+        _inspectorHeader.Controls.Add(_moveTools, 2, 0); _inspectorHeader.Controls.Add(toggle, 3, 0);
+        LayoutPane();
     }
     internal void SetPaneExpanded(bool expanded)
     {
-        if (_paneToggle is not { } toggle) return;
-        if (_paneConfigured && _paneExpanded == expanded) return;
-        _paneConfigured = true;
-        if(!expanded){_preview.CancelCropDraw();_preview.PickFocus=false;}
+        if(_paneExpanded==expanded)return;
+        if(!expanded)
+        {
+            _preview.CancelCropDraw();_preview.PickFocus=false;
+            // Hiding a focused control would send focus to an arbitrary neighbour.
+            if(_inspectorLayout.ContainsFocus)_rail.FocusTool(_tool);
+        }
         _paneExpanded=expanded;
-        if(!expanded)_inspectorLayout.Visible=false;
-        SuspendLayout();_inspectorLayout.SuspendLayout();_inspectorHeader.SuspendLayout();_sectionNavigation.SuspendLayout();
-        try
-        {
-            var parent = expanded ? (Control)_inspectorHeader : this;
-            if (toggle.Parent != parent)
-            {
-                if (expanded) _inspectorHeader.Controls.Add(toggle,2,0);
-                else parent.Controls.Add(toggle);
-            }
-            toggle.MinimumSize = Size.Empty;
-            toggle.Margin = Padding.Empty; toggle.Dock = DockStyle.None;
-            LayoutPaneToggle();
-            toggle.Visible = true; toggle.BringToFront();
-            if(_shareButton is { } share)
-            {
-                var shareParent=expanded?(Control)_shareAction:this;
-                if(share.Parent!=shareParent)shareParent.Controls.Add(share);
-                share.Dock=expanded?DockStyle.Fill:DockStyle.None;
-                if(share is RoundedButton action)action.WithIcon(AppIcons.ShareBox,!expanded);
-                share.MinimumSize=expanded?new Size(120,44):Size.Empty;
-                if(!expanded)share.SetBounds((ClientSize.Width-36)/2,Math.Max(236,Height-Padding.Bottom-44),36,40);
-                share.Visible=false;
-            }
-            var icons=new[]{"\uE74E","\uE714","\uE8D6","\uE8F2"};
-            for(var i=1;i<_sectionTabs.Length;i++)
-            {
-                var tab=_sectionTabs[i];var target=expanded?(Control)_sectionNavigation:this;
-                if(tab.Parent!=target)target.Controls.Add(tab);
-                tab.WithIcon(icons[i],!expanded);tab.MinimumSize=Size.Empty;tab.CompactNavigation=!expanded;tab.Emphasized=expanded&&i==_section;tab.FinishStateTransition();tab.StackedIcon=false;
-                if(!expanded)tab.SetBounds((ClientSize.Width-36)/2,56+(i-1)*44,36,40);
-                tab.Visible=true;if(!expanded)tab.BringToFront();
-            }
-            if(expanded)for(var i=1;i<_sectionTabs.Length;i++)_sectionNavigation.Controls.SetChildIndex(_sectionTabs[i],i-1);
-        }
-        finally
-        {
-            _sectionNavigation.ResumeLayout(true);_inspectorHeader.ResumeLayout(true);
-            _inspectorLayout.ResumeLayout(true);ResumeLayout(true);
-        }
-        if(expanded)_inspectorLayout.Visible=true;
+        _inspectorLayout.Visible=expanded;_rail.SetPane(expanded,_paneRight);LayoutPane();
     }
     internal void SetDockSide(bool right)
     {
+        _paneRight=right;
         _moveTools.Text = right ? "Move tools left" : "Move tools right";
         _moveTools.AccessibleDescription = "Move the editing tools and reflow the video workspace.";
-        _moveTools.WithIcon(right ? "\uE90C" : "\uE90D", true); _moveTools.MinimumSize = Size.Empty;
+        _moveTools.WithIcon(right ? "" : "", true);
+        _moveTools.MinimumSize = Size.Empty; _moveTools.Size = new(30, 30);
         if (_paneToggle is RoundedButton toggle)
         {
-            toggle.WithIcon(_paneExpanded ? right ? "\uE76C" : "\uE76B" : right ? "\uE76B" : "\uE76C", true);
-            toggle.IconPainter=(g,b,c)=>AppIcons.DrawPaneToggle(g,b,c,toggle.Glyph??"\uE76B");
-            toggle.MinimumSize = Size.Empty; toggle.Size = new(36, 36);
-            LayoutPaneToggle(); if (!_paneExpanded) LayoutCollapsedRail(); else _inspectorHeader.PerformLayout();
+            toggle.WithIcon(right ? "" : "", true);
+            toggle.IconPainter=(g,b,c)=>AppIcons.DrawPaneToggle(g,b,c,toggle.Glyph??"");
+            toggle.MinimumSize = Size.Empty; toggle.Size = new(30, 30);
         }
+        _rail.SetPane(_paneExpanded,right);LayoutPane();
     }
-    private void LayoutPaneToggle()
+    // The rail keeps the outer edge, so it does not move when the pane opens.
+    private void LayoutPane()
     {
-        if(_paneToggle is not{} toggle)return;
-        if(_paneExpanded){toggle.Dock=DockStyle.Fill;toggle.Margin=new Padding(3,3,5,3);}
-        else{toggle.Dock=DockStyle.None;toggle.Margin=Padding.Empty;toggle.SetBounds((ClientSize.Width-36)/2,Padding.Top,36,36);}
+        var scale=DeviceDpi/96d;int Px(double value)=>(int)Math.Round(value*scale);
+        var rail=Math.Min(ClientSize.Width,Px(EditorToolRail.RailWidth));
+        _rail.SetBounds(_paneRight?ClientSize.Width-rail+1:1,1,Math.Max(1,rail-3),Math.Max(1,ClientSize.Height-3));
+        // The tool column already reserves a scroll gutter on its right.
+        Padding=_paneRight?new(Px(14),Px(2),rail+Px(2),Px(8)):new(rail+Px(14),Px(2),Px(4),Px(8));
     }
-    private void LayoutCollapsedRail()
-    {
-        if(_paneExpanded)return;
-        if(_paneToggle is{} toggle)toggle.Left=(ClientSize.Width-toggle.Width)/2;
-        for(var i=1;i<_sectionTabs.Length;i++)_sectionTabs[i].SetBounds((ClientSize.Width-36)/2,56+(i-1)*44,36,40);
-        if(_shareButton is{} share)share.SetBounds((ClientSize.Width-36)/2,Math.Max(236,Height-Padding.Bottom-44),36,40);
-    }
+    protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);if(_rail is not null&&_inspectorLayout is not null)LayoutPane();}
 
+    private bool ToolEdited(EditorTool tool)=>_preview.LoadedPath is not null&&tool switch
+    {
+        EditorTool.Crop=>_preview.Crop!=new VideoCrop(),
+        EditorTool.Trim=>_start.Value!=0||Math.Abs((double)_end.Value-_preview.Duration.TotalSeconds)>.001,
+        EditorTool.Zoom=>_zoomRegions.Length>0,
+        EditorTool.Speed=>_speedSections.Length>0,
+        EditorTool.Filters=>_filters.Length>0,
+        EditorTool.Highlights=>_clipMarkers.Length>0,
+        EditorTool.Audio=>AudioOptions!=_defaultProcessing||
+            Math.Abs((double)_clipVolume.Value/100-(_waveforms?.DefaultMasterGain??_sourceMasterGain))>.0001||
+            _waveforms is not null&&_waveforms.Tracks.Any(track=>Math.Abs(Timeline.TrackGains.GetValueOrDefault(track.Stream,track.DefaultGain)-track.DefaultGain)>.0001),
+        EditorTool.Sounds=>_soundEffects.Length>0,
+        EditorTool.Captions=>CaptionsEnabled,
+        _=>false
+    };
+    private void SyncRailEdits(){foreach(var button in _rail.Buttons)button.SetEdited(ToolEdited(button.Tool));}
 }

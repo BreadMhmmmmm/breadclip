@@ -162,7 +162,7 @@ internal sealed class TimelineWorkspace:GlassPanel
                 // Keep the upper row filled, including when the tools collapse.
                 // Letterboxing belongs to the video surface, not the workspace.
                 var paneWidth=_inspectorExpanded
-                    ? Math.Max((int)Math.Round(PreviewEditor.ExpandedWidth*scale),(int)Math.Round((Width-gap)*.35))
+                    ? (int)Math.Round(PreviewEditor.ExpandedWidth*scale)
                     : (int)Math.Round(PreviewEditor.CollapsedWidth*scale);
                 paneWidth=Math.Min(paneWidth,Math.Max(0,Width-gap-180));
                 var previewWidth=Math.Max(1,Width-paneWidth-gap);

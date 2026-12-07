@@ -13,7 +13,7 @@ internal sealed partial class PreviewEditor
     private void BuildSoundEffects()
     {
         _soundLibrary.DisplayMember=nameof(SoundEffectAsset.Name);_soundLibrary.Height=106;
-        var import=new RoundedButton("Import audio"){Name="ImportSoundEffect"};import.WithIcon("\uE8B5");
+        var import=new RoundedButton("Import audio"){Name="ImportSoundEffect"};
         var add=new RoundedButton("Add at playhead"){Name="AddSoundEffect"};
         var remove=new RoundedButton("Remove selected"){Name="RemoveSoundEffect",AccentTint=EditorTrackColors.Sounds};
         import.Click+=async(_,_)=>
@@ -43,9 +43,9 @@ internal sealed partial class PreviewEditor
             if(_syncing||_applyingHistory||_syncingMotionFields||_selectedSound<0||_selectedSound>=_soundEffects.Length)return;
             FlushHistory();var clips=_soundEffects.ToArray();clips[_selectedSound]=clips[_selectedSound] with{Gain=_soundGain.Value/100d};SetSounds(clips);RecordEdit();
         };
-        var group=StudioGroup(_audioTools,"Sound effects","\uE8D6",EditorTrackColors.Sounds,
-            [Copy("Drag a sound onto the red track. Import WAV, MP3 or M4A."),_soundLibrary,Row(import,add),_soundGain,remove]);
-        _audioTools.Controls.Add(group);
+        var group=new EditorToolGroup("Sound effects","\uE8D6",
+            [Copy("Drag a sound onto the red track. Import WAV, MP3 or M4A."),_soundLibrary,Pair(import,add),SliderRow("Volume",_soundGain),remove],true){Bare=true,Padding=Padding.Empty,Margin=Padding.Empty};
+        _audioTools.Controls.Add(group);_toolOwners[group]=EditorTool.Sounds;
         _toolGroups["Sound effects"]=group;
         Timeline.SoundDropped+=(id,time)=>
         {

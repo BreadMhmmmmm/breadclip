@@ -8,7 +8,7 @@ internal sealed partial class PreviewEditor
     private readonly ModernCheckBox _speakerLabels = new() { Name = "CaptionSpeakerLabels", Text = "Show speaker labels", Checked = true, AutoSize = true };
     private readonly RoundedButton _captionDownload = new("Download AI captions…") { Name = "DownloadCaptions" };
     private readonly RoundedButton _captionRegenerate = new("Generate again") { Name = "RegenerateCaptions" };
-    private readonly RoundedButton _captionReview = new("Review captions…") { Name = "ReviewCaptions" };
+    private readonly RoundedButton _captionReview = new("Review…") { AccessibleDescription = "Review and edit the captions.", Name = "ReviewCaptions" };
     private readonly RoundedButton _captionCancel = new("Cancel") { Name = "CancelCaptions", Visible = false };
     private readonly Label _captionStatus = Copy("");
     private IReadOnlyList<CaptionCue> _captionCues = [];
@@ -25,11 +25,10 @@ internal sealed partial class PreviewEditor
         _captionTools.Controls.Add(Heading("Local AI captions"));
         _captionTools.Controls.Add(StudioRow(StudioLabel("Include captions"),_captionsOn,48));
         _captionTools.Controls.Add(Copy("Processed on your PC."));
-        _captionTools.Controls.Add(_captionDownload);_captionTools.Controls.Add(_captionStatus);
+        _captionTools.Controls.Add(_captionDownload);_captionTools.Controls.Add(_captionStatus);_captionTools.Controls.Add(_captionCancel);
         _captionTools.Controls.Add(Heading("Transcript"));
         _captionTools.Controls.Add(_captionTranscript);
-        _captionReview.WithIcon("\uE70F");_captionRegenerate.WithIcon("\uE72C");
-        _captionTools.Controls.Add(Row(_captionReview,_captionRegenerate,_captionCancel));
+        _captionTools.Controls.Add(Pair(_captionReview,_captionRegenerate));
         _captionTools.Controls.Add(StudioRow(StudioLabel("Speaker labels"),_speakerLabels,48));
         _captionDownload.Click += (_, _) => { if (!Busy && ConfirmCaptionDownload()) _operation = GenerateCaptionsAsync(downloadOnly: true); };
         _captionsOn.CheckedChanged += (_, _) =>
@@ -84,7 +83,7 @@ internal sealed partial class PreviewEditor
         var source = _preview.LoadedPath; var duration = _preview.Duration;
         var previous = _captionCues; var wanted = _captionsOn.Checked;
         Busy = true; BusyChanged?.Invoke(); _preview.Pause(); _preview.FramingEnabled = false; Timeline.Enabled = false;
-        _tools.Enabled = _audioTools.Enabled = _sectionNavigation.Enabled = _actions.Enabled = _fileActions.Enabled = false;
+        _tools.Enabled = _audioTools.Enabled = _rail.Enabled = _actions.Enabled = _fileActions.Enabled = false;
         _cancellation?.Dispose(); _cancellation = new CancellationTokenSource(); _captionCancel.Visible = true;
         SyncCaptionControls(); SyncMagnifier();
         var active = true;
@@ -104,11 +103,12 @@ internal sealed partial class PreviewEditor
         finally
         {
             active = false; Busy = false; _captionCancel.Visible = false;
-            _tools.Enabled = _audioTools.Enabled = _sectionNavigation.Enabled = _actions.Enabled = _fileActions.Enabled = true;
+            _tools.Enabled = _audioTools.Enabled = _rail.Enabled = _actions.Enabled = _fileActions.Enabled = true;
             _preview.FramingEnabled = Timeline.Enabled = true;
             if (failure is not null) { _syncingCaptions = true; try { _captionsOn.Checked = wanted && previous.Count > 0; } finally { _syncingCaptions = false; } }
             SyncCaptionControls(); SyncMagnifier(); UpdateCaptionPreview(); BusyChanged?.Invoke();
             RecordEdit();
+            if (failure is null && _captionCues.Count > 0 && _toolGroups.TryGetValue("Transcript", out var transcript)) transcript.SetExpanded(true);
             if (failure is not null) _captionStatus.Text = failure;
             else if (!downloadOnly && _captionCues.Count == 0) _captionStatus.Text = "No speech detected. Captions remain off.";
         }

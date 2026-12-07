@@ -511,7 +511,7 @@ internal sealed class UiTransition : Control
         internal int? InspectorRailWidth=>_slide?.Inspector is{} resize?(int)Math.Round((resize.Timeline.Cursor.Before.Left-resize.Timeline.Before.Left)*(1-Eased)+(resize.Timeline.Cursor.After.Left-resize.Timeline.After.Left)*Eased):null;
         internal Rectangle? InspectorTimelineBounds=>_slide?.Inspector is{} resize?Interpolate(resize.Timeline.Before,resize.Timeline.After):null;
         internal Rectangle? InspectorFrameBounds=>_slide?.Inspector is{} resize?Interpolate(resize.BeforeFrame,resize.AfterFrame):null;
-        internal IReadOnlyList<Rectangle>? InspectorIconBounds=>_slide?.Inspector?.Tabs.Select(tab=>Interpolate(tab.Before,tab.After)).ToArray();
+        internal IReadOnlyList<Rectangle>? InspectorIconBounds=>_slide?.Inspector is{} pane?[pane.Rail]:null;
         internal double? PanelExtent=>_slide is null?null:PanelWidth;
         internal double? PanelEdge => _slide is { } slide ? slide.FromRight ? Width - PanelWidth : PanelWidth : null;
         internal double? PageOffset => _kind==NavigationMotion.Page?0:_kind is NavigationMotion.OpenClip or NavigationMotion.CloseClip && _origin is not null ? 0 : _slide is null ? _direction * Width * (1 - Eased) : null;
@@ -978,6 +978,7 @@ internal sealed class UiTransition : Control
             var width=preview.Picture.Width*scale;var height=preview.Picture.Height*scale;
             if(!_paintingInspectorSurface)Slice(graphics,_before!,new RectangleF((float)(video.X+(video.Width-width)/2),(float)(video.Y+(video.Height-height)/2),(float)width,(float)height),preview.Picture);
             graphics.Restore(state);
+            if(preview.Transport is{Count:0})return;
             if(preview.Transport is{} parts)
             {
                 var transportState=graphics.Save();graphics.SetClip(controls,CombineMode.Intersect);
@@ -1197,37 +1198,8 @@ internal sealed class UiTransition : Control
             // retains its existing clipped reveal.
             var contentOpacity=(float)(InspectorContentOpacity??1);
             Layer(expanded,maximum,left,contentOpacity,opening?slide.Toggle?.To:slide.Toggle?.From);
-            if(slide.Inspector is{} resize)
-                foreach(var tab in resize.Tabs)
-                {
-                    var tabBounds=Interpolate(tab.Before,tab.After);
-
-                    var expandedTab=tab.Opening?tab.After:tab.Before;var rail=tab.Opening?tab.Before:tab.After;
-                    var expandedContent=NavigationSidebar.HeaderContent(expandedTab,tab.Text,tab.Font,DeviceDpi);
-                    var railIcon=new Rectangle(rail.X+(rail.Width-28)/2,rail.Y+(rail.Height-28)/2,28,28);
-                    var beforeIcon=tab.Opening?railIcon:expandedContent.Icon;
-                    var afterIcon=tab.Opening?expandedContent.Icon:railIcon;
-                    var amount=(float)(tab.Opening?Eased:1-Eased);
-                    var tile=Rectangle.Round(tabBounds);tile.Width--;tile.Height--;
-                    WindowTheme.DrawPanel(graphics,tile,radius:7,opacity:opening?Math.Min(1,amount*5):amount*amount);
-                    var accent=tab.AccentTint is {} tint?EditorTrackColors.OnSurface(tint):WindowTheme.Accent;
-                    var colour=WindowTheme.Blend(WindowTheme.Secondary,accent,amount);
-                    if(tab.Selected)
-                    {
-                        var selected=tabBounds;selected.Width--;selected.Height--;
-                        using var shape=WindowTheme.Round(RectangleF.Inflate(selected,-.5f,-.5f),7);
-                        using var fill=new SolidBrush(Color.FromArgb((int)Math.Round(48*amount),accent));
-                        graphics.FillPath(fill,shape);
-                        using var edge=new Pen(Color.FromArgb((int)Math.Round(255*amount),accent));
-                        graphics.DrawPath(edge,shape);
-                    }
-                    var icon=Interpolate(beforeIcon,afterIcon);
-                    if(!AppIcons.Draw(graphics,tab.Glyph,icon,colour))WindowTheme.DrawText(graphics,tab.Glyph,_inspectorIconFont,icon,colour,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
-                    var textBounds=expandedContent.Text;textBounds.Offset(tabBounds.X-expandedTab.X,tabBounds.Y-expandedTab.Y);
-                    var labelState=graphics.Save();graphics.SetClip(tabBounds,CombineMode.Intersect);
-                    if(amount>0)WindowTheme.DrawText(graphics,tab.Text,tab.Font,textBounds,Color.FromArgb((int)(255*(opening?amount:Math.Pow(Math.Max(0,amount*2-1),2))),colour),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis,transparentSurface:true);
-                    graphics.Restore(labelState);
-                }
+            // The rail is the fixed edge the tools open from.
+            if(slide.Inspector is{} fixedRail)Slice(graphics,_after!,fixedRail.Rail,fixedRail.Rail);
             if(slide.Inspector is{} shareLayout && shareLayout.Share.Button.Visible)
             {
                 var share=shareLayout.Share;var target=Interpolate(share.Before,share.After);
@@ -1251,14 +1223,8 @@ internal sealed class UiTransition : Control
                 var state=graphics.Save();
                 // Keep the live pane's padding exposed as the snapshot is cropped.
                 // Expanded control backgrounds must not slide beneath the rail edge.
-                graphics.SetClip(new RectangleF(left+14,14,Math.Max(1,width-28),height-28),CombineMode.Intersect);
-                if(slide.Inspector is{} pane)
-                    {
-                        var tabBounds=pane.Tabs.Select(tab=>opening?tab.After:tab.Before).ToArray();
-                        var top=tabBounds.Min(tab=>tab.Top)-8;
-                        var bottom=Math.Max(tabBounds.Max(tab=>tab.Bottom),pane.Tabs.Max(tab=>Interpolate(tab.Before,tab.After).Bottom))+8;
-                        graphics.ExcludeClip(new Rectangle((int)Math.Round(offset),top,sourceWidth,bottom-top));
-                    }
+                graphics.SetClip(new RectangleF(left+2,2,Math.Max(1,width-4),height-4),CombineMode.Intersect);
+                if(slide.Inspector is{} pane)graphics.ExcludeClip(pane.Rail);
                 if(slide.Inspector is{} sharePane && sharePane.Share.Button.Visible){var excludeShare=opening?sharePane.Share.After:sharePane.Share.Before;excludeShare.Offset((int)Math.Round(offset-(slide.FromRight?Width-sourceWidth:0)),0);graphics.ExcludeClip(excludeShare);}
                 if(slide.Toggle is{} movingToggle)
                 {

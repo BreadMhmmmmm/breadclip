@@ -13,6 +13,7 @@ internal sealed partial class PreviewEditor
     private readonly GlassLayout _styleGrid=new(){Name="StylePresets",Width=340,Height=94,ColumnCount=3,RowCount=2,Margin=new(0,0,0,6)};
     private readonly ModernComboBox _filterPicker=new(){Name="FilterLook",Width=320,FormattingEnabled=true,AccessibleName="Video filter look"};
     private bool _allStyles,_syncingFilterPicker;
+    private Control[] _filterRangeControls=[];
     private static string FilterName(VideoFilter filter)=>filter==VideoFilter.SoftFilm?"Soft Film":filter.ToString();
     private void BuildFilterControls()
     {
@@ -31,9 +32,9 @@ internal sealed partial class PreviewEditor
         _filterPicker.Format+=(_,e)=>{if(e.ListItem is VideoFilter filter)e.Value=FilterName(filter);};
         _filterPicker.SelectedIndexChanged+=(_,_)=>{if(!_syncingFilterPicker&&_filterPicker.SelectedItem is VideoFilter filter)ChooseFilter(filter,true);};
         _tools.Controls.Add(_filterPicker);
-        _filterStrengthValue.Margin=new(4,4,0,0);_tools.Controls.Add(Row(new GlassLabel{Text="Strength",AutoSize=true,Margin=new(3,4,6,0)},_filterStrength,_filterStrengthValue));_tools.Controls.Add(_filterRange);
-        var full=new RoundedButton("Apply to full clip"){Name="FilterFullClip",Borderless=true};var remove=new RoundedButton("Remove range"){Name="RemoveFilterRange",Borderless=true};
-        _tools.Controls.Add(Row(full,remove));
+        _tools.Controls.Add(SliderRow("Strength",_filterStrength,_filterStrengthValue));
+        var full=new RoundedButton("Use on full clip"){Name="FilterFullClip"};var remove=new RoundedButton("Remove range"){Name="RemoveFilterRange"};
+        _filterRangeControls=[_filterRange,Pair(full,remove)];
         full.Click+=(_,_)=>
         {
             if(!CanEditCreator())return;

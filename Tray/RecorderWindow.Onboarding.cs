@@ -90,21 +90,21 @@ internal sealed partial class RecorderWindow
                     var tracks = EnsureEditor().Timeline.CaptureTrackBounds(_shell!);
                     return Rectangle.Union(tracks["ruler"], tracks["video"]);
                 }, "Trim the video", "Drag either end of the video track to trim the clip. Move the playhead to check the cut."),
-                ToolStop(ClipToolSection.Video, "Video tools", "Crop or reframe the clip. Choose an aspect ratio or draw your own crop."),
-                ToolStop(ClipToolSection.Audio, "Audio tools", "Adjust the overall volume and balance or mute individual tracks when the clip has them."),
-                ToolStop(ClipToolSection.Captions, "Caption tools", "Add text to the clip, then set when it should appear and disappear."),
+                ToolStop(EditorTool.Crop, "Video tools", "Crop or reframe the clip. Choose an aspect ratio or draw your own crop."),
+                ToolStop(EditorTool.Audio, "Audio tools", "Adjust the overall volume and balance or mute individual tracks when the clip has them."),
+                ToolStop(EditorTool.Captions, "Caption tools", "Add text to the clip, then set when it should appear and disappear."),
                 Stop(_saveEditedHeader, "Save edited clip", "Save your edits as a new clip you can find in Clips."),
                 Stop(_compressHeader, "Compress Clip", "Choose a target file size, resolution and frame rate to make a smaller copy of your clip."),
                 Stop(_quickShare, "Share to Discord", "Quickly compress for Discord, then drag the finished file into your Discord chat."));
         });
     }
 
-    private TourStop ToolStop(ClipToolSection section, string title, string detail)
+    private TourStop ToolStop(EditorTool tool, string title, string detail)
         => Stop(_inspectorHost, title, detail) with
         {
             Prepare = () =>
             {
-                EnsureEditor().SettleSection((int)section);
+                EnsureEditor().SettleTool(tool);
                 return _inspectorHost;
             }
         };

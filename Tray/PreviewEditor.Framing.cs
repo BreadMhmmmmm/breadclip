@@ -18,7 +18,6 @@ internal sealed partial class PreviewEditor
 
     private void BuildFramingControls()
     {
-        _framingControls.Controls.Add(Row(_zoomAmount, _zoomPercent, new GlassLabel { Text = "%", AutoSize = true }));
         _framingControls.Controls.Add(Copy("Centre position (%)"));
         _framingControls.Controls.Add(Row(new GlassLabel { Text = "X", AutoSize = true }, _centerX, new GlassLabel { Text = "Y", AutoSize = true }, _centerY));
         var center = new RoundedButton("Centre frame") { Name = "CenterVideoFrame" };

@@ -116,10 +116,9 @@ internal readonly record struct SidebarClipCard(string Key, Rectangle Before, Re
     }
 }
 
-internal sealed record InspectorResize(Rectangle BeforeFrame,Rectangle AfterFrame,TimelinePreview Video,IReadOnlyList<InspectorTab> Tabs,InspectorTimeline Timeline,InspectorShare Share);
+internal sealed record InspectorResize(Rectangle BeforeFrame,Rectangle AfterFrame,TimelinePreview Video,Rectangle Rail,InspectorTimeline Timeline,InspectorShare Share);
 internal sealed record InspectorTimeline(Rectangle Before,Rectangle After,Rectangle BeforeViewport,Rectangle AfterViewport,WaveformTimeline Painter,TimelineCursor Cursor,Rectangle BeforeTools,Rectangle AfterTools);
 internal sealed record InspectorShare(Rectangle Before,Rectangle After,RoundedButton Button);
-internal sealed record InspectorTab(string Glyph,string Text,Font Font,bool Selected,Rectangle Before,Rectangle After,bool Opening,Color? AccentTint=null);
 
 internal readonly record struct CursorGeometry(float X,int Top,int Bottom,int Left=0,int Right=int.MaxValue);
 internal sealed record TimelineCursor(CursorGeometry Before,CursorGeometry After);

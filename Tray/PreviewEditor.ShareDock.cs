@@ -12,10 +12,11 @@ internal sealed partial class PreviewEditor
     {
         _voice.WithIcon("\uE72D");_voice.Height=40;
         if(_toolGroups.TryGetValue("Voice & mix protection",out var protection))
-            _audioTools.Controls.Add(new EditorToolPair("AudioProtectionAndExport",protection,_voice));
+            protection.AddControl(_voice);
         else _audioTools.Controls.Add(_voice);
         _actions.RowStyles[1].SizeType=SizeType.Absolute;_actions.RowStyles[1].Height=0;
         _actions.Dock=DockStyle.None;_actions.Margin=new Padding(0,2,0,10);
+        _shareFooter.Dock=DockStyle.None;_shareFooter.Height=76;_exportTools.Controls.Add(_shareFooter);
         if(_toolGroups.TryGetValue("File details",out var details)){details.FlatSection=true;details.Padding=new(12,6,12,12);details.Margin=new(0,8,0,8);details.AddControl(_actions);_exportTools.Controls.Add(details);}
         _shareDock.Visible=false;
         foreach(var button in new[]{_export,_voice}){button.Borderless=false;button.LinkStyle=false;button.MinimumSize=new(90,36);button.Margin=new(0,3,0,3);}
@@ -44,17 +45,11 @@ internal sealed partial class PreviewEditor
     }
     private async Task FocusTrackToolAsync(int index,int request)
     {
-        var section=index is 3 or 4?ClipToolSection.Audio:ClipToolSection.Video;
         var title=index switch{0=>"Zoom",1=>"Slow motion & speed",2=>"Filters",4=>"Sound effects",_=>"Source levels"};
-        if(!_paneExpanded&&_expandPane is{} expand)
-        {
-            await expand(()=>{SettleSection((int)section);OpenTool(title);});
-            return;
-        }
-        if(SelectedSection!=(int)section)
-            await ShowSectionAsync((int)section,()=>OpenTool(title));
-        else if(!IsDisposed&&request==_motionToolRequest)
-            await OpenVisibleToolAsync(title);
+        var tool=ToolFor(title);
+        if(!_paneExpanded&&_expandPane is{} expand){await expand(()=>{SettleTool(tool);OpenTool(title);});return;}
+        if(tool==_requestedTool||IsDisposed||request!=_motionToolRequest)return;
+        await ShowToolAsync(tool,()=>OpenTool(title));
     }
 
     internal Control TimelineOptions()

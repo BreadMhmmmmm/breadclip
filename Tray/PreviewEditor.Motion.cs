@@ -29,15 +29,17 @@ internal sealed partial class PreviewEditor
     internal VideoEdit CurrentEdit=>new(TimeSpan.FromSeconds((double)_start.Value),TimeSpan.FromSeconds((double)_end.Value),_preview.Crop,
         (double)_clipVolume.Value/100,Timeline.TrackGains,Speeds:_speedSections,Processing:AudioOptions,ZoomRanges:_zoomRegions,Filters:_filters,SoundEffects:_soundEffects);
     private static ListBox ToolList(string name)=>new ClipToolList{Name=name,AccessibleName=name,Width=300,Height=70};
+    private Control _smoothRow=null!;
+    private readonly RoundedButton _removeZoom=new("Remove range"){Name="RemoveZoomRange"},_removeSpeed=new("Remove section"){Name="RemoveSpeedSection"},_removeMarker=new("Remove marker"){Name="RemoveClipMarker"};
+    private Control[] _markerTrimControls=[];
     private void BuildCreatorTools()
     {
         _tools.Controls.Add(Heading("Zoom"));
         _zoomRange.Margin=new(3,4,3,4);_tools.Controls.Add(_zoomRange);
-        _motionZoomValue.Margin=new(4,4,0,0);
-        _tools.Controls.Add(Row(new GlassLabel{Text="Amount",AutoSize=true,Margin=new(3,4,6,0)},_motionZoom,_motionZoomValue));
-        _tools.Controls.Add(_chooseZoomFocus);_tools.Controls.Add(Row(_smoothIn,_smoothOut));
-        var removeZoom=new RoundedButton("Remove range"){Name="RemoveZoomRange",Borderless=true};removeZoom.WithIcon("\uE74D");_tools.Controls.Add(removeZoom);
-        removeZoom.Click+=(_,_)=>{if(_selectedZoom>=0)ChangeTimelineEffect(1,_selectedZoom,null);};
+        _tools.Controls.Add(SliderRow("Amount",_motionZoom,_motionZoomValue));
+        _tools.Controls.Add(_chooseZoomFocus);_smoothRow=Row(_smoothIn,_smoothOut);
+        _removeZoom.WithIcon("\uE74D");_tools.Controls.Add(_removeZoom);
+        _removeZoom.Click+=(_,_)=>{if(_selectedZoom>=0)ChangeTimelineEffect(1,_selectedZoom,null);};
         _chooseZoomFocus.Click+=(_,_)=>{if(_selectedZoom>=0){_preview.Pause();_preview.PickFocus=true;_status.Text="Click the video to set focus.";}else _status.Text="Add a zoom range first.";};
         _motionZoom.ValueChanged+=(_,_)=>{_motionZoomValue.Text=$"{_motionZoom.Value}%";if(!_syncingMotionFields)UpdateZoomOptions();};
         _preview.FocusPicked+=(x,y)=>{if(_selectedZoom<0||_selectedZoom>=_zoomRegions.Length)return;var values=_zoomRegions.ToArray();values[_selectedZoom]=values[_selectedZoom] with{X=x,Y=y};TryEffects(values,_speedSections,_filters);_preview.PickFocus=true;};
@@ -51,11 +53,10 @@ internal sealed partial class PreviewEditor
         _tools.Controls.Add(Copy("Range · seconds"));_tools.Controls.Add(Row(_speedIn,new GlassLabel{Text="to",AutoSize=true},_speedOut));
         _tools.Controls.Add(Row(new GlassLabel{Text="Speed",AutoSize=true},_speedRate));
         var here=new RoundedButton("Use playhead"){Name="SpeedAtPlayhead"};var addSpeed=new RoundedButton("Add section"){Name="AddSpeedSection"};
-        var removeSpeed=new RoundedButton("Remove section"){Name="RemoveSpeedSection"};
         here.Click+=(_,_)=>{_speedList.ClearSelected();_speedIn.Value=Math.Min(_speedIn.Maximum,(decimal)_preview.Position.TotalSeconds);_speedOut.Value=Math.Min(_speedOut.Maximum,_speedIn.Value+2);};
         addSpeed.Click+=(_,_)=>TryEffects(_zoomRegions,_speedSections.Append(new((double)_speedIn.Value,(double)_speedOut.Value,(double)(_speedRate.SelectedItem??.5))).OrderBy(r=>r.Start).ToArray(),_filters);
-        removeSpeed.Click+=(_,_)=>{if(_speedList.SelectedIndex>=0)ChangeTimelineEffect(2,_speedList.SelectedIndex,null);};
-        _tools.Controls.Add(Row(here,addSpeed));_tools.Controls.Add(_speedList);_tools.Controls.Add(removeSpeed);
+        _removeSpeed.Click+=(_,_)=>{if(_speedList.SelectedIndex>=0)ChangeTimelineEffect(2,_speedList.SelectedIndex,null);};
+        _tools.Controls.Add(Pair(here,addSpeed));_tools.Controls.Add(_speedList);_tools.Controls.Add(_removeSpeed);
         _tools.Controls.Add(Copy("Drag to add, move or resize a range. Pitch stays natural."));
         BuildMotionTimeline();BuildMarkerTools();
         _duckAudio.AccentTint=_limitAudio.AccentTint=StudioAudio;
@@ -101,13 +102,12 @@ internal sealed partial class PreviewEditor
     private void BuildMarkerTools()
     {
         _tools.Controls.Add(Heading("Highlights"));
-        _tools.Controls.Add(Copy($"Mark with {_context.Creator.MarkerBinding.Name}. Double-click to jump; trim around a marker."));
+        _tools.Controls.Add(Copy($"Mark with {_context.Creator.MarkerBinding.Name}. Double-click a marker to jump to it."));
         var add = new RoundedButton("Add at playhead") { Name = "AddClipMarker" }; var trim = new RoundedButton("Trim around") { Name = "TrimAroundMarker" };
-        var remove = new RoundedButton("Remove marker") { Name = "RemoveClipMarker" };
-        _tools.Controls.Add(Row(add, trim)); _tools.Controls.Add(_markerList);
-        _tools.Controls.Add(Row(new GlassLabel { Text = "Before", AutoSize = true }, _markerBefore, new GlassLabel { Text = "After", AutoSize = true }, _markerAfter)); _tools.Controls.Add(remove);
+        _tools.Controls.Add(add); _tools.Controls.Add(_markerList); _tools.Controls.Add(_removeMarker);
+        _markerTrimControls = [Row(new GlassLabel { Text = "Before", AutoSize = true }, _markerBefore, new GlassLabel { Text = "After", AutoSize = true }, _markerAfter), trim];
         add.Click += (_, _) => ChangeMarkers(_clipMarkers.Append(new(Math.Round(_preview.Position.TotalSeconds, 3))).OrderBy(m => m.Seconds).ToArray());
-        remove.Click += (_, _) => { if (_markerList.SelectedIndex >= 0) ChangeMarkers(_clipMarkers.Where((_, i) => i != _markerList.SelectedIndex).ToArray()); };
+        _removeMarker.Click += (_, _) => { if (_markerList.SelectedIndex >= 0) ChangeMarkers(_clipMarkers.Where((_, i) => i != _markerList.SelectedIndex).ToArray()); };
         _markerList.DoubleClick += (_, _) => { if (_markerList.SelectedIndex >= 0) { _preview.Pause(); _preview.Seek(TimeSpan.FromSeconds(_clipMarkers[_markerList.SelectedIndex].Seconds)); } };
         trim.Click += (_, _) =>
         {

@@ -22,6 +22,10 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-013 | P4 | Blank icon on an update toggle | Icon | Unmapped glyph | `RecorderWindow.Updates` | After image |
 | BC-014 | P4 | Developer layout note in Capture profile | Removed | Left-over text | `RecorderWindow` | After image |
 | BC-015 | P3 | Discord status cut off in narrow columns | Wraps | No maximum width | `WorkspaceControls` | Before/after images |
+| BC-021 | P2 | Editor tools area only about 190-250 px tall in small windows | One tool at a time beside a fixed rail | Stacked cards under a tab strip | `EditorToolRail`, `PreviewEditor.*` | `editor-rail` check, after images |
+| BC-027 | P2 | Ctrl+Shift+S did nothing in the editor | Opens compression | `PerformClick` on a button that is never visible | `PreviewEditor.Shortcuts`, `RecorderWindow` | `editor-rail` check; old failure from code reading, not reproduced |
+| BC-028 | P3 | Stray line across the preview while the pane opens or closes on a paused clip | Gone | Hidden player bar still copied into the animation | `ClipPreview`, `UiTransition` | Motion frames before/after |
+| BC-029 | P3 | Export offered sizes above the clip's own until the size was changed | Locked as soon as the clip loads | Availability refreshed only on selection | `PreviewEditor.ShareForm` | `editor-rail` check |
 
 ## Open
 
@@ -32,7 +36,6 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-018 | P4 | `design/motion.md` durations disagree with `MotionTokens.cs` | |
 | BC-019 | P2 | Minimum window 1094x939 is taller than a 720p/768p work area | Real behaviour unverified |
 | BC-020 | P3 | `TileMonitor2`, `RecordingPresetHigh` as small as 17 px wide on Home/Clips | 6 scan results |
-| BC-021 | P2 | Editor tools area only about 190-250 px tall in small windows | Covered by the pane redesign |
 | BC-022 | P3 | First window takes 10-15 s in the scanner | Not measured in a packaged build; may be harness-only |
 | BC-023 | P3 | `SidebarMotionChecks` timeout/settle failure | Already in HANDOFF |
 | BC-024 | P2 | 240 FPS delivers about 150-175 | Already in HANDOFF |

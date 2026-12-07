@@ -25,6 +25,10 @@ internal sealed class EditorToolGroup : GlassPanel
     private readonly GlassLabel _summary = new() { AutoSize = false, TextAlign = ContentAlignment.MiddleRight, ForeColor = WindowTheme.Secondary };
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool FlatSection { get; set; }
+    // The rail already names this tool: no card, no header, always open.
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool Bare { get=>_bare; set { _bare=value; ShowHeader=!value; PerformLayout(); } }
+    private bool _bare;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool ShowHeader { get; set; }=true;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -65,6 +69,7 @@ internal sealed class EditorToolGroup : GlassPanel
     internal void AddControl(Control control, bool first = false) { _body.Controls.Add(control); if(first)_body.Controls.SetChildIndex(control,0); PerformLayout(); }
     internal void SetExpanded(bool expanded, bool animate = true)
     {
+        if (_bare) return;
         if (_expanded == expanded)
         {
             if (!animate) { _motion.Stop(); _reveal = expanded ? 1 : 0; PerformLayout(); }
@@ -95,7 +100,7 @@ internal sealed class EditorToolGroup : GlassPanel
             var headerVisible=ShowHeader&&(!HideWhenCollapsed || _expanded || _reveal>0);
             _title.Visible=_toggle.Visible=headerVisible;
             _title.StrongLabel = FlatSection || SectionTint is not null;
-            _title.AccentTint = _toggle.AccentTint = SectionTint;
+            _title.AccentTint = _toggle.AccentTint = FlatSection ? WindowTheme.Secondary : SectionTint;
             _title.Font = FlatSection ? _sectionFont : _headerFont;
             _title.SetBounds(Math.Max(0,Padding.Left - 4), Padding.Top + (FlatSection ? 4 : 0), Math.Max(1, width - 24 - summaryWidth), FlatSection?34:HeaderHeight);
             _subtitle.Visible = headerVisible && FlatSection && !string.IsNullOrEmpty(Subtitle);
@@ -146,6 +151,7 @@ internal sealed class EditorToolGroup : GlassPanel
     }
     internal void PaintCardSurface(Graphics graphics,Rectangle bounds)
     {
+        if(_bare)return;
         graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         graphics.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Default;
         if (FlatSection)

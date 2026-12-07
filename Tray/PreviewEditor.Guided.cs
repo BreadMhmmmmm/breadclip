@@ -8,18 +8,14 @@ internal sealed partial class PreviewEditor
     private EditorActionButton? _zoomAction, _speedAction;
     private readonly RoundedButton _cropOnVideo = new RoundedButton("Crop on video") { Name = "DrawVideoFrame", RaisedSurface = true, StrongLabel = true, AutoSize = false, Dock = DockStyle.Fill, MinimumSize = Size.Empty }.WithIcon("\uE7A8");
 
-    private EditorToolGroup GuidedGroup(string title, string icon, IEnumerable<Control> controls, bool expanded = true, bool hidden = false)
-    {
-        var group = new EditorToolGroup(title, icon, controls, expanded)
-        { SectionTint = StudioVideo, HideWhenCollapsed = hidden, Padding = new(14, 10, 14, 12), Margin = hidden ? Padding.Empty : new(0, 0, 0, 16) };
-        group.AnimateWith(open => AnimateToolGroupAsync(_tools, group, open));
-        return group;
-    }
+    private EditorToolGroup GuidedGroup(string title, string icon, IEnumerable<Control> controls)
+        => new(title, icon, controls, true) { Bare = true, Padding = Padding.Empty, Margin = Padding.Empty };
     private void BuildGuidedVideoTools(List<(string Key, List<Control> Controls)> sections)
     {
         var source = sections.ToDictionary(s => s.Key, s => s.Controls);
         _tools.Controls.Clear();
-        _frameDetails = GuidedGroup("More adjustments", "\uE9E9", source["Trim"].Concat(source["Magnify"]).Concat(source["Crop"]), false);
+        _frameDetails = AdvancedGroup(_tools, "Precise framing", "\uE9E9", source["Magnify"].Concat(source["Crop"]));
+        var markTrim = source["Trim"][^1]; var emptiedTrimRow = source["Trim"][0];
         _drawCrop.Text = "Adjust frame handles"; _drawCrop.AccessibleName = "Adjust existing crop frame";
         var time = new GlassLayout { ColumnCount = 3, RowCount = 1, Height = 36, Width = 340, Margin = new(0, 0, 0, 10) };
         time.ColumnStyles.Add(new(SizeType.Percent, 47)); time.ColumnStyles.Add(new(SizeType.Percent, 6)); time.ColumnStyles.Add(new(SizeType.Percent, 47));
@@ -33,7 +29,6 @@ internal sealed partial class PreviewEditor
         _magnify.CompactText = item => item is double zoom ? $"{zoom*100:0}%" : "Custom";
         _fitVideo.WithIcon("\uE740", true); _fitVideo.AutoSize = false; _fitVideo.MinimumSize = Size.Empty; _fitVideo.Dock = DockStyle.Fill; _fitVideo.Margin = new(2,3,2,3); _fitVideo.RaisedSurface = true;
         cropRow.Controls.Add(_cropOnVideo, 0, 0); cropRow.Controls.Add(_fitVideo, 1, 0);
-        _frameDetails.AddControl(_magnify);
         _cropOnVideo.Click += (_, _) =>
         {
             if (!CanEditCreator()) return;
@@ -45,8 +40,9 @@ internal sealed partial class PreviewEditor
         };
         _cropOnVideo.Text = "Draw crop";
         _cropAspect.Margin = new(3, 3, 3, 8);
-        var trim=GuidedGroup("Trim","\uE8C6",[time]);
-        _frameDetails.AddControl(StudioRow(_zoomAmount,_zoomPercent));
+        emptiedTrimRow.Dispose(); // Its two fields now live in the timecode inputs.
+        var trim=GuidedGroup("Trim","\uE8C6",[time,markTrim]);
+        _frameDetails.AddControl(StudioRow(_zoomAmount,_zoomPercent),first:true);_frameDetails.AddControl(_magnify,first:true);
         var aspectButtons=new[]{new RoundedButton("Original"),new("16:9"),new("9:16"),new("1:1")};
         var aspects=StudioChoices("CropAspectChoices",aspectButtons,StudioVideo,index=>_cropAspect.SelectedIndex=index+1);
         var aspectGlyphs=new[]{"\uE7F4",AppIcons.LandscapeFrame,AppIcons.PortraitFrame,AppIcons.SquareFrame};
@@ -61,12 +57,12 @@ internal sealed partial class PreviewEditor
         var crop=GuidedGroup("Crop","\uE7A8",[aspects,cropRow,_frameDetails]);
         _toolGroups["Trim & frame"]=_toolGroups["Frame"]=_toolGroups["Magnify"]=crop;
         _toolGroups["Trim"]=trim;_toolGroups["Crop"]=crop;
-        var zoom = GuidedGroup("Zoom", "\uE8A3", source["Zoom"], false);
-        var speed = GuidedGroup("Speed", "\uE917", source["Slow motion & speed"], false);
+        var zoom = GuidedGroup("Zoom", "\uE8A3", source["Zoom"]);
+        var speed = GuidedGroup("Speed", "\uE917", source["Slow motion & speed"]);
         _toolGroups["Zoom"] = zoom; _toolGroups["Slow motion & speed"] = speed;
         _zoomAction = new("Add zoom", "\uE8A3", StudioVideo) { Name = "GuidedZoom", Detail = "No zoom" };
         _speedAction = new("Change speed", "\uEC4A", StudioVideo) { Name = "GuidedSpeed", Detail = "1×" };
-        // Each effect owns one expandable section; the existing actions remain reachable inside it.
+        var smoothing = AdvancedGroup(_tools, "Smoothing", "\uE9E9", [_smoothRow]); zoom.AddControl(smoothing); _toolGroups["Smoothing"] = smoothing;
         zoom.AddControl(_zoomAction, first:true); speed.AddControl(_speedAction, first:true);
         _toolGroups["Motion"] = zoom;
         _zoomAction.Click += (_, _) => OpenGuidedMotion(1);
@@ -74,7 +70,7 @@ internal sealed partial class PreviewEditor
 
 
         source["Filters"].Remove(_styleGrid);
-        var filterDetails=GuidedGroup("Filter controls","\uE71C",source["Filters"],true);_toolGroups["Filter controls"]=filterDetails;
+        var filterDetails=AdvancedGroup(_tools,"Filter range","\uE9E9",_filterRangeControls);_toolGroups["Filter controls"]=filterDetails;
         var all=new RoundedButton("Show all"){Name="AllVideoFilters",AutoSize=false,Height=32,Width=340,LinkStyle=true,StrongLabel=true}.WithIcon("\uE70D");
         all.Click+=async(_,_)=>
         {
@@ -86,8 +82,11 @@ internal sealed partial class PreviewEditor
                 all.Text=expanded?"Show less":"Show all";all.WithIcon(expanded?"\uE70E":"\uE70D");_guidedStyle?.PerformLayout();
             });
         };
-        _guidedStyle=GuidedGroup("Filters","\uE71C",[_styleGrid,all,filterDetails], false);_toolGroups["Style"]=_toolGroups["Filters"]=_guidedStyle;
-        _guidedHighlights = GuidedGroup("Highlights", "\uE734", source["Highlights"], false); _toolGroups["Highlights"] = _guidedHighlights;
+        _guidedStyle=GuidedGroup("Filters","\uE71C",[_styleGrid,all,..source["Filters"],filterDetails]);_toolGroups["Style"]=_toolGroups["Filters"]=_guidedStyle;
+        _guidedHighlights = GuidedGroup("Highlights", "\uE734", source["Highlights"]); _toolGroups["Highlights"] = _guidedHighlights;
+        var around = AdvancedGroup(_tools, "Trim around a marker", "\uE8C6", _markerTrimControls); _guidedHighlights.AddControl(around); _toolGroups["Trim around a marker"] = around;
+        _toolOwners[crop] = EditorTool.Crop; _toolOwners[trim] = EditorTool.Trim; _toolOwners[zoom] = EditorTool.Zoom; _toolOwners[speed] = EditorTool.Speed;
+        _toolOwners[_guidedStyle] = EditorTool.Filters; _toolOwners[_guidedHighlights] = EditorTool.Highlights;
         _tools.Controls.AddRange([crop,trim,zoom,speed,_guidedStyle,_guidedHighlights]);
         _preview.CropChanged += _ =>
         {
@@ -116,6 +115,11 @@ internal sealed partial class PreviewEditor
     private void SyncGuidedTools()
     {
         if (!_toolGroups.ContainsKey("Crop")) return;
+        SyncRailEdits();
+        // An empty list or a Remove button with nothing to remove is only noise.
+        _speedList.Visible = _removeSpeed.Visible = _speedSections.Length > 0;
+        _markerList.Visible = _removeMarker.Visible = _clipMarkers.Length > 0;
+        _removeZoom.Visible = _zoomRegions.Length > 0;
         _drawCrop.Enabled = _preview.CropMode || _preview.Crop != new VideoCrop();
         if (_toolGroups.TryGetValue("Zoom", out var zoomGroup)) zoomGroup.Summary = _zoomRegions.Length == 0 ? "No zoom" : $"{_zoomRegions.Length} ranges";
         if (_toolGroups.TryGetValue("Slow motion & speed", out var speedGroup)) speedGroup.Summary = _speedSections.Length == 0 ? "1×" : $"{_speedSections.Length} ranges";

@@ -40,10 +40,9 @@ internal sealed partial class PreviewEditor : GlassUserControl
     internal bool Busy { get; private set; }
     internal string? LastExportPath { get; private set; }
     internal string? LastExportError { get; private set; }
-    internal bool HasChanges => _preview.LoadedPath is not null &&
-        (_soundEffects.Length>0 || _zoomRegions.Length > 0 || _speedSections.Length > 0 || _filters.Length>0 || AudioOptions != _defaultProcessing || CaptionsEnabled || _start.Value != 0 || Math.Abs((double)_end.Value - _preview.Duration.TotalSeconds) > .001 || _preview.Crop != new VideoCrop() ||
-         Math.Abs((double)_clipVolume.Value / 100 - (_waveforms?.DefaultMasterGain ?? _sourceMasterGain)) > .0001 ||
-         _waveforms is not null && _waveforms.Tracks.Any(track => Math.Abs(Timeline.TrackGains.GetValueOrDefault(track.Stream, track.DefaultGain) - track.DefaultGain) > .0001));
+    // Highlights are notes beside the clip, not part of the exported edit.
+    internal bool HasChanges => EditorToolRail.Tools.Any(entry => entry.Tool != EditorTool.Highlights && ToolEdited(entry.Tool));
+    internal event Action? CompressRequested;
     internal event Action? BusyChanged;
     internal event Action? ChangesStateChanged;
     internal event Action? Edited;
@@ -84,11 +83,11 @@ internal sealed partial class PreviewEditor : GlassUserControl
         _fitVideo.Enabled = false; _fitVideo.Click += (_, _) => preview.SetMagnification(1);
         _tools.Controls.Add(Heading("Trim"));
         _tools.Controls.Add(Row(_start, new GlassLabel { Text = "to", AutoSize = true }, _end));
-        var markIn = new RoundedButton("In").WithIcon("\uE8C6"); var markOut = new RoundedButton("Out").WithIcon("\uE8C6");
+        var markIn = new RoundedButton("Set start").WithIcon("\uE8C6"); var markOut = new RoundedButton("Set end").WithIcon("\uE8C6");
         markIn.AccessibleName = "Set trim start at playhead"; markOut.AccessibleName = "Set trim end at playhead";
         markIn.Click += (_, _) => _start.Value = Math.Clamp((decimal)preview.Position.TotalSeconds, 0, _start.Maximum);
         markOut.Click += (_, _) => _end.Value = Math.Clamp((decimal)preview.Position.TotalSeconds, 0, _end.Maximum);
-        _tools.Controls.Add(Row(markIn, markOut));
+        _tools.Controls.Add(Pair(markIn, markOut));
         _tools.Controls.Add(Heading("Crop")); _tools.Controls.Add(_drawCrop);
         var cropFields = Column();
         BuildCropPresets(cropFields);
@@ -306,7 +305,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
         _preview.FramingEnabled = false;
         Timeline.Enabled = false;
         _cancellation?.Dispose(); _cancellation = new CancellationTokenSource();
-        _tools.Enabled = _audioTools.Enabled = _captionTools.Enabled = _sectionNavigation.Enabled = false; _voice.Enabled = false; SyncMagnifier();
+        _tools.Enabled = _audioTools.Enabled = _captionTools.Enabled = _rail.Enabled = false; _voice.Enabled = false; SyncMagnifier();
         _cancel.Parent!.Enabled = true; _export.Enabled = false; _cancel.Visible = true;
         var active = true;
         try
@@ -342,7 +341,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
         finally
         {
             active = false; Busy = false;
-            _tools.Enabled = _audioTools.Enabled = _captionTools.Enabled = _sectionNavigation.Enabled = true; AudioReady();
+            _tools.Enabled = _audioTools.Enabled = _captionTools.Enabled = _rail.Enabled = true; AudioReady();
             _cancel.Visible = false; _export.Enabled = _preview.LoadedPath is not null; BusyChanged?.Invoke();
             Timeline.Enabled = true;
             _preview.FramingEnabled = true; SyncMagnifier();
@@ -374,11 +373,28 @@ internal sealed partial class PreviewEditor : GlassUserControl
     private static Label Copy(string text) => new GlassLabel() { Text = text, AutoSize = true, MaximumSize = new Size(260, 0), Margin = new Padding(3, 8, 3, 6) };
     private static Label Heading(string text) => new GlassLabel() { Text = text, AutoSize = true, Font = new Font(UiFonts.Family, 10, FontStyle.Bold), Margin = new Padding(3, 12, 3, 8) };
     private static FlowLayoutPanel Column() => new GlassFlow() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-    private static FlowLayoutPanel Row(params Control[] controls) { var row = new GlassFlow { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 3, 0, 6) }; row.Controls.AddRange(controls); return row; }
+    private static FlowLayoutPanel Row(params Control[] controls) { var row = new GlassFlow { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 3, 0, 6) }; foreach (var label in controls.OfType<Label>()) label.Anchor = AnchorStyles.Left; row.Controls.AddRange(controls); return row; }
+    // Two equal actions on one line, whatever the pane width.
+    private static GlassLayout Pair(RoundedButton first, RoundedButton second)
+    {
+        var row = new GlassLayout { ColumnCount = 2, RowCount = 1, Width = 340, Height = 38, Margin = new(0, 3, 0, 6) };
+        row.ColumnStyles.Add(new(SizeType.Percent, 50)); row.ColumnStyles.Add(new(SizeType.Percent, 50)); row.RowStyles.Add(new(SizeType.Percent, 100));
+        foreach (var button in new[] { first, second }) { button.AutoSize = false; button.MinimumSize = Size.Empty; button.Dock = DockStyle.Fill; button.Margin = button == first ? new(0, 2, 4, 2) : new(4, 2, 0, 2); row.Controls.Add(button); }
+        return row;
+    }
+    private static GlassLayout SliderRow(string name, ModernSlider slider, Control? value = null)
+    {
+        var row = new GlassLayout { ColumnCount = 3, RowCount = 1, Width = 340, Height = 36, Margin = new(0, 3, 0, 6) };
+        row.ColumnStyles.Add(new(SizeType.Absolute, 64)); row.ColumnStyles.Add(new(SizeType.Percent, 100)); row.ColumnStyles.Add(new(SizeType.Absolute, value is null ? 0 : 46)); row.RowStyles.Add(new(SizeType.Percent, 100));
+        var label = StudioLabel(name); label.Dock = slider.Dock = DockStyle.Fill; label.Margin = new(3, 0, 0, 0); slider.Margin = new(0, 4, 0, 4);
+        row.Controls.Add(label, 0, 0); row.Controls.Add(slider, 1, 0);
+        if (value is Label number) { number.AutoSize = false; number.MaximumSize = Size.Empty; number.TextAlign = ContentAlignment.MiddleRight; number.Dock = DockStyle.Fill; number.Margin = Padding.Empty; row.Controls.Add(number, 2, 0); }
+        return row;
+    }
     protected override void OnPaintBackground(PaintEventArgs args)
     {
         WindowTheme.ClearCanvas(args.Graphics, Parent?.BackColor ?? WindowTheme.Background);
         WindowTheme.DrawPanel(args.Graphics, new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)));
     }
-    protected override void Dispose(bool disposing) { if (disposing) { _sectionTabs[0].Dispose();_studioValueFont.Dispose();_compactBodyFont.Dispose();_compactBoldFont.Dispose();_sectionFont.Dispose();_sectionCompactFont.Dispose();ZoomControl.Dispose(); _shareTitleFont.Dispose();_historyTimer.Dispose(); _sectionMotion.Dispose(); _cancellation?.Dispose(); _filterThumbnailCancel?.Cancel(); _filterThumbnailCancel?.Dispose(); _filterThumbnailCancel = null; } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { _studioValueFont.Dispose();_compactBodyFont.Dispose();_compactBoldFont.Dispose();_sectionFont.Dispose();_toolTitleFont.Dispose();ZoomControl.Dispose(); _shareTitleFont.Dispose();_historyTimer.Dispose(); _sectionMotion.Dispose(); _cancellation?.Dispose(); _filterThumbnailCancel?.Cancel(); _filterThumbnailCancel?.Dispose(); _filterThumbnailCancel = null; } base.Dispose(disposing); }
 }

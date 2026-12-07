@@ -65,6 +65,8 @@ internal sealed partial class ClipPreview : GlassUserControl
     }
     internal IReadOnlyDictionary<Control,Rectangle> CaptureTransport(Control root)
     {
+        // A paused clip hides the bar; its stale bounds would copy a strip of video.
+        if(!_transport.Visible)return new Dictionary<Control,Rectangle>();
         Rectangle Bounds(Control control)=>root.RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
         var centre=_transport.Controls.OfType<RoundedButton>().Select(Bounds).Aggregate(Rectangle.Union);
         var volume=_transport.GetControlFromPosition(4,0)!;

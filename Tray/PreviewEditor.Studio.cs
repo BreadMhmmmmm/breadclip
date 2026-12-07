@@ -35,7 +35,7 @@ internal sealed partial class PreviewEditor
     private GlassLayout StudioMasterVolume()
     {
         var row=new GlassLayout{ColumnCount=3,RowCount=1,Height=42,Width=340,Margin=new(0,3,0,6)};
-        row.ColumnStyles.Add(new(SizeType.Absolute,118));
+        row.ColumnStyles.Add(new(SizeType.Absolute,80));
         row.ColumnStyles.Add(new(SizeType.Percent,100));
         row.ColumnStyles.Add(new(SizeType.Absolute,64));
         row.RowStyles.Add(new(SizeType.Percent,100));

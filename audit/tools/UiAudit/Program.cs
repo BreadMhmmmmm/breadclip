@@ -237,16 +237,17 @@ internal static class Program
         winType.GetMethod("OpenClip", Any)!.Invoke(window, [allClips[0]!, null]);
         await SettleAsync();
         await Task.Delay(1500);
-        foreach (var (w, h) in new[] { (1920, 1032), (2560, 1392), (1366, 720), (1094, 939) })
+        foreach (var (w, h, theme) in new[] { (1920, 1032, "Dark"), (2560, 1392, "Dark"), (1366, 720, "Dark"), (1094, 939, "Dark"), (1920, 1032, "Light"), (2560, 1392, "Light") })
         {
-            await ResizeToAsync(w, h);
-            foreach (var name in new[] { "Video", "Audio", "Captions" })
+            await ResizeToAsync(w, h); setAppearance.Invoke(context, [CloneWithTheme(theme)]); await SettleAsync();
+            foreach (var name in new[] { "Crop", "Trim", "Zoom", "Speed", "Filters", "Highlights", "Audio", "Sounds", "Captions" })
             {
-                var tab = Find(window, c => c is Button && c.Name == "EditorTab" + name) as Button
-                    ?? throw new InvalidDataException("Editor tab not found: " + name);
-                tab.PerformClick();
+                var tab = Find(window, c => c is Button && c.Name == "EditorTool" + name) as Button
+                    ?? throw new InvalidDataException("Editor tool not found: " + name);
+                // Pressing the open tool would hide the pane.
+                if (tab.AccessibilityObject.State.HasFlag(AccessibleStates.Selected) is false) tab.PerformClick();
                 await Task.Delay(700);
-                await CaptureAndAuditPageAsync("editor_" + name.ToLowerInvariant(), w, h, "Dark", null);
+                await CaptureAndAuditPageAsync("editor_" + name.ToLowerInvariant(), w, h, theme, null);
             }
         }
 

@@ -1179,6 +1179,7 @@ internal sealed partial class RecorderWindow : Form
 		{
 			DeleteSelected();
 		};
+		editor.CompressRequested += async () => await CompressSelectedAsync();
 		_compress.Click += async (object? _, EventArgs _) =>
 		{
 			await CompressSelectedAsync();

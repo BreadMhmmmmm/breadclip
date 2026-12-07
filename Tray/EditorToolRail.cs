@@ -1,0 +1,193 @@
+using System.ComponentModel;
+
+namespace InstantReplay.Tray;
+
+internal enum EditorTool { Export = -1, Crop, Trim, Zoom, Speed, Filters, Highlights, Audio, Sounds, Captions }
+
+// The editing tools as one column of native buttons on the pane's outer edge.
+// It stays in place when the pane is hidden, so a tool is always one click away.
+internal sealed class EditorToolRail : GlassPanel
+{
+    internal const int RailWidth = 54;
+    private const int LabelledItem = 48, CompactItem = 42;
+    internal static readonly IReadOnlyList<(EditorTool Tool, string Label, string Title, string Glyph)> Tools =
+    [
+        (EditorTool.Crop, "Crop", "Crop", ""),
+        (EditorTool.Trim, "Trim", "Trim", ""),
+        (EditorTool.Zoom, "Zoom", "Zoom", ""),
+        (EditorTool.Speed, "Speed", "Speed", ""),
+        (EditorTool.Filters, "Filters", "Filters", ""),
+        (EditorTool.Highlights, "Marks", "Highlights", ""),
+        (EditorTool.Audio, "Audio", "Audio", ""),
+        (EditorTool.Sounds, "Sounds", "Sound effects", ""),
+        (EditorTool.Captions, "Captions", "Captions", "")
+    ];
+    private readonly EditorRailButton[] _buttons;
+    private readonly ToolTip _tips = new();
+    private bool _open = true, _right, _labels = true;
+    private EditorTool _selected = EditorTool.Export;
+    internal event Action<EditorTool>? ToolInvoked;
+    internal bool ShowsLabels => _labels;
+    internal IReadOnlyList<EditorRailButton> Buttons => _buttons;
+
+    internal EditorToolRail()
+    {
+        Name = "EditorToolRail"; AccessibleName = "Editing tools"; AccessibleRole = AccessibleRole.ToolBar; Margin = Padding.Empty;
+        _buttons = Tools.Select(entry => new EditorRailButton(this, entry.Tool, entry.Label, entry.Title, entry.Glyph)).ToArray();
+        foreach (var button in _buttons)
+        {
+            button.Click += (_, _) => ToolInvoked?.Invoke(button.Tool);
+            button.Enter += (_, _) => RoveTo(button);
+        }
+        Controls.AddRange(_buttons); RoveTo(_buttons[0]);
+    }
+    // Tab reaches the rail once; the arrow keys move inside it.
+    private void RoveTo(EditorRailButton target) { foreach (var button in _buttons) button.TabStop = button == target; }
+    internal void MoveFocus(EditorRailButton from, Keys key)
+    {
+        var at = Array.IndexOf(_buttons, from); var count = _buttons.Length;
+        var next = key switch { Keys.Up => (at + count - 1) % count, Keys.Down => (at + 1) % count, Keys.Home => 0, _ => count - 1 };
+        _buttons[next].Focus();
+    }
+    internal void FocusTool(EditorTool tool) => _buttons[Math.Max(0, (int)tool)].Focus();
+    internal void Select(EditorTool tool)
+    {
+        _selected = tool;
+        foreach (var button in _buttons)
+        {
+            button.SetSelected(_open && button.Tool == tool);
+            if (button.Tool == tool && !ContainsFocus) RoveTo(button);
+        }
+    }
+    internal void SetPane(bool open, bool right)
+    {
+        if (_right != right) { _right = right; Invalidate(); }
+        if (_open == open) return;
+        _open = open; Select(_selected);
+        foreach (var button in _buttons) button.Settle();
+        Invalidate();
+    }
+    internal void SetEdited(EditorTool tool, bool edited) => _buttons[(int)tool].SetEdited(edited);
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        if (_buttons is null || Height < 1) return;
+        var scale = DeviceDpi / 96d; var inset = (int)Math.Round(4 * scale);
+        var available = Math.Max(_buttons.Length, Height - inset * 2);
+        var labels = available >= (int)(LabelledItem * scale) * _buttons.Length;
+        var item = labels ? (int)(LabelledItem * scale) : Math.Min((int)(CompactItem * scale), available / _buttons.Length);
+        if (labels != _labels || string.IsNullOrEmpty(_tips.GetToolTip(_buttons[0])) && !labels)
+        {
+            _labels = labels;
+            foreach (var button in _buttons) { _tips.SetToolTip(button, labels && button.Text == button.AccessibleName ? "" : button.AccessibleName); button.Invalidate(); }
+        }
+        for (var i = 0; i < _buttons.Length; i++) _buttons[i].SetBounds(inset, inset + i * item, Math.Max(1, Width - inset * 2), Math.Max(1, item - 2));
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (!_open) return;
+        using var divider = new Pen(WindowTheme.Border);
+        var x = _right ? 0 : Width - 1;
+        e.Graphics.DrawLine(divider, x, 0, x, Height);
+    }
+    protected override void Dispose(bool disposing) { if (disposing) _tips.Dispose(); base.Dispose(disposing); }
+}
+
+internal sealed class EditorRailButton : Button
+{
+    private readonly EditorToolRail _rail;
+    private readonly string _glyph;
+    private readonly UiMotion _motion = new();
+    private readonly Font _labelFont = new(UiFonts.Family, 8f), _iconFont = new("Segoe Fluent Icons", 13f);
+    private double _selection, _hover;
+    private bool _pointer, _pressed;
+    internal EditorTool Tool { get; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal bool Selected { get; private set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal bool Edited { get; private set; }
+
+    internal EditorRailButton(EditorToolRail rail, EditorTool tool, string label, string title, string glyph)
+    {
+        _rail = rail; Tool = tool; _glyph = glyph;
+        Name = "EditorTool" + tool; Text = label; AccessibleName = title; AccessibleRole = AccessibleRole.PageTab;
+        Margin = Padding.Empty; AutoSize = false;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        Describe();
+    }
+    internal void SetSelected(bool selected)
+    {
+        if (Selected == selected) return;
+        Selected = selected; Describe(); Animate();
+        if (IsHandleCreated) AccessibilityNotifyClients(AccessibleEvents.StateChange, -1);
+    }
+    internal void SetEdited(bool edited)
+    {
+        if (Edited == edited) return;
+        Edited = edited; Describe(); Invalidate();
+    }
+    private void Describe() => AccessibleDescription = (Selected ? "Open. Press to hide the tools." : "Show these tools.") + (Edited ? " This clip uses it." : "");
+    internal void Settle() { _motion.Stop(); _selection = Selected ? 1 : 0; _hover = _pointer ? 1 : 0; Invalidate(); }
+    // Every change starts from what is on screen, so rapid switching never jumps.
+    private void Animate()
+    {
+        var selection = _selection; var hover = _hover; double toSelection = Selected ? 1 : 0, toHover = _pointer ? 1 : 0;
+        if (!Visible || !IsHandleCreated) { Settle(); return; }
+        _motion.Start(MotionTokens.FeedbackMs, t => { _selection = selection + (toSelection - selection) * t; _hover = hover + (toHover - hover) * t; Invalidate(); });
+    }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _pointer = true; Animate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _pointer = _pressed = false; Animate(); }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); _pressed = e.Button == MouseButtons.Left; Invalidate(); }
+    protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
+    protected override bool IsInputKey(Keys keys) => keys is Keys.Up or Keys.Down or Keys.Home or Keys.End || base.IsInputKey(keys);
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyData is Keys.Up or Keys.Down or Keys.Home or Keys.End) { _rail.MoveFocus(this, e.KeyData); e.Handled = true; return; }
+        base.OnKeyDown(e);
+    }
+    protected override void OnPaintBackground(PaintEventArgs e) => WindowTheme.PaintCanvas(e.Graphics, this, Parent?.BackColor ?? WindowTheme.Surface);
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; OnPaintBackground(e);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var scale = DeviceDpi / 96f; var face = new RectangleF(.5f, .5f, Width - 1.5f, Height - 1.5f);
+        using var shape = WindowTheme.Round(face, 8 * scale);
+        if (_hover > 0 || _pressed)
+        {
+            using var hover = new SolidBrush(Color.FromArgb((int)((_pressed ? 30 : 16) * Math.Max(_hover, _pressed ? 1 : 0)), WindowTheme.Text));
+            g.FillPath(hover, shape);
+        }
+        if (_selection > 0)
+        {
+            using var fill = new SolidBrush(Color.FromArgb((int)(WindowTheme.AccentSurface.A * _selection), WindowTheme.AccentSurface));
+            g.FillPath(fill, shape);
+        }
+        // A pale or grey accent must not make the open tool fainter than the others.
+        var tile = WindowTheme.Blend(WindowTheme.Surface, Color.FromArgb(255, WindowTheme.AccentSurface), WindowTheme.AccentSurface.A / 255d);
+        var selected = WindowTheme.Contrast(WindowTheme.Accent, tile) >= 4.5 ? WindowTheme.Accent : WindowTheme.Text;
+        var colour = WindowTheme.Blend(WindowTheme.Blend(WindowTheme.Secondary, WindowTheme.Text, _hover * .7), selected, _selection);
+        if (!Enabled) colour = WindowTheme.Blend(colour, WindowTheme.Surface, .55);
+        var icon = (int)Math.Round(20 * scale); var labels = _rail.ShowsLabels;
+        var text = labels ? (int)Math.Ceiling(_labelFont.GetHeight(DeviceDpi)) + 1 : 0;
+        var top = (Height - icon - (labels ? text + (int)(2 * scale) : 0)) / 2;
+        var glyph = new Rectangle((Width - icon) / 2, top, icon, icon);
+        if (!AppIcons.Draw(g, _glyph, glyph, colour))
+            WindowTheme.DrawText(g, _glyph, _iconFont, Rectangle.Inflate(glyph, 4, 4), colour, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, transparentSurface: true);
+        if (labels) WindowTheme.DrawText(g, Text, _labelFont, new Rectangle(0, top + icon + (int)(2 * scale), Width, text), colour,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, transparentSurface: true);
+        if (Edited)
+        {
+            using var dot = new SolidBrush(Enabled ? WindowTheme.Accent : colour); var size = 5 * scale;
+            g.FillEllipse(dot, Width - size - 5 * scale, 5 * scale, size, size);
+        }
+        if (Focused && ShowFocusCues) { using var focus = new Pen(WindowTheme.Accent, 1.5f * scale); g.DrawPath(focus, shape); }
+    }
+    protected override AccessibleObject CreateAccessibilityInstance() => new RailAccessible(this);
+    private sealed class RailAccessible(EditorRailButton owner) : ButtonBaseAccessibleObject(owner)
+    {
+        public override AccessibleStates State => base.State | AccessibleStates.Selectable | (owner.Selected ? AccessibleStates.Selected : 0);
+    }
+    protected override void Dispose(bool disposing) { if (disposing) { _motion.Dispose(); _labelFont.Dispose(); _iconFont.Dispose(); } base.Dispose(disposing); }
+}

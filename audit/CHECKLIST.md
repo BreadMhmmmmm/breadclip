@@ -8,9 +8,12 @@ Status: `[x]` done with evidence, `[~]` partly done, `[ ]` not started, `[!]` bl
 - [x] Isolated UI scanner (`audit/tools/UiAudit`)
 - [x] P1 and log/thumbnail fixes (`41ede35`)
 - [x] First layout, icon and wording fixes (BC-004 to BC-015)
-- [x] Editing pane concepts rendered and compared. **Waiting for the user to choose; do not implement before then**
-- [x] Settings concepts (3) rendered and compared. **Waiting for the user to choose**
-- [x] Customisation concepts (3) rendered and compared. **Waiting for the user to choose**
+- [x] Editing pane concepts rendered and compared. **User chose B (tool rail), 2026-12-07**
+- [x] Settings concepts (3) rendered and compared. **User chose B (cards), 2026-12-07**
+- [x] Customisation concepts (3) rendered and compared. **User chose A (categories with fixed preview), 2026-12-07**
+- [x] Build editing pane B: `editor-rail` check 7/7, suite 98/98, scan of 164 page states clean except 6 small Home/Clips targets. Dark and Light only
+- [ ] Build Settings B
+- [ ] Build Customisation A
 - [ ] Functional inventory: every control, keyboard path, restart persistence
 - [~] Performance: one 30 s live sample only. Packaged start-up, idle, recording, long-run memory and frame times outstanding
 - [ ] Motion: rapid and interrupted use, reduced motion, token/document mismatch (BC-018)

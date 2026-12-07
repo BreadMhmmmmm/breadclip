@@ -1123,15 +1123,11 @@ internal sealed partial class RecorderWindow
                 await _transition.Completion;
             if (IsDisposed || request != _inspectorRequest) return;
             var from = (int)Math.Round(_transition.InspectorWidth ?? _inspectorHost.Width);
-            var toggleFrom=new Rectangle(_editorBody.PointToClient(_inspectorToggle.PointToScreen(Point.Empty)),_inspectorToggle.Size);
-            if(_transition.ToggleLeft is{} movingLeft)toggleFrom.X=(int)Math.Round(movingLeft);
-            var originalGlyph=_transition.ToggleGlyph??_inspectorToggle.Glyph;var originalAngle=_transition.ToggleAngle??0;
             Rectangle Bounds(Control control)=>_editorBody.RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
             var host=_preview.Controls.Find("VideoSurface",true).Single();var transport=_preview.Controls.Find("PreviewTransport",true).Single();
             var frameBefore=Bounds(_previewHost);var videoBefore=Bounds(host);var controlsBefore=Bounds(transport);
             var transportBefore=_preview.CaptureTransport(_editorBody);
             var picture=_preview.DisplayedPictureBounds;picture.Offset(videoBefore.Location);
-            var tabsBefore=editor.PaneTabs.Select(Bounds).ToArray();
             var shareBefore=editor.ShareAction.Visible ? Bounds(editor.ShareAction) : Rectangle.Empty;
             var timelineBefore=Bounds(editor.Timeline);var viewportBefore=Bounds(editor.Timeline.Parent!);
             var cursorBefore=editor.Timeline.CursorBounds(_editorBody);
@@ -1143,12 +1139,11 @@ internal sealed partial class RecorderWindow
             await Task.Yield();
             _editorBody.PerformLayout();_editorWorkspace?.PerformLayout();_previewHost.PerformLayout();_preview.PerformLayout();
             if(expanded){prepareExpanded?.Invoke();_editorBody.PerformLayout();editor.PerformLayout();}
-            var toggle = new Rectangle(_editorBody.PointToClient(_inspectorToggle.PointToScreen(Point.Empty)),_inspectorToggle.Size);
             await _transition.RevealAsync(_editorBody, transition, new PanelSlide(from, _inspectorHost.Width, _inspectorHost.Height,
-                FromRight: _inspectorRight, Toggle: new SlideToggle(toggleFrom, toggle, originalAngle,originalGlyph==_inspectorToggle.Glyph?0:180,_inspectorToggle,originalGlyph),
+                FromRight: _inspectorRight,
                 Inspector:new(frameBefore,Bounds(_previewHost),new(picture,videoBefore,Bounds(host),controlsBefore,Bounds(transport),Rectangle.Empty,
                     _preview.CaptureTransport(_editorBody).Where(pair=>transportBefore.ContainsKey(pair.Key)).Select(pair=>new TransportMotion(pair.Key,transportBefore[pair.Key],pair.Value)).ToArray(),_preview.BackColor),
-                    editor.PaneTabs.Select((tab,i)=>new InspectorTab(tab.Glyph!,tab.Text,tab.Font,editor.SelectedSection==i+1,tabsBefore[i],Bounds(tab),expanded,tab.AccentTint)).ToArray(),
+                    Bounds(editor.Rail),
                     new(timelineBefore,Bounds(editor.Timeline),viewportBefore,Bounds(editor.Timeline.Parent!),
                         editor.Timeline,new(cursorBefore,editor.Timeline.CursorBounds(_editorBody)),toolsBefore,Bounds(timelineTools)),
                     new(shareBefore,editor.ShareAction.Visible ? Bounds(editor.ShareAction) : Rectangle.Empty,editor.ShareAction))),settleNativeVideo:true);
@@ -1182,8 +1177,16 @@ internal sealed partial class RecorderWindow
                 new("DockTimeline",timelineBounds,timelineBounds,0,0,TranslateSnapshot:true),
                 new("DockVideo",videoBefore,videoAfter,videoAfter.Height,0,TranslateSnapshot:true)
             };
-            items.Add(new("DockTools",paneBefore,paneAfter,paneAfter.Height,12,TranslateSnapshot:true,
+            // The rail changes edge, so it crosses the pane instead of jumping at the end.
+            var railWidth=Math.Min(width,editor.Rail.Width+1);var bodyWidth=width-railWidth;
+            Rectangle Part(Rectangle pane,bool right,bool rail)=>new(pane.X+(rail?right?bodyWidth:0:right?0:railWidth),pane.Y,rail?railWidth:bodyWidth,pane.Height);
+            if(!_inspectorExpanded)items.Add(new("DockTools",paneBefore,paneAfter,paneAfter.Height,12,TranslateSnapshot:true));
+            else
+            {
+            items.Add(new("DockTools",Part(paneBefore,_inspectorRight,false),Part(paneAfter,targetRight,false),paneAfter.Height,12,TranslateSnapshot:true,
                 IconTurn:new(move,iconBounds,0,180),SecondaryIconTurn:new(_inspectorToggle,_editorBody.RectangleToClient(_inspectorToggle.RectangleToScreen(_inspectorToggle.ClientRectangle)),0,180)));
+            items.Add(new("DockRail",Part(paneBefore,_inspectorRight,true),Part(paneAfter,targetRight,true),paneAfter.Height,12,TranslateSnapshot:true));
+            }
             await _transition.RevealAsync(_editorBody,version,tools:items,
                 settleNativeVideo:true,commitAfterMotion:()=>{_inspectorRight=targetRight;SettleInspector();_editorBody.PerformLayout();});
             SaveWindowPreferences();
@@ -1199,8 +1202,6 @@ internal sealed partial class RecorderWindow
         if (_editorBody is null || _editor is not { } editor) return;
 
         _inspectorToggle.Text = _inspectorExpanded ? "Hide editing tools" : "Show editing tools";
-        var glyph = _inspectorExpanded ? "\uE76B" : "\uE76C";
-        if (_inspectorToggle.Glyph != glyph) _inspectorToggle.WithIcon(glyph, true);
         if(!_inspectorExpanded)editor.SetPaneExpanded(false);
         _editorWorkspace?.ConfigureInspector(_inspectorHost,_inspectorExpanded,_inspectorRight);
         _inspectorHost.Visible = true;

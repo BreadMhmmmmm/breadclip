@@ -15,7 +15,7 @@ internal sealed partial class PreviewEditor
             case Keys.Control | Keys.Y:
             case Keys.Control | Keys.Shift | Keys.Z: NavigateHistory(1); return true;
             case Keys.Control | Keys.S: _ = SaveAsync(); return true;
-            case Keys.Control | Keys.Shift | Keys.S: _shareButton?.PerformClick(); return true;
+            case Keys.Control | Keys.Shift | Keys.S: CompressRequested?.Invoke(); return true;
             case Keys.Control | Keys.C:
                 try
                 {
@@ -30,7 +30,8 @@ internal sealed partial class PreviewEditor
             case Keys.O: _end.Value = Math.Clamp((decimal)_preview.Position.TotalSeconds,0,_end.Maximum); return true;
             case Keys.Control | Keys.Tab:
             case Keys.Control | Keys.Shift | Keys.Tab:
-                _ = ShowSectionAsync((_requestedSection + (keys.HasFlag(Keys.Shift) ? 3 : 1)) % 4); return true;
+                // Nine rail tools, then the export options.
+                _ = ShowToolAsync((EditorTool)(((int)_requestedTool + 1 + (keys.HasFlag(Keys.Shift) ? 9 : 1)) % 10 - 1)); return true;
         }
         return false;
     }
