@@ -15,7 +15,6 @@ using Point = System.Windows.Point;
 
 namespace InstantReplay.Tray;
 
-internal readonly record struct OnVideoTrack(int Stream, string Name, double Gain);
 internal readonly record struct OnVideoZoom(double X, double Y, double Amount, bool Exists);
 
 // What the on-video tools may read and change. The editor applies its own rules,
@@ -32,20 +31,9 @@ internal interface IOnVideoEdits
     void SetTrim(double start, double end, bool final);
     OnVideoZoom Zoom { get; }
     void SetZoom(double x, double y, double amount);
-    IReadOnlyList<SpeedSection> Speeds { get; }
-    int SelectedSpeed { get; }
-    void SelectSpeed(int index);
-    bool SetSpeed(int index, SpeedSection section);
     IReadOnlyList<ClipMarker> Markers { get; }
     int SelectedMarker { get; }
     void SetMarkers(ClipMarker[] markers, int selected);
-    IReadOnlyList<OnVideoTrack> Tracks { get; }
-    void SetGain(int stream, double gain);
-    IReadOnlyList<SoundEffectClip> Sounds { get; }
-    int SelectedSound { get; }
-    void SelectSound(int index);
-    void MoveSound(int index, double start);
-    void RemoveSound(int index);
     string? FilterAtPlayhead { get; }
     double CaptionPlace { get; }
     void SetCaptionPlace(double place, bool final);
@@ -72,7 +60,7 @@ internal sealed class OnVideoLayer : FrameworkElement, IDisposable
     internal OnVideoLayer(ClipPreview preview, IOnVideoEdits edits)
     {
         Preview = preview; Edits = edits; Focusable = false; ClipToBounds = true;
-        _tools = new OnVideoTool[] { new TrimTool(this), new ZoomLensTool(this), new SpeedTool(this), new FilterWipeTool(this), new PinsTool(this), new AudioOrbitTool(this), new SoundsTool(this), new CaptionTool(this) }
+        _tools = new OnVideoTool[] { new TrimTool(this), new ZoomFrameTool(this), new FilterWipeTool(this), new PinsTool(this), new SoundDropTool(this), new CaptionTool(this) }
             .ToDictionary(tool => tool.Tool);
         foreach (var tool in _tools.Values) _shown[tool.Tool] = new(0, value => { tool.ShownChanged(value); InvalidateVisual(); }, rest: .004);
     }
@@ -176,11 +164,16 @@ internal sealed class OnVideoLayer : FrameworkElement, IDisposable
     { var words = Words(text, size, colour, face); drawing.DrawText(words, new Point(at.X - words.Width / 2, at.Y - words.Height / 2)); }
     private static readonly Brush Glass = Fill(Color.FromArgb(214, 24, 25, 28));
     // A small label that never leaves the video.
+    // While the pane moves the whole picture is drawn larger or smaller; its words keep their size.
+    private double _shownScale = 1; internal double Steady(double length) => length / _shownScale;
+    internal void SetShownScale(double scale) { if (Math.Abs(scale - _shownScale) < .001) return; _shownScale = scale; Refresh(); }
     internal void Label(DrawingContext drawing, string text, Point at, double size = 13)
     {
+        if (_shownScale != 1) drawing.PushTransform(new ScaleTransform(1 / _shownScale, 1 / _shownScale, at.X, at.Y));
         var words = Words(text, size, Brushes.White); var width = words.Width + 20; var height = words.Height + 8;
         var box = new Rect(Math.Clamp(at.X - width / 2, 4, Math.Max(4, ActualWidth - width - 4)), Math.Max(4, at.Y - height / 2), width, height);
         drawing.DrawRoundedRectangle(Glass, null, box, height / 2, height / 2); drawing.DrawText(words, new Point(box.X + 10, box.Y + 4));
+        if (_shownScale != 1) drawing.Pop();
     }
     internal static string Clock(double seconds) => $"{(int)(seconds / 60)}:{seconds % 60:00.0}";
 }

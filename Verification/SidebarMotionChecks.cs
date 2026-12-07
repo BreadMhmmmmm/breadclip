@@ -20,6 +20,14 @@ internal static class SidebarMotionChecks
         Require(result == 0, $"DWM could not report the maximized window's visible frame (HRESULT 0x{result:X8}).");
         return Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
     }
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
+    // Motion runs at the screen's full rate only while the app is in front.
+    private static string ForegroundName()
+    {
+        var window = GetForegroundWindow(); GetWindowThreadProcessId(window, out var process);
+        return window == 0 ? "nothing" : process != (uint)Environment.ProcessId ? "another app" : Control.FromHandle(window) is { } control ? control.GetType().Name : "own window";
+    }
     private static void CheckCardAspectInterpolation()
     {
         using var previewImage = new Bitmap(160, 90);
@@ -937,9 +945,9 @@ internal static class SidebarMotionChecks
                     angles.Zip(angles.Skip(1), (a,b) => expected == UiScale.SidebarCollapsedWidth ? b-a : a-b).All(delta => delta >= -.1),
                     "Sidebar toggle reversed or jittered during uninterrupted motion.");
                 Require(Math.Abs(arrows.Last() - toggle.Left) < 1 && Math.Abs(angles.Last() - (expected == UiScale.SidebarCollapsedWidth ? 180 : 0)) < 1,
-                    "Sidebar toggle did not settle at its scaled destination.");
+                    $"Sidebar toggle did not settle at its scaled destination: {from}->{expected}, arrow {arrows.Last():F2} of {toggle.Left}, angle {angles.Last():F2}, last edges {string.Join(",", edges.TakeLast(4).Select(e => e.ToString("F1")))}, {edges.Count} frames.");
                 var sorted = intervals.Order().ToArray();
-                Console.WriteLine($"Measured sidebar {from}->{expected}: first motion {firstMotion:F1} ms, frames {edges.Count}, p95 {(sorted.Length == 0 ? 0 : sorted[(int)((sorted.Length-1)*.95)]):F1} ms, max {sorted.DefaultIfEmpty().Max():F1} ms, paint {transition.MaximumPaintMilliseconds:F1} ms.");
+                Console.WriteLine($"Measured sidebar {from}->{expected} (in front: {ForegroundName()}): first motion {firstMotion:F1} ms, frames {edges.Count}, p95 {(sorted.Length == 0 ? 0 : sorted[(int)((sorted.Length-1)*.95)]):F1} ms, max {sorted.DefaultIfEmpty().Max():F1} ms, paint {transition.MaximumPaintMilliseconds:F1} ms.");
                 if (strictPacing) Require(sorted.Length >= 8 && sorted.Max() < 50, "Sidebar animation stalled for over 50 ms or missed intermediate frames.");
                 reports.Add($"{window.ClientSize}: sidebar {from}->{expected}, first motion {firstMotion:F1} ms, {edges.Count} samples; p95 {sorted[(int)((sorted.Length-1)*.95)]:F1} ms, maximum {sorted.Max():F1} ms; content edge/viewport synchronized.");
             }
@@ -955,7 +963,7 @@ internal static class SidebarMotionChecks
             void Moved()
             {
                 if (!workspace.PaneMoving) return;
-                var now = Stopwatch.GetTimestamp(); if (previous != 0) gaps.Add(Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds); previous = now; widths.Add(host.Width);
+                var now = Stopwatch.GetTimestamp(); if (previous != 0) gaps.Add(Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds); previous = now; widths.Add((int)Math.Round(workspace.Stage is { Up: true } stage ? stage.Shown : host.Width));
                 if (firstMotion < 0) firstMotion = Stopwatch.GetElapsedTime(requestedAt, now).TotalMilliseconds;
             }
             UiFrameClock.PassiveTick += Moved;

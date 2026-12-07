@@ -84,8 +84,6 @@ internal sealed partial class PreviewEditor
         if (column == _exportTools)
         {
             _sharingPreset.Width=width-8;
-            SizeShareDock(Math.Max(1,width-8));
-            _shareFooter.Width=width;
         }
     }
 }

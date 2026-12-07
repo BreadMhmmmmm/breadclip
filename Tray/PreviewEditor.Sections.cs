@@ -56,18 +56,8 @@ internal sealed partial class PreviewEditor
         layout.Controls.Add(_sectionContent, 0, 2);
         _status.Dock = DockStyle.Top; _status.Margin = new Padding(3, 8, 3, 0); layout.Controls.Add(_status, 0, 3);
         _resetArea.Padding = new(4, 2, 4, 0); _resetArea.Controls.Add(_outputHint);
-        layout.Controls.Add(_shareDock,0,4);layout.Controls.Add(_resetArea,0,5);
-        _shareFooter.ColumnStyles.Add(new(SizeType.Percent,50));
-        _shareFooter.ColumnStyles.Add(new(SizeType.Percent,50));
-        _shareFooter.RowStyles.Add(new(SizeType.Percent,100));
-        _shareAction.Margin=new Padding(0,0,8,0);
-        _shareOutput.Dock=DockStyle.Fill;_shareOutput.Margin=new Padding(8,0,0,0);
-        var videoDetails=new GlassLayout{Name="EditorVideoDetails",Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new(0,0,8,0)};
-        videoDetails.ColumnStyles.Add(new(SizeType.Percent,100));
-        videoDetails.RowStyles.Add(new(SizeType.Absolute,22));videoDetails.RowStyles.Add(new(SizeType.Percent,100));
-        videoDetails.Controls.Add(new GlassLabel{Text="Video details",Dock=DockStyle.Fill,ForeColor=WindowTheme.Secondary},0,0);
-        videoDetails.Controls.Add(_videoDetails,0,1);
-        _shareFooter.Controls.Add(videoDetails,0,0);_shareFooter.Controls.Add(_shareOutput,1,0);
+        _sectionContent.Controls.Add(_shareDock);layout.Controls.Add(_resetArea,0,5);
+
         _resetArea.Visible=false;
         Controls.Add(_sectionMotion); _sectionMotion.BringToFront(); SettleSection((int)ClipToolSection.Video);
         VisibleChanged += (_, _) => { if (!Visible) SettleSection(); };
@@ -80,7 +70,7 @@ internal sealed partial class PreviewEditor
     private async Task InvokeToolAsync(EditorTool tool)
     {
         if (Busy || IsDisposed) return;
-        if (!_paneExpanded) { if (_expandPane is { } expand) await expand(() => SettleTool(tool)); }
+        if (!_paneExpanded) { if (_expandPane is { } expand) { await expand(() => SettleTool(tool)); ToolOpened(tool); } }
         else if (tool == _requestedTool) _paneToggle?.PerformClick();
         else await ShowToolAsync(tool);
     }
@@ -88,9 +78,11 @@ internal sealed partial class PreviewEditor
     {
         if (Busy || IsDisposed || tool == _requestedTool) return;
         if (!_paneExpanded) { SettleTool(tool); prepare?.Invoke(); return; }
+        // The moving pane is a picture, so a tool chosen now joins that movement instead of starting its own.
+        if (PaneMoves?.Invoke() == true && _expandPane is { } join) { await join(() => { SettleTool(tool); prepare?.Invoke(); }); if (!IsDisposed) ToolOpened(tool); return; }
         var request = ++_sectionRequest;
         _requestedTool = tool;
-        _rail.Select(tool);
+        _rail.Select(tool); _toolTitle.Text = EditorToolRail.Tools.First(entry => entry.Tool == tool).Title; _toolTitle.Update();
         foreach(var edge in _sectionEdges)edge.SetMotionActive(true);
         try
         {
@@ -100,6 +92,9 @@ internal sealed partial class PreviewEditor
             try{ApplyTool(tool);prepare?.Invoke();_sectionContent.PerformLayout();}
             finally{_preparingTool=false;}
             await _sectionMotion.RevealAsync(_sectionContent,version);
+            // Its track follows once the pane is still, so that one movement never interrupts the other.
+            await _rail.SelectionMotion;
+            if(!IsDisposed&&request==_sectionRequest)ToolOpened(tool);
         }
         finally
         {
@@ -142,6 +137,7 @@ internal sealed partial class PreviewEditor
         finally { column.ResumeLayout(true); }
         SizeToolColumn(column, ToolColumnWidth(_sectionContent));
         for (var i = 0; i < 4; i++) _sections[i].Visible = i == index;
+        SyncShareDock();
         if (changed && _sections[index].AutoScrollPosition.Y != 0)
             FloatingScrollSurface.UpdateScroll(_sections[index], () => _sections[index].AutoScrollPosition = Point.Empty);
         _toolTitle.Text = EditorToolRail.Tools.First(entry => entry.Tool == tool).Title;

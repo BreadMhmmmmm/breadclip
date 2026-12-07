@@ -51,7 +51,7 @@ internal sealed partial class PreviewEditor
         _zoomPercent.Dock=DockStyle.None;_zoomPercent.Anchor=AnchorStyles.Left|AnchorStyles.Right;_zoomPercent.Margin=Padding.Empty;_zoomAmount.FaderValue=_=>"";
         _frameDetails.AddControl(SliderRow("Zoom",_zoomAmount,_zoomPercent,80),first:true);_frameDetails.AddControl(_magnify,first:true);
         var aspectButtons=new[]{new RoundedButton("Original"),new("16:9"),new("9:16"),new("1:1")};
-        var aspects=StudioChoices("CropAspectChoices",aspectButtons,StudioVideo,index=>_cropAspect.SelectedIndex=index+1);
+        var aspects=StudioChoices("CropAspectChoices",aspectButtons,StudioVideo,index=>ChooseCropShape(index+1));
         // Each card draws the shape it makes, in its real proportions.
         aspects.Height=104;
         for(var i=0;i<aspectButtons.Length;i++)
@@ -79,13 +79,13 @@ internal sealed partial class PreviewEditor
         var zoom = GuidedGroup("Zoom", "\uE8A3", source["Zoom"]);
         var speed = GuidedGroup("Speed", "\uE917", source["Slow motion & speed"]);
         _toolGroups["Zoom"] = zoom; _toolGroups["Slow motion & speed"] = speed;
-        _zoomAction = new("Add zoom", "\uE8A3", StudioVideo) { Name = "GuidedZoom", Detail = "No zoom" };
-        _speedAction = new("Change speed", "\uEC4A", StudioVideo) { Name = "GuidedSpeed", Detail = "1×" };
+        _zoomAction = new("Zoom in here", "\uE8A3", StudioVideo) { Name = "GuidedZoom", Detail = "2 s at the playhead" };
+        _speedAction = new("Slow down here", "\uEC4A", StudioVideo) { Name = "GuidedSpeed", Detail = "2 s at the playhead" };
         _toolGroups["Smoothing"] = zoom;
         _zoomAction.Margin = _speedAction.Margin = new(3, 3, 3, 6); zoom.AddControl(_zoomAction); speed.AddControl(_speedAction);
         _toolGroups["Motion"] = zoom;
-        _zoomAction.Click += (_, _) => OpenGuidedMotion(1);
-        _speedAction.Click += (_, _) => OpenGuidedMotion(2);
+        _zoomAction.Click += (_, _) => AddBlock(1);
+        _speedAction.Click += (_, _) => AddBlock(2);
 
 
         _guidedStyle=GuidedGroup("Filters","\uE71C",[..source["Filters"],.._filterRangeControls]);
@@ -103,45 +103,32 @@ internal sealed partial class PreviewEditor
         _cropAspect.SelectedIndexChanged += (_, _) => SyncGuidedTools();
         SyncGuidedTools();
     }
-    private void OpenGuidedMotion(int lane)
-    {
-        if (!CanEditCreator()) return;
-        var count = lane == 1 ? _zoomRegions.Length : _speedSections.Length;
-        if (count == 0)
-        {
-            var end = Math.Min(_preview.Duration.TotalSeconds, _preview.Position.TotalSeconds + 2);
-            var start = Math.Min(_preview.Position.TotalSeconds, Math.Max(0, end - .1));
-            ChangeTimelineEffect(lane, -1, new(start, end, lane == 1 ? "160%" : "0.5×"));
-        }
-        var toggle = FindForm()?.Controls.Find(lane == 1 ? "ShowZoomTracks" : "ShowSpeedTracks", true).OfType<RoundedButton>().FirstOrDefault();
-        if (toggle is { Emphasized: false }) toggle.PerformClick();
-        var remaining = lane == 1 ? _zoomRegions.Length : _speedSections.Length;
-        if (remaining > 0) Timeline.SelectMotion(lane, 0);
-        OpenTool(lane == 1 ? "Zoom" : "Slow motion & speed");
-    }
-    // With a range selected its own settings are already shown, so there is nothing left to open.
+    // The chosen block's own controls replace the button that adds one.
     private void SyncMotionActions()
     {
-        if (_zoomAction is not null) _zoomAction.Visible = _selectedZoom < 0 || _selectedZoom >= _zoomRegions.Length;
-        if (_speedAction is not null) _speedAction.Visible = _speedList.SelectedIndex < 0;
+        foreach (var (lane, controls) in _blockControls)
+        {
+            var chosen = SelectedBlock(lane) >= 0; if (controls.Count == 0 || _blockShown.TryGetValue(lane, out var shown) && shown == chosen) continue;
+            _blockShown[lane] = chosen; var body = controls[0].Parent; body?.SuspendLayout();
+            foreach (var control in controls) control.Visible = chosen;
+            if (lane == 1 && _zoomAction is not null) _zoomAction.Visible = !chosen; if (lane == 2 && _speedAction is not null) _speedAction.Visible = !chosen;
+            body?.ResumeLayout(true);
+        }
     }
+    private readonly Dictionary<int, bool> _blockShown = [];
     private void SyncGuidedTools()
     {
         if (!_toolGroups.ContainsKey("Crop")) return;
         SyncRailEdits();
         // An empty list or a Remove button with nothing to remove is only noise.
-        _speedList.Visible = _removeSpeed.Visible = _speedSections.Length > 0;
+        _speedList.Visible = _speedSections.Length > 1;
         _markerList.Visible = _removeMarker.Visible = _clipMarkers.Length > 0;
         ((ClipToolList)_speedList).FitItems(); ((ClipToolList)_markerList).FitItems();
-        _removeZoom.Visible = _zoomRegions.Length > 0;
         _drawCrop.Enabled = _preview.CropMode || _preview.Crop != new VideoCrop();
         if (_toolGroups.TryGetValue("Zoom", out var zoomGroup)) zoomGroup.Summary = _zoomRegions.Length == 0 ? "No zoom" : $"{_zoomRegions.Length} ranges";
         if (_toolGroups.TryGetValue("Slow motion & speed", out var speedGroup)) speedGroup.Summary = _speedSections.Length == 0 ? "1×" : $"{_speedSections.Length} ranges";
         if (_guidedStyle is not null) _guidedStyle.Summary = _filters.Length == 0 ? "Original" : $"{_filters.Length} ranges";
         SyncMotionActions();
-        if (_zoomAction is not null) { _zoomAction.Text = _zoomRegions.Length == 0 ? "Add zoom at playhead" : "Edit zoom"; _zoomAction.Detail = _zoomRegions.Length == 0 ? "No zoom" : $"{_zoomRegions.Length} {(_zoomRegions.Length == 1 ? "range" : "ranges")}"; }
-        if (_speedAction is not null) _speedAction.Text = _speedSections.Length == 0 ? "Slow down at playhead" : "Edit speed";
-        if (_speedAction is not null) _speedAction.Detail = _speedSections.Length == 0 ? "1×" : _speedSections.Length == 1 ? $"{_speedSections[0].Rate:0.##}×" : $"{_speedSections.Length} sections";
         if (_guidedHighlights is not null) _guidedHighlights.Summary = $"{_clipMarkers.Length} markers";
         var activeFilter = _selectedFilter >= 0 && _selectedFilter < _filters.Length ? _filters[_selectedFilter].Filter : _filters.Length == 0 ? VideoFilter.Original : _chosenFilter;
         foreach(var tile in _filterTiles)tile.Selected=tile.Filter==activeFilter;

@@ -78,7 +78,8 @@ internal sealed partial class RecorderWindow
     private GlassLayout? _headerLayout;
     private FlowLayoutPanel? _titleRow;
     private FlowLayoutPanel? _editorActionRow;
-    private bool _compactEditorHeader;
+    private int _headerFit = -1;
+    private bool _editorHeader;
     private string _appliedUiScaleKey = "";
 
     private bool _inspectorExpanded = false;
@@ -329,9 +330,9 @@ internal sealed partial class RecorderWindow
                     _shell.RowStyles[1].Height = statusH;
                 _shellStatus.Font = UiScale.Font(10f, minPt: 7.5f);
                 _shellStatus.Invalidate();
-                _root?.Padding = new Padding(UiScale.Px(24, 14), UiScale.Px(20, 12), UiScale.Px(24, 14), UiScale.Px(18, 10));
+                _root?.Padding = RootPadding;
                 _headerLayout?.Padding = new Padding(0, 0, 0, UiScale.Px(6, 3));
-                _titleRow?.MinimumSize = new Size(0, UiScale.Px(44, 32));
+                _titleRow?.MinimumSize = TitleRowSize;
                 _pageTitle.Font = UiScale.Font(24f, FontStyle.Bold, minPt: 17f);
                 ApplyPageUiScale();
                 _recordingToolbar?.PerformLayout();
@@ -502,48 +503,40 @@ internal sealed partial class RecorderWindow
         var navBtnSize = new Size(UiScale.Px(28, 22), UiScale.Px(30, 24));
         _previous.Size = _next.Size = navBtnSize;
 
-        var shareW = UiScale.Scale >= 0.99f
-            ? UiScale.Px(ClipShareButtonWidth, 154)
-            : Math.Max(UiScale.Px(ClipShareButtonWidth, 154),
-                TextRenderer.MeasureText(_quickShare.Text, boldBodyFont).Width + UiScale.Px(46, 40));
-        var hdrH = UiScale.Px(38, 30);
-        _saveEditedHeader.Size = new Size(hdrH, hdrH);
-        _compressHeader.Font = boldBodyFont;
-        _compressHeader.Size = new Size(shareW, hdrH);
-        _quickShare.Font = boldBodyFont;
-        _quickShare.Size = new Size(shareW, hdrH);
+        foreach (var button in new[] { _saveEditedHeader, _compressHeader, _quickShare })
+        {
+            button.Font = boldBodyFont;
+            button.Height = UiScale.Px(34, 30);
+        }
+        _headerFit = -1; UpdateResponsiveEditorHeader();
         _editorControlsBar?.ApplyUiScale();
     }
 
+    // The editor gives its height to the video: its one toolbar row sits close under the title bar.
+    private Padding RootPadding => new(UiScale.Px(24, 14), _editorHeader ? UiScale.Px(6, 4) : UiScale.Px(20, 12), UiScale.Px(24, 14), UiScale.Px(18, 10));
+    private Size TitleRowSize => new(0, _editorHeader ? UiScale.Px(38, 32) : UiScale.Px(44, 32));
+
+    // Everything stays on one row. As space runs out the video details go first (Export also
+    // lists them), then Save and Compress shorten to their icons, then Share.
     private void UpdateResponsiveEditorHeader()
     {
         if (_headerLayout is null || _titleRow is null || _editorActionRow is null) return;
-        var compact = _activePage == _editorPage && ClientSize.Width < UiScale.DevPx(1200);
-        if (_compactEditorHeader == compact) return;
-        _compactEditorHeader = compact;
-        var heading = _titleRow.Parent!;
-        _headerLayout.SuspendLayout();
-        try
-        {
-            if (compact)
-            {
-                _headerLayout.SetCellPosition(heading, new TableLayoutPanelCellPosition(0, 0));
-                _headerLayout.SetColumnSpan(heading, 3);
-                _headerLayout.SetCellPosition(_editorActionRow, new TableLayoutPanelCellPosition(0, 1));
-                _headerLayout.SetColumnSpan(_editorActionRow, 3);
-                _editorActionRow.Anchor = AnchorStyles.Right;
-            }
-            else
-            {
-                _headerLayout.SetColumnSpan(heading, 1);
-                _headerLayout.SetCellPosition(_editorActionRow, new TableLayoutPanelCellPosition(1, 0));
-                _headerLayout.SetColumnSpan(_editorActionRow, 1);
-                _editorActionRow.Anchor = AnchorStyles.Left;
-            }
-        }
-        finally { _headerLayout.ResumeLayout(true); }
+        var editing = _activePage == _editorPage;
+        if (_editorHeader != editing) { _editorHeader = editing; _headerFit = -1; _titleRow.MinimumSize = TitleRowSize; _root?.Padding = RootPadding; }
+        if (!editing) return;
+        static int Across(Control control) => control.GetPreferredSize(Size.Empty).Width + control.Margin.Horizontal;
+        var room = _headerLayout.ClientSize.Width - _headerLayout.Padding.Horizontal - UiScale.Px(16, 10); if (room < 100) return;
+        var title = Across(_back) + Across(_pageTitle) + _clipNavigation.Width + _clipNavigation.Margin.Horizontal;
+        var details = _editor?.CompactVideoDetails; var about = details is null ? 0 : Across(details);
+        RoundedButton[] quiet = [_saveEditedHeader, _compressHeader]; int Width(bool shortQuiet, bool shortShare) => quiet.Sum(b => b.FinalActionWidth(shortQuiet)) + _quickShare.FinalActionWidth(shortShare) + _quickShare.Margin.Horizontal;
+        var fit = title + about + Width(false, false) <= room ? 0 : title + Width(false, false) <= room ? 1 : title + Width(true, false) <= room ? 2 : 3;
+        if (details is not null && details.Visible != (fit == 0)) details.Visible = fit == 0;
+        if (_headerFit == fit) return; _headerFit = fit;
+        _editorActionRow.SuspendLayout();
+        foreach (var button in quiet) { button.Short = fit >= 2; button.Width = button.FinalActionWidth(fit >= 2); }
+        _quickShare.Short = fit >= 3; _quickShare.Width = _quickShare.FinalActionWidth(fit >= 3);
+        _editorActionRow.ResumeLayout(true);
     }
-
     private Rectangle[] PreferenceSidebarStrips(Control page, int sidebarWidth)
     {
         var pageBounds = _shell.RectangleToClient(page.RectangleToScreen(page.ClientRectangle));
@@ -1131,21 +1124,20 @@ internal sealed partial class RecorderWindow
                 prepareExpanded?.Invoke(); editor.PerformLayout();
             }
             else editor.BeginPaneClose();
-            await workspace.SpringInspector(expanded, velocity);
-            if (IsDisposed || _inspectorExpanded || workspace.PaneMoving) return;
-            editor.SetPaneExpanded(false); PlaceInspectorContent();
+            await workspace.SpringInspector(expanded, velocity, prepareExpanded is not null);
         }
         catch (Exception error) { if (!IsDisposed) { SettleInspector(); ReportError("inspector_transition_failed", error); } }
     }
     private void BeginInspectorDrag()
     {
         if (_editor is not { } editor) return;
-        editor.SettleSection(); editor.ShowPaneContent(true); PlaceInspectorContent();
+        editor.SettleSection(); editor.ShowPaneContent(true); PlaceInspectorContent(); _editorWorkspace?.RaiseStage();
     }
     // The settings keep their open width while the edge moves across them.
     private void PlaceInspectorContent()
     {
         if (_editor is not { } editor) return;
+        if (_editorWorkspace is { OpenPaneWidth: > 0 } sized) editor.OpenWidth = sized.OpenPaneWidth;
         var width = editor.PaneContentVisible && _editorWorkspace is { } workspace ? Math.Max(workspace.OpenPaneWidth, 1) : _inspectorHost.Width;
         editor.SetBounds(_inspectorRight ? _inspectorHost.Width - width : 0, 0, width, _inspectorHost.Height);
     }

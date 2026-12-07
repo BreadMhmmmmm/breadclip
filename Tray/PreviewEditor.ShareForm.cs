@@ -41,12 +41,14 @@ internal sealed partial class PreviewEditor
     private readonly Font _shareTitleFont=new(UiFonts.Family,10,FontStyle.Bold);
     private readonly NavigationSidebar _shareQualityChoice=new(horizontal:true){Name="ShareQualityChoice",Segmented=true,Height=51,Width=312,Margin=new(3,2,3,8)};
     private readonly RoundedButton[] _shareQualityButtons=[new("480p"),new("720p"),new("1080p"),new("1440p"),new("2160p")];
-    private readonly GlassLayout _shareFitRow=new(){ColumnCount=2,RowCount=1,Height=32,Width=312,Margin=new(3,8,3,0)};
     private readonly Label _shareFitHint=Copy("Quality adjusts to your limit.");
     private readonly ShareOutputSummary _shareOutput=new(){Width=312,Height=100,Margin=new(3,12,3,10)};
     private bool _shareFormReady,_deferShareModeSelection;
     private readonly Label _nativeQuality=Copy("Original resolution and frame rate");
     private readonly Label _sourceCeiling=Copy("Source maximum");
+    private GlassLayout _shareLimitRow=null!; // Set by BuildShareForm.
+    private static GlassLabel ExportLabel(string text)=>new(){Text=text,AutoSize=false,Width=340,Height=22,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
+    internal bool SharesToDiscord=>ShareMode==0;
     private bool NativeShare=>(_sharingPreset.SelectedItem as SharingPreset)?.Native==true;
     private int _shareFrameRate=60;
     internal SharingPreset ShareOptions => (_sharingPreset.SelectedItem as SharingPreset??_context.Creator.ActivePreset) with
@@ -63,54 +65,33 @@ internal sealed partial class PreviewEditor
     {
         _sharingPreset.FormattingEnabled=true;
         _sharingPreset.Format+=(_,args)=>{if(args.ListItem is SharingPreset p)args.Value=p.DisplayName;};
-        _shareModes[0].WithIcon("\uE95E");_shareModes[1].WithIcon("\uE7F4");_shareModes[2].WithIcon("\uE713");
-        foreach(var mode in _shareModes)mode.StackedIcon=true;
+        _shareModes[0].WithIcon("\uE95E");_shareModes[1].WithIcon("\uE7F4");_shareModes[2].WithIcon("\uE9E9");
         _shareModeChoice=StudioChoices("SharePresetMode",_shareModes,StudioPreset,index=>
         { if(!Busy)_ = ChangeShareModeAsync(index); });
-        _shareModes[1].AccentTint=WindowTheme.Accent;_shareModes[0].AccentTint=DiscordBrand.Blurple;_shareModes[2].AccentTint=Color.FromArgb(84,181,181);
         _shareModes[0].IconPainter=(graphics,bounds,_)=>DiscordBrand.DrawTrackIcon(graphics,bounds);
-        var presetHost=new GlassLayout{Name="SharePresetChoices",ColumnCount=1,RowCount=1,Width=340,Height=72,Margin=new Padding(0,4,0,6)};
-        presetHost.ColumnStyles.Add(new(SizeType.Percent,100));presetHost.RowStyles.Add(new(SizeType.Percent,100));
-        _shareModeChoice.Dock=DockStyle.Fill;_shareModeChoice.Margin=Padding.Empty;
-        presetHost.Controls.Add(_shareModeChoice,0,0);
-        _exportTools.Controls.Add(StudioGroup(_exportTools,"Preset","\uE8B7",StudioPreset,[presetHost]));
+        _shareModeChoice.Height=54;
+        _exportTools.Controls.Add(GuidedGroup("Preset","\uE8B7",[_shareOutput,_shareModeChoice]));
         for(var i=0;i<_shareQualityButtons.Length;i++)
         {
-            var index=i;var button=_shareQualityButtons[i];button.AccentTint=StudioResolution;button.Name="ShareQuality"+i;button.StackedIcon=true;button.NavigationStyle=true;button.AutoSize=false;button.MinimumSize=Size.Empty;
+            var index=i;var button=_shareQualityButtons[i];button.Name="ShareQuality"+i;button.NavigationStyle=true;button.AutoSize=false;button.MinimumSize=Size.Empty;
             button.Click+=(_,_)=>_presetQuality.SelectedIndex=index;_shareQualityChoice.Controls.Add(button);
         }
-        _shareQualityChoice.Height=62;
-        _shareResolutionValue.Font=_studioValueFont;
+        _shareQualityChoice.Height=44;
+        // The value model behind the choices; the choices are what is shown.
         _shareResolution.ValueChanged+=(_,_)=>{if(_presetQuality.SelectedIndex!=_shareResolution.Value)_presetQuality.SelectedIndex=_shareResolution.Value;};
-        var resolutionRow=new GlassLayout{ColumnCount=1,RowCount=2,Height=96,Width=340,Margin=new(0,4,0,10)};
-        resolutionRow.ColumnStyles.Add(new(SizeType.Percent,100));
-        resolutionRow.RowStyles.Add(new(SizeType.Absolute,28));resolutionRow.RowStyles.Add(new(SizeType.Percent,100));
-        _shareResolution.Dock=_shareQualityChoice.Dock=DockStyle.Fill;
-        resolutionRow.Controls.Add(_shareResolution,0,0);resolutionRow.Controls.Add(_shareQualityChoice,0,1);
-        var resolution=StudioGroup(_exportTools,"Resolution","\uE7F4",StudioResolution,[resolutionRow,_nativeQuality,_sourceCeiling]);
-        resolution.SetHeaderValue(_shareResolutionValue);
-        _exportTools.Controls.Add(resolution);
+        _exportTools.Controls.Add(GuidedGroup("Resolution","\uE7F4",[ExportLabel("Resolution"),_shareQualityChoice,_sourceCeiling]));
+        _sourceCeiling.ForeColor=_nativeQuality.ForeColor=WindowTheme.Secondary;
         _shareFrameChoice=StudioChoices("ShareFrameRate",_shareFrameButtons,StudioCompression,index=>{_shareFrameRate=index==0?30:60;RefreshShareSummary();});
-        var rateLabel=Copy("Frame rate");
-        _shareFitRow.ColumnStyles.Add(new(SizeType.Percent,100));_shareFitRow.ColumnStyles.Add(new(SizeType.Absolute,48));
-        _shareFitRow.Controls.Add(StudioLabel("Fit size limit"),0,0);
-        _presetDiscord.AccentTint=StudioCompression;_presetDiscord.ToggleStyle=true;_presetDiscord.AutoSize=false;_presetDiscord.Text="";_presetDiscord.Name="FitUploadLimit";_presetDiscord.AccessibleName="Fit the Discord upload limit";_presetDiscord.Dock=DockStyle.Fill;_presetDiscord.Margin=Padding.Empty;
-        _shareFitRow.Controls.Add(_presetDiscord,1,0);
-        _presetLimit.Name="ShareCompressionLimit";
-        var limit=StudioRow(StudioLabel("Size · MB"),_presetLimit);
-        var rate=new GlassLayout{ColumnCount=1,RowCount=2,Width=340,Height=72,Margin=Padding.Empty};
-        var limits=new GlassLayout{ColumnCount=1,RowCount=2,Width=340,Height=72,Margin=Padding.Empty};
-        foreach(var stack in new[]{rate,limits})
-        {
-            stack.ColumnStyles.Add(new(SizeType.Percent,100));
-            stack.RowStyles.Add(new(SizeType.Absolute,32));stack.RowStyles.Add(new(SizeType.Percent,100));
-        }
-        rateLabel.Dock=_shareFrameChoice.Dock=limit.Dock=_shareFitRow.Dock=DockStyle.Fill;
-        rateLabel.Margin=_shareFrameChoice.Margin=limit.Margin=_shareFitRow.Margin=Padding.Empty;
-        rate.Controls.Add(rateLabel,0,0);rate.Controls.Add(_shareFrameChoice,0,1);
-        limits.Controls.Add(limit,0,0);limits.Controls.Add(_shareFitRow,0,1);
-        var compression=StudioGroup(_exportTools,"Compression","\uE9E9",StudioCompression,[new EditorToolPair("CompressionRateAndLimit",rate,limits)]);
-        _exportTools.Controls.Add(compression);
+        _shareFrameChoice.Height=44;
+        // Choosing Discord or Custom decides this; the switch itself is not shown.
+        _presetDiscord.Name="FitUploadLimit";_presetDiscord.Visible=false;
+        _presetLimit.Name="ShareCompressionLimit";_presetLimit.AccessibleName="Largest file in megabytes";
+        _shareLimitRow=StudioRow(StudioLabel("Largest file, in MB"),_presetLimit,112,40);
+        _exportTools.Controls.Add(GuidedGroup("Compression","\uE9E9",[ExportLabel("Frame rate"),_shareFrameChoice,_shareLimitRow]));
+        // Each name belongs to the choice under it.
+        foreach(var group in _exportTools.Controls.OfType<EditorToolGroup>())foreach(var label in group.BodyControls.OfType<GlassLabel>().Where(label=>label.Height==22&&!label.AutoSize))label.Margin=new(3,14,3,3);
+        _exportTools.Controls.Add(_nativeQuality);_nativeQuality.Text="Keeps the clip's own resolution and frame rate.";
+        _exportTools.Controls.Add(_presetDiscord);
         _shareFitHint.Visible=false;
         _presetQuality.Visible=false;_sharingPreset.Visible=false;
         _exportTools.Controls.Add(_presetQuality);_exportTools.Controls.Add(_sharingPreset);
@@ -155,7 +136,7 @@ internal sealed partial class PreviewEditor
         for(var i=0;i<_shareQualityButtons.Length;i++)
         {
             var available=i<=MaximumShareQuality;var button=_shareQualityButtons[i];
-            button.Enabled=available;button.WithIcon(available?"\uE7F4":"\uE72E");button.AutoSize=false;button.MinimumSize=Size.Empty;
+            button.Enabled=available;
             button.AccessibleDescription=available?"Choose output resolution":$"Unavailable. Source maximum {_preview.SourceSize.Height}p.";
         }
         _shareResolution.Maximum=4;_shareResolution.SelectableMaximum=MaximumShareQuality;
@@ -174,13 +155,13 @@ internal sealed partial class PreviewEditor
         _outputHint.Text = _preview.LoadedPath is null ? "Open a clip to share" :
             $"MP4 · {(options.Native ? "Native" : "up to " + ((CompressionQuality)options.Quality).Profile().Height + "p")} · {CurrentEdit.OutputSeconds:0.#} s";
         _sharingPreset.Enabled=!Busy;
-        _shareQualityChoice.Visible=!options.Native;_nativeQuality.Visible=options.Native;_shareFitRow.Visible=!options.Native;
+        _nativeQuality.Visible=options.Native;_shareLimitRow.Visible=!options.Native&&!options.Discord;SyncShareDock();
         _presetDiscord.Enabled=_shareQualityChoice.Enabled=!Busy&&!options.Native;
         _presetLimit.Enabled=!Busy&&!options.Discord&&!options.Native;
         var sourceFps=_preview.PreviewFrameRate;
         var fps=options.Native?sourceFps:Math.Min(sourceFps>0?sourceFps:options.FrameRate,options.FrameRate);
         var height=options.Native?_preview.SourceSize.Height:Math.Min(_preview.SourceSize.Height,((CompressionQuality)options.Quality).Profile().Height);
-        _shareOutput.SetProfile($"{height}p · {fps:0.##} FPS");
+        _shareOutput.SetProfile(_preview.LoadedPath is null?"Open a clip to see its size":$"{height}p · {fps:0.##} FPS · {CurrentEdit.OutputSeconds:0.#} s",options.Native?"Full quality":$"of {(options.Discord?20:options.LimitMb):0.#} MB",options.Discord?DiscordBrand.Blurple:EditorToolRail.Tint(EditorTool.Export),!options.Native);
         _videoDetails.Text=_preview.LoadedPath is null?"Open a clip":$"{_preview.SourceSize.Width} × {_preview.SourceSize.Height}\n{sourceFps:0.##} FPS · {_preview.Duration.TotalSeconds:0.#} s";
         if(options.Native)
         {

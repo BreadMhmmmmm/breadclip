@@ -16,6 +16,25 @@ internal static class AppIcons
         graphics.Restore(state);
     }
 
+    // A window with its tool side filled in: the side the tools would move to.
+    internal static void DrawDockSide(Graphics graphics,Rectangle bounds,Color color,bool right)
+    {
+        var state=graphics.Save();graphics.SmoothingMode=SmoothingMode.AntiAlias;
+        var s=Math.Min(bounds.Width,bounds.Height)/24f;graphics.TranslateTransform(bounds.X+(bounds.Width-24*s)/2,bounds.Y+(bounds.Height-24*s)/2);graphics.ScaleTransform(s,s);
+        using var pen=new Pen(color,1.8f);using var frame=WindowTheme.Round(new RectangleF(2.5f,4.5f,19,15),3.6f);graphics.DrawPath(pen,frame);
+        using var side=WindowTheme.Round(new RectangleF(right?14:5,7,5,10),1.4f);using var fill=new SolidBrush(color);graphics.FillPath(fill,side);
+        graphics.Restore(state);
+    }
+    // Start again: an open circle that turns back on itself.
+    internal static void DrawStartOver(Graphics graphics,Rectangle bounds,Color color)
+    {
+        var state=graphics.Save();graphics.SmoothingMode=SmoothingMode.AntiAlias;
+        var s=Math.Min(bounds.Width,bounds.Height)/24f;graphics.TranslateTransform(bounds.X+(bounds.Width-24*s)/2,bounds.Y+(bounds.Height-24*s)/2);graphics.ScaleTransform(s,s);
+        using var pen=new Pen(color,1.9f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+        graphics.DrawArc(pen,4,4.5f,16,16,-140,290);graphics.DrawLines(pen,[new PointF(5.2f,3.2f),new(5.6f,8.2f),new(10.6f,7.8f)]);
+        graphics.Restore(state);
+    }
+
     internal const string RecordingFilm="\uF105",RecordingHistory="\uF106",SaveReplay="\uF107";
     internal const string Typeface = "\uF109";
     internal const string BreadSlice = "\uF108";
@@ -287,8 +306,8 @@ internal static class AppIcons
                 case '\uE8C6': Circle(3,15,5); Circle(15,15,5); Line(7,16,18,3); Line(17,16,6,3); break;
                 case '\uE70F': Line(4,16,16,4,20,8,8,20,3,21,4,16,8,20); break;
                 case '\uE74D': Line(3,6,21,6); Line(6,6,7,21,17,21,18,6); Line(9,6,9,3,15,3,15,6); Line(10,10,10,17); Line(14,10,14,17); break;
-                case '\uE7A7': Line(9,5,3,11,9,17);g.DrawBezier(pen,3,11,20,7,22,14,20,20);break;
-                case '\uE7A6': Line(15,5,21,11,15,17);g.DrawBezier(pen,21,11,4,7,2,14,4,20);break;
+                case '\uE7A7': Line(8,4.5f,3.5f,9,8,13.5f);Line(4,9,14.5f,9);g.DrawArc(pen,9.5f,9,10,10,-90,180);Line(14.5f,19,9,19);break;
+                case '\uE7A6': Line(16,4.5f,20.5f,9,16,13.5f);Line(20,9,9.5f,9);g.DrawArc(pen,4.5f,9,10,10,90,180);Line(9.5f,19,15,19);break;
                 case '\uE75C': Line(4,13,14,3,22,11,12,21,8,21,4,17,4,13);Line(9,8,17,16);Line(12,21,22,21);break;
                 case '\uE740': case '\uE73F': case '\uE95B': Line(4,9,4,3,10,3); Line(14,3,20,3,20,9); Line(20,15,20,21,14,21); Line(10,21,4,21,4,15); break;
                 case '\uE1D6': case '\uE720': case '\uE7F3': Rect(9,3,6,12,3); g.DrawArc(pen,6,7,12,12,0,180); Line(12,19,12,22,8,22,16,22); break;

@@ -9,8 +9,8 @@ internal sealed partial class PreviewEditor
             Tint(group,EditorToolRail.Tint(EditorTool.Export));
         }
         _shareModes[0].AccentTint=DiscordBrand.Blurple;
-        _shareModes[1].AccentTint=_export.AccentTint=EditorToolRail.Tint(EditorTool.Export);
-        _shareModes[2].AccentTint=Color.FromArgb(84,181,181);
+        _shareModes[1].AccentTint=_shareModes[2].AccentTint=_export.AccentTint=EditorToolRail.Tint(EditorTool.Export);
+        SyncStudioShare();SyncShareDock();
         // A tool has one colour in the rail, its settings and on the video. Tracks keep their timeline colour.
         foreach(var column in new[]{_tools,_audioTools,_captionTools})
             foreach(var group in column.Controls.OfType<EditorToolGroup>())

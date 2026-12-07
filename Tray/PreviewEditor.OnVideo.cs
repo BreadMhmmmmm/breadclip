@@ -18,7 +18,7 @@ internal sealed partial class PreviewEditor : IOnVideoEdits
     private void BuildOnVideo()
     {
         _preview.MediaLoaded += () => { _frameHidden = false; SyncOnVideo(); };
-        _preview.MediaReleased += () => { _film = []; _onVideo?.SetFilm(_film); _onVideo?.Get<AudioOrbitTool>().Reset(); SyncOnVideo(); };
+        _preview.MediaReleased += () => { _film = []; _onVideo?.SetFilm(_film); SyncOnVideo(); };
         _preview.PlayingChanged += SyncOnVideo; BusyChanged += SyncOnVideo;
         // A finished drawing, Esc or a chosen zoom shows the cropped result instead of the frame.
         _preview.CropChanged += _ => { if (_frameShown && !Busy && !_preview.CropMode) { _frameShown = false; _frameHidden = true; } };
@@ -84,25 +84,15 @@ internal sealed partial class PreviewEditor : IOnVideoEdits
         if (index >= 0) changed = _zoomRegions[index] with { X = x, Y = y, Zoom = amount };
         else
         {
-            // The first gesture adds two seconds of zoom at the playhead, up to the next range.
-            var limit = _zoomRegions.Select(range => range.Start).Where(start => start > _preview.Position.TotalSeconds).DefaultIfEmpty(_preview.Duration.TotalSeconds).Min();
-            var start = Math.Min(_preview.Position.TotalSeconds, Math.Max(0, _preview.Duration.TotalSeconds - .1)); var end = Math.Min(limit, start + 2);
-            changed = new(start, end, amount, x, y, _newSmoothIn, _newSmoothOut);
+            // The first gesture adds two seconds of zoom at the playhead, or in the next free space.
+            if (FreeSpace(1, _preview.Position.TotalSeconds, 2) is not { } space) { _status.Text = "There is no room left for another zoom."; return; }
+            changed = new(space.Start, space.End, amount, x, y, _newSmoothIn, _newSmoothOut);
         }
         var zooms = (index < 0 ? _zoomRegions.Append(changed) : _zoomRegions.Select((range, i) => i == index ? changed : range)).OrderBy(range => range.Start).ToArray();
         if (!TryEffects(zooms, _speedSections, _filters)) return;
-        _selectedZoom = Array.IndexOf(zooms, changed); SyncSelectedMotionFields();
+        _selectedZoom = Array.IndexOf(zooms, changed); Timeline.SelectMotion(1, _selectedZoom, quiet: true); SyncSelectedMotionFields();
     }
 
-    IReadOnlyList<SpeedSection> IOnVideoEdits.Speeds => _speedSections;
-    int IOnVideoEdits.SelectedSpeed => _speedList.SelectedIndex;
-    void IOnVideoEdits.SelectSpeed(int index) { if (index < _speedList.Items.Count) _speedList.SelectedIndex = index; }
-    bool IOnVideoEdits.SetSpeed(int index, SpeedSection section)
-    {
-        var speeds = (index < 0 ? _speedSections.Append(section) : _speedSections.Select((value, i) => i == index ? section : value)).OrderBy(value => value.Start).ToArray();
-        if (!TryEffects(_zoomRegions, speeds, _filters)) return false;
-        _speedList.SelectedIndex = Array.IndexOf(speeds, section); SyncSelectedMotionFields(); return true;
-    }
 
     IReadOnlyList<ClipMarker> IOnVideoEdits.Markers => _clipMarkers;
     int IOnVideoEdits.SelectedMarker => _markerList.SelectedIndex;
@@ -113,32 +103,13 @@ internal sealed partial class PreviewEditor : IOnVideoEdits
         _markerList.SelectedIndex = selected < _markerList.Items.Count ? selected : -1;
     }
 
-    IReadOnlyList<OnVideoTrack> IOnVideoEdits.Tracks
-    {
-        get
-        {
-            if (_waveforms is not { } data) return [];
-            var gains = Timeline.TrackGains; return data.Tracks.Select(track => new OnVideoTrack(track.Stream, track.Name, gains.GetValueOrDefault(track.Stream, track.DefaultGain))).ToArray();
-        }
-    }
-    void IOnVideoEdits.SetGain(int stream, double gain) { if (CanEditCreator()) Timeline.SetTrackGain(stream, Math.Clamp(gain, 0, 4)); }
 
-    IReadOnlyList<SoundEffectClip> IOnVideoEdits.Sounds => _soundEffects;
-    int IOnVideoEdits.SelectedSound => _selectedSound;
     private void SelectSound(int index)
     {
         _selectedSound = index; if (index < 0 || index >= _soundEffects.Length) return;
         var syncing = _syncingMotionFields; _syncingMotionFields = true;
         try { _soundGain.Value = (int)Math.Round(_soundEffects[index].Gain * 100); } finally { _syncingMotionFields = syncing; }
     }
-    void IOnVideoEdits.SelectSound(int index) => SelectSound(index);
-    void IOnVideoEdits.MoveSound(int index, double start)
-    {
-        if (!CanEditCreator() || index < 0 || index >= _soundEffects.Length) return;
-        var sound = _soundEffects[index]; ChangeSound(index, new(start, start + sound.Duration, sound.Asset.Name));
-        SelectSound(Array.FindIndex(_soundEffects, clip => ReferenceEquals(clip.Asset, sound.Asset) && Math.Abs(clip.Start - start) < .001));
-    }
-    void IOnVideoEdits.RemoveSound(int index) { if (CanEditCreator()) ChangeSound(index, null); }
 
     string? IOnVideoEdits.FilterAtPlayhead
     {

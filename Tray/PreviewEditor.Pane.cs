@@ -16,7 +16,7 @@ internal sealed partial class PreviewEditor
         }
         ResizeText(this);
         _toolTitle.Font=_toolTitleFont;
-        if(_shareButton is {} share)share.Font=_sectionFont;
+        if(_shareButton is {} share)share.Font=_export.Font=_compactBoldFont;
         _inspectorLayout.RowStyles[0].Height=56;
         _inspectorLayout.RowStyles[1].Height=_inspectorLayout.RowStyles[5].Height=_inspectorLayout.RowStyles[6].Height=0;
         _shareResolutionValue.Font=_studioValueFont;
@@ -35,6 +35,8 @@ internal sealed partial class PreviewEditor
     private Button? _paneToggle;
     private Button? _shareButton;
     private Func<Action?,Task>? _expandPane;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal Func<bool>? PaneMoves{get;set;}
     private bool _paneExpanded=true, _paneRight;
 
     private readonly GlassFlow _editorHistory = new() { Name = "EditorHistory", AccessibleName = "Edit history", Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
@@ -52,10 +54,11 @@ internal sealed partial class PreviewEditor
         _moveTools.WithIcon("", true); _moveTools.Click += async (_, _) => await movePane();
         foreach (var button in new[] { _undo, _redo, _resetEdits, _moveTools, (RoundedButton)toggle })
         {
-            button.Dock = DockStyle.None; button.Anchor = AnchorStyles.None; button.Borderless = true; button.RaisedSurface = false;
-            button.AutoSize = false; button.MinimumSize = Size.Empty; button.Size = new(30, 30); button.Margin = new Padding(1);
+            button.Dock = DockStyle.None; button.Borderless = button.RaisedSurface = false; button.AutoSize = false; button.MinimumSize = Size.Empty;
+            button.Anchor = AnchorStyles.Right; button.Margin = Padding.Empty;
         }
-        _editorHistory.Padding = new Padding(0, 12, 0, 0);
+        _undo.Capsule = _moveTools.Capsule = 1; _redo.Capsule = ((RoundedButton)toggle).Capsule = 2; _resetEdits.Capsule = 3; _resetEdits.CapsuleLabel = "Reset";
+        _resetEdits.IconPainter = AppIcons.DrawStartOver; _moveTools.IconPainter = (g, b, c) => AppIcons.DrawDockSide(g, b, c, !_paneRight);
         _editorHistory.Controls.AddRange([_undo, _redo, _resetEdits]);
         _inspectorHeader.Controls.Add(_toolTitle, 0, 0); _inspectorHeader.Controls.Add(_editorHistory, 1, 0);
         _inspectorHeader.Controls.Add(_moveTools, 2, 0); _inspectorHeader.Controls.Add(toggle, 3, 0);
@@ -76,6 +79,8 @@ internal sealed partial class PreviewEditor
         ShowPaneContent(expanded);
     }
     // The settings stay drawn while the pane slides shut, and are ready before it opens.
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)] internal int OpenWidth{get=>_openWidth;set{if(_openWidth==value)return;_openWidth=value;LayoutPane();}}
+    private int _openWidth=ExpandedWidth;
     internal bool PaneContentVisible=>_inspectorLayout.Visible;
     internal void ShowPaneContent(bool visible)
     {
@@ -89,12 +94,11 @@ internal sealed partial class PreviewEditor
         _moveTools.Text = right ? "Move tools left" : "Move tools right";
         _moveTools.AccessibleDescription = "Move the editing tools and reflow the video workspace.";
         _moveTools.WithIcon(right ? "" : "", true);
-        _moveTools.MinimumSize = Size.Empty; _moveTools.Size = new(30, 30);
+        _moveTools.MinimumSize = Size.Empty;
         if (_paneToggle is RoundedButton toggle)
         {
             toggle.WithIcon(right ? "" : "", true);
-            toggle.IconPainter=(g,b,c)=>AppIcons.DrawPaneToggle(g,b,c,toggle.Glyph??"");
-            toggle.MinimumSize = Size.Empty; toggle.Size = new(30, 30);
+            toggle.MinimumSize = Size.Empty;
         }
         LayoutPane();
     }
@@ -102,10 +106,24 @@ internal sealed partial class PreviewEditor
     private void LayoutPane()
     {
         var scale=DeviceDpi/96d;int Px(double value)=>(int)Math.Round(value*scale);
-        var rail=_inspectorLayout.Visible?Math.Min(ClientSize.Width,Px(EditorToolRail.WidthFor((int)Math.Round(ClientSize.Width/scale)))):ClientSize.Width;
+        // The settings always keep their open size, so showing them lays nothing out again.
+        var open=Math.Max(OpenWidth,1);var rail=Math.Min(ClientSize.Width,Px(EditorToolRail.WidthFor((int)Math.Round(open/scale))));
         _rail.SetBounds(_paneRight?ClientSize.Width-rail+1:1,1,Math.Max(1,rail-3),Math.Max(1,ClientSize.Height-3));
+        LayoutHeader(open-rail,Px);
         // The tool column already reserves a scroll gutter on its right.
-        Padding=_paneRight?new(Px(14),Px(2),rail+Px(2),Px(8)):new(rail+Px(14),Px(2),Px(4),Px(8));
+        var left=_paneRight?Px(14):rail+Px(14);var right=_paneRight?rail+Px(2):Px(4);
+        _inspectorLayout.SetBounds(left,Px(2),Math.Max(1,open-left-right),Math.Max(1,ClientSize.Height-Px(10)));
+    }
+    // Reset keeps its word while there is room for it beside the tool's name.
+    private void LayoutHeader(int width,Func<double,int> px)
+    {
+        if(_inspectorHeader.ColumnStyles.Count<4)return;
+        int side=px(36),height=px(32),reset=width>px(410)?px(84):side,gap=px(8);
+        var row=(int)_inspectorLayout.RowStyles[0].Height;
+        _undo.Size=_redo.Size=_moveTools.Size=new(side,height);if(_paneToggle is {} toggle)toggle.Size=new(side,height);
+        _resetEdits.Size=new(reset,height);_resetEdits.Margin=new(gap,0,0,0);_editorHistory.Padding=new(0,Math.Max(0,(row-height)/2),0,0);
+        _inspectorHeader.ColumnStyles[1].Width=side*2+gap+reset+1;_inspectorHeader.ColumnStyles[2].Width=side+gap;_inspectorHeader.ColumnStyles[3].Width=side;
+        _inspectorHeader.Padding=new(0,0,px(10),0);
     }
     protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);if(_rail is not null&&_inspectorLayout is not null)LayoutPane();}
 

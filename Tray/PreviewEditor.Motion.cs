@@ -11,9 +11,8 @@ internal sealed partial class PreviewEditor
     private int _selectedZoom=-1,_selectedFilter=-1;
     private readonly ListBox _speedList=ToolList("SpeedSections"),_markerList=ToolList("HighlightMarkers");
     private readonly ModernSlider _motionZoom=new(){Name="MotionZoomAmount",Minimum=100,Maximum=400,Value=160,Width=120,AutoSize=false,Height=28,AccessibleName="Selected zoom amount"};
-    private readonly Label _zoomRange=Copy("Drag on Zoom to add a range.");
+    private readonly Label _zoomRange=Copy(""),_speedRange=Copy("");
     private readonly ModernCheckBox _smoothIn=new(){Text="Smooth in",AutoSize=true,Checked=true},_smoothOut=new(){Text="Smooth out",AutoSize=true,Checked=true};
-    private readonly RoundedButton _chooseZoomFocus=new RoundedButton("Set zoom focus"){Name="ChooseZoomFocus",AutoSize=false,Size=new(260,38)}.WithIcon("\uE81D");
     private NavigationSidebar _speedChoices=null!; // Set by BuildCreatorTools.
     private bool _newSmoothIn=true,_newSmoothOut=true;
     private readonly NumericUpDown _speedIn=Seconds("Speed section start"),_speedOut=Seconds("Speed section end");
@@ -36,10 +35,11 @@ internal sealed partial class PreviewEditor
         _tools.Controls.Add(Heading("Zoom"));
         _zoomRange.Margin=new(3,4,3,4);_tools.Controls.Add(_zoomRange);
         _tools.Controls.Add(SliderRow("Amount",_motionZoom));
-        _tools.Controls.Add(ToggleRow("Ease in",_smoothIn));_tools.Controls.Add(ToggleRow("Ease out",_smoothOut));
-        _tools.Controls.Add(Wide(_chooseZoomFocus));_removeZoom.WithIcon("\uE74D");_tools.Controls.Add(Wide(_removeZoom));
-        _removeZoom.Click+=(_,_)=>{if(_selectedZoom>=0)ChangeTimelineEffect(1,_selectedZoom,null);};
-        _chooseZoomFocus.Click+=(_,_)=>{if(_selectedZoom>=0){_preview.Pause();_preview.PickFocus=true;_status.Text="Click the video to set focus.";}else _status.Text="Add a zoom range first.";};
+        var zoomTimes=Tiles(BlockTime(1,_zoomIn,false,"From","Zoom start"),BlockTime(1,_zoomOut,true,"To","Zoom end"));
+        var easeIn=ToggleRow("Glide in",_smoothIn);var easeOut=ToggleRow("Glide out",_smoothOut);
+        _blockControls[1].AddRange([zoomTimes,easeIn,easeOut]);_tools.Controls.Add(zoomTimes);_tools.Controls.Add(easeIn);_tools.Controls.Add(easeOut);
+        foreach(var row in BlockActions(1,_removeZoom,"Delete zoom"))_tools.Controls.Add(row);
+        _removeZoom.Click+=(_,_)=>{if(SelectedBlock(1)>=0){Timeline.SelectMotion(1,_selectedZoom,quiet:true);DeleteSelection();}};
         _motionZoom.ValueChanged+=(_,_)=>{if(!_syncingMotionFields)UpdateZoomOptions();};
         _preview.FocusPicked+=(x,y)=>{if(_selectedZoom<0||_selectedZoom>=_zoomRegions.Length)return;var values=_zoomRegions.ToArray();values[_selectedZoom]=values[_selectedZoom] with{X=x,Y=y};TryEffects(values,_speedSections,_filters);_preview.PickFocus=true;};
         _smoothIn.CheckedChanged+=(_,_)=>{if(_syncingMotionFields)return;_newSmoothIn=_smoothIn.Checked;UpdateZoomOptions();};
@@ -49,19 +49,18 @@ internal sealed partial class PreviewEditor
         foreach(var rate in new[]{.25,.5,.75,1d,1.5,2})_speedRate.Items.Add(rate);
         _speedList.SelectedIndexChanged+=(_,_)=>SyncSelectedMotionFields();_speedRate.FormattingEnabled=true;
         _speedRate.Format+=(_,e)=>e.Value=$"{e.ListItem}×";_speedRate.SelectedItem=.5;
-        // Six speeds in one bar. The combo box remains the value the rest of the editor reads.
+        // Six speeds in one bar. Choosing one with nothing selected changes the moment at the playhead.
         var rates=_speedRate.Items.Cast<double>().Select(rate=>new RoundedButton($"{rate:0.##}×"){AccessibleName=$"{rate:0.##} times speed"}).ToArray();
-        _speedChoices=StudioChoices("SpeedRateChoices",rates,StudioVideo,index=>_speedRate.SelectedIndex=index);_speedChoices.Height=46;
+        _speedChoices=StudioChoices("SpeedRateChoices",rates,EditorToolRail.Tint(EditorTool.Speed),index=>{_speedRate.SelectedIndex=index;if(SelectedBlock(2)<0&&!_syncingMotionFields)AddBlock(2);});_speedChoices.Height=54;
         void ShowRate(){var at=_speedRate.SelectedIndex;for(var i=0;i<rates.Length;i++)rates[i].Emphasized=i==at;if(at>=0)_speedChoices.Select(rates[at]);else _speedChoices.ClearSelection();}
         _speedRate.SelectedIndexChanged+=(_,_)=>ShowRate();ShowRate();
-        _tools.Controls.Add(_speedChoices);
-        _tools.Controls.Add(Tiles(new ClipTimeInput(_speedIn,false,"From","Speed section start"),new ClipTimeInput(_speedOut,true,"To","Speed section end")));
-        var here=new RoundedButton("Use playhead"){Name="SpeedAtPlayhead"};var addSpeed=new RoundedButton("Add section"){Name="AddSpeedSection"};
-        here.Click+=(_,_)=>{_speedList.ClearSelected();_speedIn.Value=Math.Min(_speedIn.Maximum,(decimal)_preview.Position.TotalSeconds);_speedOut.Value=Math.Min(_speedOut.Maximum,_speedIn.Value+2);};
-        addSpeed.Click+=(_,_)=>TryEffects(_zoomRegions,_speedSections.Append(new((double)_speedIn.Value,(double)_speedOut.Value,(double)(_speedRate.SelectedItem??.5))).OrderBy(r=>r.Start).ToArray(),_filters);
-        _removeSpeed.Click+=(_,_)=>{if(_speedList.SelectedIndex>=0)ChangeTimelineEffect(2,_speedList.SelectedIndex,null);};
-        _tools.Controls.Add(Pair(here,addSpeed));_tools.Controls.Add(_speedList);_tools.Controls.Add(Wide(_removeSpeed));
-        _tools.Controls.Add(Copy("Voices keep their natural pitch."));
+        _tools.Controls.Add(_speedRange);_tools.Controls.Add(_speedChoices);
+        var speedTimes=Tiles(BlockTime(2,_speedIn,false,"From","Speed section start"),BlockTime(2,_speedOut,true,"To","Speed section end"));
+        _blockControls[2].Add(speedTimes);_tools.Controls.Add(speedTimes);
+        foreach(var row in BlockActions(2,_removeSpeed,"Delete speed change"))_tools.Controls.Add(row);
+        _removeSpeed.Click+=(_,_)=>{if(SelectedBlock(2)>=0){Timeline.SelectMotion(2,_speedList.SelectedIndex,quiet:true);DeleteSelection();}};
+        _speedList.Click+=(_,_)=>{if(SelectedBlock(2)>=0)Timeline.SelectMotion(2,_speedList.SelectedIndex);};
+        _tools.Controls.Add(_speedList);
         BuildMotionTimeline();BuildMarkerTools();
         _duckAudio.AccentTint=_limitAudio.AccentTint=StudioAudio;
         _audioTools.Controls.Add(Heading("Voice & mix protection"));_audioTools.Controls.Add(ToggleRow("Lower the game when someone speaks",_duckAudio));
@@ -100,7 +99,9 @@ internal sealed partial class PreviewEditor
         _soundEffects=[];_selectedSound=-1;_preview.SetSoundEffects([]);Timeline.SetSoundEffects([]);
         _zoomRegions=[];_speedSections=[];_filters=[];_selectedZoom=_selectedFilter=-1;_preview.PickFocus=false;
         _duckAudio.Checked=_defaultProcessing.DuckGame;_limitAudio.Checked=_defaultProcessing.Limiter;_duckLevel.Value=(decimal)_defaultProcessing.DuckLevel*100;
-        _speedIn.Maximum=_speedOut.Maximum=Math.Max(0,(decimal)_preview.Duration.TotalSeconds);_speedIn.Value=0;_speedOut.Value=Math.Min(2,_speedOut.Maximum);
+        _speedList.ClearSelected();_syncingMotionFields=true;
+        try{foreach(var field in new[]{_speedIn,_speedOut,_zoomIn,_zoomOut,_soundIn})field.Maximum=Math.Max(0,(decimal)_preview.Duration.TotalSeconds);_speedIn.Value=0;_speedOut.Value=Math.Min(2,_speedOut.Maximum);}
+        finally{_syncingMotionFields=false;}
         SyncMotionLists();ApplyCreatorPreview();
     }
     private void BuildMarkerTools()

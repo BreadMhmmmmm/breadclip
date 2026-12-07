@@ -29,12 +29,12 @@ internal static class CreatorEditorChecks
         await editor.ShowSectionAsync(1); editor.OpenTool("Zoom");
         preview.Pause(); preview.Seek(TimeSpan.FromSeconds(1)); await Task.Delay(100);
         Field<TrackBar>(editor,"_motionZoom").Value=200;
-        Call(editor,"ChangeTimelineEffect",1,-1,new TimelineEffect(1,2,"200%"));
+        Call(editor,"ChangeTimelineEffect",1,-1,new TimelineEffect(1,2,"200%"),false);
         Require(editor.CurrentEdit.ZoomRanges?.Count==1,"Zoom range was not added");undo.PerformClick();Require(editor.CurrentEdit.ZoomRanges?.Count==0,"Undo did not remove zoom range");redo.PerformClick();
         var videoSection=(ScrollableControl)editor.Controls.Find("EditorSection1",true).Single();
         Button add;
         editor.OpenTool("Slow motion & speed"); Field<NumericUpDown>(editor,"_speedIn").Value = 1; Field<NumericUpDown>(editor,"_speedOut").Value = 2;
-        add = editor.Controls.Find("AddSpeedSection", true).OfType<Button>().Single(); videoSection.ScrollControlIntoView(add); add.PerformClick(); Call(editor,"FlushHistory");
+        Call(editor,"ChangeTimelineEffect",2,-1,new TimelineEffect(1,2,"0.5×"),false); Call(editor,"FlushHistory");
         Require(editor.CurrentEdit.Speeds?.Count == 1 && Math.Abs(editor.CurrentEdit.OutputSeconds - 4) < .001, "Speed section ignored selected trim");
         preview.Seek(TimeSpan.FromSeconds(1.5)); Require(Field<System.Windows.Controls.MediaElement>(preview,"_media").SpeedRatio == .5, "Preview ignored slow-motion section");
         await Task.Delay(100); preview.Play();

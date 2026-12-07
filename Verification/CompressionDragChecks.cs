@@ -12,6 +12,12 @@ internal static class CompressionDragChecks
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindow(string? kind, string title);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(Point point);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint window, System.Text.StringBuilder text, int size);
+    [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint kind);
+    [DllImport("user32.dll")] private static extern int GetWindowLong(nint window, int index);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Corners box);
+    private struct Corners { public int Left, Top, Right, Bottom; }
+    private static string Describe(nint window) { var root = GetAncestor(window, 2); var text = new System.Text.StringBuilder(200); GetWindowText(root, text, 200); GetWindowRect(root, out var box); return $"'{text}' style {GetWindowLong(root, -20):X} at {box.Left},{box.Top},{box.Right},{box.Bottom}"; }
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
 
     internal static async Task RunAsync(RecorderWindow window, string evidence, bool recording = false)
@@ -148,12 +154,15 @@ internal static class CompressionDragChecks
             while (!File.Exists(ready) && watch.ElapsedMilliseconds < 8000) await Task.Delay(25);
             if (!File.Exists(ready)) throw new TimeoutException("Local drop receiver did not open.");
             var screen = Screen.AllScreens.FirstOrDefault(screen => !screen.Bounds.Contains(dialog.Location)) ?? Screen.FromControl(dialog);
-            var targetBounds = new Rectangle(screen.WorkingArea.Left + 80, screen.WorkingArea.Top + 80, 280, 230);
+            // With one screen the receiver stands beside the app, not under it.
+            var targetBounds = new Rectangle(screen.Bounds.Contains(dialog.Location) ? screen.WorkingArea.Right - 360 : screen.WorkingArea.Left + 80, screen.WorkingArea.Top + 80, 280, 230);
             var targetHandle = FindWindow(null, "Bread Clip — local drop test");
             if (targetHandle == 0 || !SetWindowPos(targetHandle, new nint(-1), targetBounds.X, targetBounds.Y, targetBounds.Width, targetBounds.Height, 0x10))
                 throw new InvalidOperationException("Cannot position the local drop receiver.");
             var destination = new Point(targetBounds.Left + targetBounds.Width / 2, targetBounds.Top + targetBounds.Height / 2);
             dialog.Activate(); await Task.Delay(200);
+            // Activating the app can bring it above the receiver again.
+            SetWindowPos(targetHandle, new nint(-1), targetBounds.X, targetBounds.Y, targetBounds.Width, targetBounds.Height, 0x10); await Task.Delay(50);
             var origin = dialog.Preview.PointToScreen(new Point(dialog.Preview.Width / 5, dialog.Preview.Height / 2));
             var hit = Control.FromChildHandle(WindowFromPoint(origin));
             File.AppendAllText(Path.Combine(evidence, "pointer.txt"), $"preview {dialog.Preview.RectangleToScreen(dialog.Preview.ClientRectangle)}, enabled {dialog.Preview.Enabled}, hit {hit?.Name} ({hit?.GetType().Name}), dialog enabled {dialog.Enabled}\n");
@@ -183,6 +192,7 @@ internal static class CompressionDragChecks
                         Cursor.Position = new(origin.X + (destination.X - origin.X) * step / 36, origin.Y + (destination.Y - origin.Y) * step / 36);
                         await Task.Delay(20);
                     }
+                    File.AppendAllText(Path.Combine(evidence, "pointer.txt"), $"before release {Describe(WindowFromPoint(Cursor.Position))}; receiver {Describe(targetHandle)}; dragging {dialog.Preview.Dragging}\n");
                     mouse_event(4, 0, 0, 0, 0);
                     GetWindowThreadProcessId(WindowFromPoint(Cursor.Position), out pid);
                     File.AppendAllText(Path.Combine(evidence, "pointer.txt"), $"destination {destination}, actual {Cursor.Position}, target PID {pid}, receiver {receiver.Id}\n");

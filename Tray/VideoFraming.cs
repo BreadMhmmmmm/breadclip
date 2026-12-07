@@ -27,6 +27,14 @@ internal static class VideoFraming
         return new VideoCrop(x, y, x + w, y + h);
     }
 
+    // The largest frame of a shape in the whole picture. It keeps the old centre where it fits,
+    // so choosing shapes one after another never shrinks the result.
+    internal static VideoCrop Largest(VideoCrop current, double ratio, int width, int height)
+    {
+        var frame = Aspect(new VideoCrop(), ratio, width, height);
+        return Valid(current) ? Center(frame, (current.Left + current.Right) / 2, (current.Top + current.Bottom) / 2) : frame;
+    }
+
     internal static VideoCrop Center(VideoCrop crop, double x, double y)
     {
         if (!Valid(crop) || !double.IsFinite(x) || !double.IsFinite(y)) throw new ArgumentException("Choose a valid crop centre.");

@@ -80,7 +80,7 @@ internal sealed partial record VideoEdit
         foreach (var range in Speeds ?? [])
         {
             if (range is null || !double.IsFinite(range.Start) || !double.IsFinite(range.End) || !double.IsFinite(range.Rate) || range.Start < last || range.End > duration.TotalSeconds ||
-                range.End - range.Start < .1 - 1e-7 || range.Rate is < .25 or > 2)
+                range.End - range.Start < ShortestEffect - 1e-7 || range.Rate is < .25 or > 2)
                 throw new ArgumentException("Speed sections must not overlap, must lie inside the clip and use 0.25–2× speed.");
             last = range.End;
         }

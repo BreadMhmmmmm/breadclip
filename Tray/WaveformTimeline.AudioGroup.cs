@@ -18,7 +18,7 @@ internal sealed partial class WaveformTimeline
         LayoutLevels();TracksChanged?.Invoke();Invalidate();
     }
     private static double NiceTickStep(double raw)
-    {foreach(var step in new[]{.1,.2,.5,1,2,5,10,15,30,60,120,300,600,1800,3600,7200,14400})if(step>=raw)return step;return 28800;}
+    {foreach(var step in new[]{.01,.02,.05,.1,.2,.5,1,2,5,10,15,30,60,120,300,600,1800,3600,7200,14400})if(step>=raw)return step;return 28800;}
     private void ForgetWave(int stream)
     {
         if(!_audioExpanded){_waveGeometry.Clear();return;}

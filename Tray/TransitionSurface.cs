@@ -52,6 +52,7 @@ internal sealed class TransitionSurface : IDisposable
     // The outgoing page is already on screen. Copy those exact pixels instead
     // of asking every child HWND to repaint synchronously. Occlusion/offscreen
     // cases use the normal native control snapshot, never another app's pixels.
+    [DllImport("user32.dll")] private static extern bool GetWindowDisplayAffinity(nint window,out uint affinity);
     internal static TransitionSurface? CaptureVisible(Control control, nint ownedCover = default)
     {
         if (!control.Visible || !control.IsHandleCreated || control.ClientSize.Width<1 || control.ClientSize.Height<1 ||
@@ -62,6 +63,8 @@ internal sealed class TransitionSurface : IDisposable
         for(var above=GetWindow(owner.Handle,3);above!=0;above=GetWindow(above,3))
         {
             if (above == ownedCover) continue;
+            // A window hidden from capture, such as the recording tab, is not in the picture.
+            if (GetWindowDisplayAffinity(above,out var affinity) && affinity==0x11) continue;
             if (!IsWindowVisible(above) || DwmGetWindowAttribute(above,14,out int cloaked,4)==0 && cloaked!=0) continue;
             if(GetWindowRect(above,out var r) && bounds.IntersectsWith(Rectangle.FromLTRB(r.Left,r.Top,r.Right,r.Bottom))) return null;
         }

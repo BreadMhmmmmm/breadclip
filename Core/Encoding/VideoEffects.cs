@@ -29,6 +29,8 @@ internal readonly record struct FilterColour(double Contrast, double Brightness,
 
 internal sealed partial record VideoEdit
 {
+    // One frame at 240 FPS, the fastest clip.
+    internal const double ShortestEffect=.004;
     internal bool DynamicFraming => Zooms is { Count: > 0 } || ZoomRanges is { Count: > 0 };
     internal FilterSection? FilterAt(double source) => Filters?.FirstOrDefault(r=>source>=r.Start&&source<r.End);
     private void ValidateEffects(TimeSpan duration, int width, int height)
@@ -36,8 +38,8 @@ internal sealed partial record VideoEdit
         if (ZoomRanges?.Count>128 || Filters?.Count>128) throw new ArgumentException("Use at most 128 regions per effect track.");
         static void Range(double start,double end,double last,double duration)
         {
-            if(!double.IsFinite(start)||!double.IsFinite(end)||start<last||end>duration||end-start<.1-1e-7)
-                throw new ArgumentException("Effect ranges must not overlap and must be at least 0.1 seconds, inside the video.");
+            if(!double.IsFinite(start)||!double.IsFinite(end)||start<last||end>duration||end-start<ShortestEffect-1e-7)
+                throw new ArgumentException("Effect ranges must not overlap and must be at least one frame long, inside the video.");
         }
         double previous=0;
         foreach(var region in ZoomRanges??[])

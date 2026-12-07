@@ -54,9 +54,11 @@ internal sealed partial class PreviewEditor
     {
         if(_shareModeChoice is null||_shareFrameChoice is null)return;
         var native=NativeShare;
-        _sourceCeiling.Text=$"Source maximum · {_preview.SourceSize.Height}p · {_preview.PreviewFrameRate:0.##} FPS";
+        var tint=SharesToDiscord?DiscordBrand.Blurple:EditorToolRail.Tint(EditorTool.Export);
+        foreach(var button in _shareQualityButtons.Concat(_shareFrameButtons))if(button.AccentTint!=tint){button.AccentTint=tint;button.Parent?.Invalidate(true);}
+        _sourceCeiling.Text=_preview.SourceSize.Height>0?$"This clip was recorded at {_preview.SourceSize.Height}p and {_preview.PreviewFrameRate:0.##} FPS.":"";
         foreach(var name in new[]{"ToolGroupResolution","ToolGroupCompression"})
-            if(_exportTools.Controls.Find(name,true).FirstOrDefault() is {} group)group.Enabled=!Busy&&!native;
+            if(_exportTools.Controls.Find(name,true).FirstOrDefault() is {} group){group.Enabled=!Busy&&!native;group.Visible=!native;}
         if(!_deferShareModeSelection)_shareModeChoice.Select(_shareModes[ShareMode]);
         _shareResolution.Value=Math.Clamp(_presetQuality.SelectedIndex,0,MaximumShareQuality);
         _shareResolutionValue.Text=native?"Native":_shareQualityButtons[_shareResolution.Value].Text;

@@ -10,75 +10,83 @@ using Point = System.Windows.Point;
 
 namespace InstantReplay.Tray;
 
-// Zoom: carry the glass to the moment, and turn its rim for the amount.
-internal sealed class ZoomLensTool(OnVideoLayer layer) : OnVideoTool(layer, EditorTool.Zoom)
+// Zoom: the frame is what the viewer will see. Move it, or pull a corner.
+internal sealed class ZoomFrameTool(OnVideoLayer layer) : OnVideoTool(layer, EditorTool.Zoom)
 {
-    private const double Rim = 19, Sweep = 270;
-    private static readonly Pen RimPen = OnVideoLayer.Line(Color.FromArgb(222, 28, 29, 32), Rim), Tick = OnVideoLayer.Line(Color.FromArgb(150, 255, 255, 255), 1.3), KnobEdge = OnVideoLayer.Line(Color.FromRgb(28, 29, 32), 3);
-    private static readonly Brush Violet = OnVideoLayer.Fill(OnVideoLayer.Tint(EditorTool.Zoom)), Black = OnVideoLayer.Fill(Colors.Black);
-    private VisualBrush? _glass;
-    private bool _moving, _turning; private double _x, _y, _amount, _turned, _lastAngle; private Point _from;
-    private double Radius => Math.Clamp(Layer.Picture.Height * .17, 60, 160);
-    private OnVideoZoom Now => _moving || _turning ? new(_x, _y, _amount, true) : Edits.Zoom;
-    private Point Place(double x, double y) { var picture = Layer.Picture; return new(picture.X + picture.Width * x, picture.Y + picture.Height * y); }
-    internal override Point Centre => Place(Value("x", Edits.Zoom.X), Value("y", Edits.Zoom.Y));
-    private static double Angle(double amount) => (amount - 1) / 3 * Sweep - Sweep / 2;
-    internal static Point OnRim(Point centre, double radius, double degrees) { var turn = (degrees - 90) * Math.PI / 180; return new(centre.X + Math.Cos(turn) * radius, centre.Y + Math.Sin(turn) * radius); }
-    internal override void ShownChanged(double shown) { if (shown < .004) _glass = null; }
-    internal override bool Hit(Point at) => !Layer.Picture.IsEmpty && !Edits.Playing && (at - Centre).Length <= Radius + Rim + 8;
-    // Inside the glass always moves it. Only the rim turns.
-    private bool OnTheRim(Point at) => (at - Centre).Length > Radius - 2;
-    internal override Cursor? CursorAt(Point at) => Hit(at) ? OnTheRim(at) ? Cursors.Hand : Cursors.SizeAll : null;
+    private const double Reach = 24, Arm = 26;
+    private static readonly Brush Dim = OnVideoLayer.Fill(Color.FromArgb(135, 8, 9, 11));
+    private static readonly Pen Line = OnVideoLayer.Line(Colors.White, 2), Waiting = OnVideoLayer.Line(Color.FromArgb(220, 255, 255, 255), 2, dashes: [5, 4]), Thirds = OnVideoLayer.Line(Color.FromArgb(90, 255, 255, 255), 1);
+    private static readonly Pen Corner = OnVideoLayer.Line(Colors.White, 5, true), CornerShade = OnVideoLayer.Line(Color.FromArgb(90, 0, 0, 0), 8, true);
+    private int _part; // 0 nothing, 1 the frame, 2 to 5 a corner.
+    private double _x, _y, _size; private Point _from, _fixed; private Vector _grab;
+    private OnVideoZoom Now => _part != 0 ? new(_x, _y, 1 / _size, true) : Edits.Zoom;
+    // The exported zoom never shows past the edge of the picture, so neither does the frame.
+    private static double Keep(double middle, double size) => Math.Clamp(middle, size / 2, 1 - size / 2);
+    private Rect Frame(double x, double y, double size)
+    { var picture = Layer.Picture; return new(picture.X + picture.Width * (x - size / 2), picture.Y + picture.Height * (y - size / 2), picture.Width * size, picture.Height * size); }
+    private Rect Resting() { var zoom = Edits.Zoom; var size = 1 / Math.Max(1, zoom.Amount); return Frame(Keep(zoom.X, size), Keep(zoom.Y, size), size); }
+    private static Point CornerOf(Rect frame, int part) => new(part is 2 or 4 ? frame.Left : frame.Right, part is 2 or 3 ? frame.Top : frame.Bottom);
+    internal Rect FrameNow => Resting();
+    internal override Point Centre { get { var frame = Layer.Picture.IsEmpty ? new Rect(0, 0, Layer.ActualWidth, Layer.ActualHeight) : Resting(); return new(frame.X + frame.Width / 2, frame.Y + frame.Height / 2); } }
+    private int At(Point at)
+    {
+        if (Layer.Picture.IsEmpty || Edits.Playing) return 0;
+        var frame = Resting(); for (var part = 2; part <= 5; part++) if ((at - CornerOf(frame, part)).Length <= Reach) return part;
+        return frame.Contains(at) ? 1 : 0;
+    }
+    internal override bool Hit(Point at) => At(at) != 0;
+    internal override Cursor? CursorAt(Point at) => At(at) switch { 1 => Cursors.SizeAll, 2 or 5 => Cursors.SizeNWSE, 3 or 4 => Cursors.SizeNESW, _ => null };
     internal override bool Press(Point at)
     {
-        var zoom = Edits.Zoom; (_x, _y, _amount) = (Value("x", zoom.X), Value("y", zoom.Y), zoom.Amount); _from = new(_x, _y);
-        _turning = OnTheRim(at); _moving = !_turning; _turned = zoom.Amount; _lastAngle = Degrees(at); return true;
+        var part = At(at); if (part == 0) return false;
+        var zoom = Edits.Zoom; _size = 1 / Math.Max(1, zoom.Amount); _x = Keep(zoom.X, _size); _y = Keep(zoom.Y, _size); _from = new(_x, _y); _part = part;
+        if (part > 1) { var frame = Frame(_x, _y, _size); _fixed = CornerOf(frame, 7 - part); _grab = CornerOf(frame, part) - at; }
+        return true;
     }
-    private double Degrees(Point at) { var offset = at - Place(_x, _y); return Math.Atan2(offset.Y, offset.X) * 180 / Math.PI; }
     internal override void Drag(Point at, Vector moved)
     {
-        if (_moving)
+        var picture = Layer.Picture; if (picture.IsEmpty) return;
+        if (_part == 1)
         {
-            var picture = Layer.Picture;
-            _x = UiSpring.Rubber(_from.X + moved.X / picture.Width, 0, 1, .4); _y = UiSpring.Rubber(_from.Y + moved.Y / picture.Height, 0, 1, .4); return;
+            _x = UiSpring.Rubber(_from.X + moved.X / picture.Width, _size / 2, 1 - _size / 2, .25); _y = UiSpring.Rubber(_from.Y + moved.Y / picture.Height, _size / 2, 1 - _size / 2, .25); return;
         }
-        var angle = Degrees(at); var change = angle - _lastAngle; _lastAngle = angle; if (change > 180) change -= 360; else if (change < -180) change += 360;
-        _turned += change / Sweep * 3; _amount = Math.Clamp(Math.Round(UiSpring.Rubber(_turned, 1, 4, 1) * 100) / 100, 1, 4);
+        // The opposite corner stays where it is until the frame meets the edge of the picture.
+        int across = _part is 2 or 4 ? -1 : 1, down = _part is 2 or 3 ? -1 : 1; var pull = at + _grab - _fixed;
+        var size = Math.Clamp((pull.X * across / picture.Width + pull.Y * down / picture.Height) / 2, .25, 1); size = 1 / (Math.Round(100 / size) / 100);
+        _size = size; _x = Keep((_fixed.X - picture.X) / picture.Width + across * size / 2, size); _y = Keep((_fixed.Y - picture.Y) / picture.Height + down * size / 2, size);
     }
     internal override void Release(Vector velocity, bool moved)
     {
-        var moving = _moving; _moving = _turning = false; if (!moved) return;
-        if (moving)
-        {
-            var picture = Layer.Picture; double vx = velocity.X / picture.Width, vy = velocity.Y / picture.Height;
-            var x = Math.Clamp(_x + UiSpring.Project(vx, .985), 0, 1); var y = Math.Clamp(_y + UiSpring.Project(vy, .985), 0, 1);
-            Fling("x", _x, x, vx); Fling("y", _y, y, vy); Edits.SetZoom(x, y, _amount);
-        }
-        else Edits.SetZoom(Math.Clamp(_x, 0, 1), Math.Clamp(_y, 0, 1), _amount);
+        var part = _part; _part = 0; if (!moved || part == 0) return;
+        double x = Keep(_x, _size), y = Keep(_y, _size);
+        if (part == 1) { Fling("x", _x, x, 0, .3, 1); Fling("y", _y, y, 0, .3, 1); }
+        Edits.SetZoom(x, y, Math.Clamp(1 / _size, 1, 4));
     }
     internal override void Draw(DrawingContext drawing)
     {
         var picture = Layer.Picture; if (picture.IsEmpty) return;
-        var zoom = Now; var x = Ease("x", zoom.X, _moving); var y = Ease("y", zoom.Y, _moving); var amount = Math.Max(1, Ease("amount", zoom.Amount, _turning, .3));
-        var centre = Place(x, y); var radius = Radius; var rim = radius + Rim / 2;
+        var zoom = Now; var held = _part != 0; var target = 1 / Math.Max(1, zoom.Amount);
+        var size = Ease("size", target, held, .3); var x = Ease("x", held ? _x : Keep(zoom.X, target), held, .3); var y = Ease("y", held ? _y : Keep(zoom.Y, target), held, .3);
         var away = 1 - Ease("playing", Edits.Playing ? 1 : 0, response: .25); if (away < .01) return;
-        drawing.PushOpacity(away);
-        if (Layer.Preview.PictureVisual is { } visual)
+        var frame = Frame(x, y, size); drawing.PushOpacity(away); drawing.PushClip(new RectangleGeometry(Rect.Inflate(picture, 6, 6)));
+        drawing.DrawGeometry(Dim, null, new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(picture), new RectangleGeometry(frame)));
+        var grid = Ease("grid", held ? 1 : 0, response: .2);
+        if (grid > .01)
         {
-            if (_glass is null || !ReferenceEquals(_glass.Visual, visual)) _glass = new VisualBrush(visual) { Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.RelativeToBoundingBox, TileMode = TileMode.None };
-            var crop = Layer.Preview.Crop; double across = crop.Right - crop.Left, down = crop.Bottom - crop.Top;
-            double width = Math.Min(1, radius * 2 / amount / (picture.Width / across)), height = Math.Min(1, radius * 2 / amount / (picture.Height / down));
-            _glass.Viewbox = new Rect(Math.Clamp(crop.Left + Math.Clamp(x, 0, 1) * across - width / 2, 0, 1 - width), Math.Clamp(crop.Top + Math.Clamp(y, 0, 1) * down - height / 2, 0, 1 - height), width, height);
-            drawing.DrawEllipse(Black, null, centre, radius + 1, radius + 1); drawing.DrawEllipse(_glass, null, centre, radius, radius);
+            drawing.PushOpacity(grid);
+            for (var i = 1; i < 3; i++) { drawing.DrawLine(Thirds, new(frame.X + frame.Width * i / 3, frame.Top), new(frame.X + frame.Width * i / 3, frame.Bottom)); drawing.DrawLine(Thirds, new(frame.Left, frame.Y + frame.Height * i / 3), new(frame.Right, frame.Y + frame.Height * i / 3)); }
+            drawing.Pop();
         }
-        drawing.DrawEllipse(null, RimPen, centre, rim, rim);
-        for (var degrees = -Sweep / 2; degrees <= Sweep / 2 + .1; degrees += 6.75) drawing.DrawLine(Tick, OnRim(centre, rim - 5, degrees), OnRim(centre, rim + 5, degrees));
-        var held = Ease("held", _turning ? 1 : 0, response: .2); var knob = OnRim(centre, rim, Angle(amount)); drawing.DrawEllipse(Violet, KnobEdge, knob, 11 + held * 3, 11 + held * 3);
-        Layer.Label(drawing, $"{amount * 100:0}%", new Point(centre.X, centre.Y + radius - 24), 14);
+        drawing.DrawRectangle(null, zoom.Exists ? Line : Waiting, frame);
+        var arm = Math.Min(Arm, Math.Min(frame.Width, frame.Height) / 3);
+        foreach (var pen in new[] { CornerShade, Corner })
+            for (var part = 2; part <= 5; part++)
+            { var at = CornerOf(frame, part); drawing.DrawLine(pen, at, new(at.X + (part is 2 or 4 ? arm : -arm), at.Y)); drawing.DrawLine(pen, at, new(at.X, at.Y + (part is 2 or 3 ? arm : -arm))); }
+        drawing.Pop();
+        Layer.Label(drawing, zoom.Exists ? $"{100 / size:0}%" : "Move this frame to zoom in here", new Point(frame.X + frame.Width / 2, frame.Top + Layer.Steady(26)), 14);
         drawing.Pop();
     }
 }
-
 // Filters: wipe between the original picture and the look.
 internal sealed class FilterWipeTool(OnVideoLayer layer) : OnVideoTool(layer, EditorTool.Filters)
 {
@@ -103,73 +111,11 @@ internal sealed class FilterWipeTool(OnVideoLayer layer) : OnVideoTool(layer, Ed
         var at = Math.Clamp(Ease("wipe", _at, _held), 0, 1); var picture = Layer.Picture;
         // The picture behind a crop is wider than what shows, so convert to the whole frame.
         var crop = Layer.Preview.Crop; Layer.Preview.FilterWipe = Ready && Layer.Active == this ? crop.Left + at * (crop.Right - crop.Left) : 0;
-        if (!Ready) { if (!picture.IsEmpty) Layer.Label(drawing, "Choose a look to compare it here", new Point(Layer.ActualWidth / 2, picture.Top + 30)); return; }
+        if (!Ready) { if (!picture.IsEmpty) Layer.Label(drawing, "Choose a look to compare it here", new Point(Layer.ActualWidth / 2, picture.Top + Layer.Steady(30))); return; }
         var x = picture.X + picture.Width * at; drawing.DrawLine(Shade, new Point(x, picture.Top), new Point(x, picture.Bottom)); drawing.DrawLine(Edge, new Point(x, picture.Top), new Point(x, picture.Bottom));
         var size = 20 + Ease("held", _held ? 1 : 0, response: .2) * 3; var knob = new Point(Math.Clamp(x, picture.Left + 2, picture.Right - 2), picture.Top + picture.Height / 2);
         drawing.DrawEllipse(Brushes.White, Shade, knob, size, size); Layer.Centred(drawing, "", 11, Ink, new Point(knob.X - 7, knob.Y), OnVideoLayer.Icons); Layer.Centred(drawing, "", 11, Ink, new Point(knob.X + 7, knob.Y), OnVideoLayer.Icons);
         if (x - picture.Left > 110) Layer.Label(drawing, "Original", new Point(picture.Left + 54, picture.Top + 26)); if (picture.Right - x > 110) Layer.Label(drawing, Edits.FilterAtPlayhead!, new Point(picture.Right - 54, picture.Top + 26));
-    }
-}
-
-// Audio: you are in the middle. Bring a sound closer to hear more of it.
-internal sealed class AudioOrbitTool(OnVideoLayer layer) : OnVideoTool(layer, EditorTool.Audio)
-{
-    private static readonly Pen Ring = OnVideoLayer.Line(Color.FromArgb(170, 255, 255, 255), 1.6, dashes: [5, 5]), Faint = OnVideoLayer.Line(Color.FromArgb(60, 255, 255, 255), 1.2);
-    private static readonly Brush Ink = OnVideoLayer.Fill(Color.FromRgb(16, 17, 19)), Scrim = OnVideoLayer.Fill(Color.FromArgb(120, 10, 11, 13));
-    private readonly Dictionary<int, double> _angles = [];
-    private int? _held; private Vector _grab; private double _gain; private Point _at;
-    private Point Middle => new(Layer.ActualWidth / 2, Math.Max(80, (Layer.ActualHeight - 70) / 2));
-    private double Bubble => Math.Clamp(Layer.ActualHeight * .064, 28, 56);
-    private double Far => Math.Max(90, Math.Min(Middle.Y - Bubble - 10, 330));
-    private double Near => Bubble * 1.75;
-    internal override Point Centre => Middle;
-    // 100% is the middle ring. Above it, each equal step inwards doubles the volume.
-    internal static double Closeness(double gain) => gain <= 1 ? gain / 2 : .5 + Math.Log2(gain) / 4;
-    internal static double GainAt(double closeness) { closeness = Math.Clamp(closeness, 0, 1); return closeness <= .5 ? closeness * 2 : Math.Pow(2, (closeness - .5) * 4); }
-    private double AngleOf(int stream, int index, int count) => _angles.TryGetValue(stream, out var angle) ? angle : _angles[stream] = -Math.PI / 2 + (index + .5) * Math.Tau / Math.Max(1, count);
-    internal void Reset() { _angles.Clear(); Forget("g"); }
-    private Point PlaceOf(OnVideoTrack track, int index, int count, double closeness)
-    { var radius = Far - (Far - Near) * closeness; var angle = AngleOf(track.Stream, index, count); return new(Middle.X + Math.Cos(angle) * radius, Middle.Y + Math.Sin(angle) * radius); }
-    private int TrackAt(Point at)
-    { var tracks = Edits.Tracks; for (var i = tracks.Count - 1; i >= 0; i--) if ((PlaceOf(tracks[i], i, tracks.Count, Value("g" + tracks[i].Stream, Closeness(tracks[i].Gain))) - at).Length <= Bubble + 4) return i; return -1; }
-    internal override bool Hit(Point at) => TrackAt(at) >= 0;
-    internal override Cursor? CursorAt(Point at) => Hit(at) ? Cursors.SizeAll : null;
-    internal override bool Press(Point at)
-    {
-        var index = TrackAt(at); if (index < 0) return false; var tracks = Edits.Tracks; var track = tracks[index];
-        _held = track.Stream; _gain = track.Gain; _at = PlaceOf(track, index, tracks.Count, Value("g" + track.Stream, Closeness(track.Gain))); _grab = at - _at; return true;
-    }
-    internal override void Drag(Point at, Vector moved)
-    {
-        if (_held is not { } stream) return;
-        var offset = at - _grab - Middle; var radius = offset.Length; if (radius > 4) _angles[stream] = Math.Atan2(offset.Y, offset.X);
-        var gain = GainAt((Far - radius) / Math.Max(1, Far - Near));
-        // The bubble rests lightly on 100%, the level it was recorded at.
-        _gain = Math.Abs(gain - 1) < .05 ? 1 : Math.Round(gain, 2); if (radius >= Far - 3) _gain = 0;
-        _at = Middle + offset * (UiSpring.Rubber(radius, Near, Far, 120) / Math.Max(1, radius)); Edits.SetGain(stream, _gain);
-    }
-    internal override void Release(Vector velocity, bool moved)
-    {
-        if (_held is not { } stream) return; _held = null; if (!moved) return;
-        var offset = _at - Middle; Fling("g" + stream, (Far - offset.Length) / Math.Max(1, Far - Near), Closeness(_gain), 0, .34, .7);
-    }
-    internal override void Draw(DrawingContext drawing)
-    {
-        var tracks = Edits.Tracks; if (tracks.Count == 0) return;
-        var middle = Middle; var ring = Far - (Far - Near) * .5;
-        drawing.DrawEllipse(Scrim, null, middle, Far + Bubble + 4, Far + Bubble + 4); drawing.DrawEllipse(null, Faint, middle, Far, Far); drawing.DrawEllipse(null, Ring, middle, ring, ring);
-        Layer.Label(drawing, "100%", new Point(middle.X, middle.Y - ring), 12); Layer.Label(drawing, "Silent", new Point(middle.X, middle.Y - Far), 12);
-        drawing.DrawEllipse(Brushes.White, null, middle, Bubble * .78, Bubble * .78); Layer.Centred(drawing, "You", 14, Ink, middle);
-        for (var i = 0; i < tracks.Count; i++)
-        {
-            var track = tracks[i]; var held = _held == track.Stream; var closeness = Ease("g" + track.Stream, Closeness(track.Gain), held);
-            var place = held ? _at : PlaceOf(track, i, tracks.Count, closeness); var grown = Ease("b" + track.Stream, held ? 1 : 0, response: .22, damping: .7); var radius = Bubble * (1 + grown * .1);
-            var colour = EditorTrackColors.Source(track.Name); var ink = WindowTheme.Readable(colour) == System.Drawing.Color.White || track.Name.Contains("Discord") ? Brushes.White : Ink; drawing.PushOpacity(track.Gain == 0 ? .6 : 1);
-            drawing.DrawLine(OnVideoLayer.Line(Color.FromArgb(120, colour.R, colour.G, colour.B), 2), middle + (place - middle) * (Bubble * .78 / Math.Max(1, (place - middle).Length)), place);
-            drawing.DrawEllipse(OnVideoLayer.Fill(Color.FromRgb(colour.R, colour.G, colour.B)), null, place, radius, radius);
-            var name = Layer.Words(WaveformTimeline.ShortAudioName(track.Name), Math.Max(10.5, radius * .31), ink); name.MaxTextWidth = radius * 1.8; name.MaxLineCount = 1; name.Trimming = TextTrimming.CharacterEllipsis; name.TextAlignment = TextAlignment.Center;
-            drawing.DrawText(name, new Point(place.X - radius * .9, place.Y - name.Height - 1)); Layer.Centred(drawing, track.Gain == 0 ? "Muted" : $"{track.Gain * 100:0}%", Math.Max(11, radius * .36), ink, new Point(place.X, place.Y + radius * .28)); drawing.Pop();
-        }
     }
 }
 

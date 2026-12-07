@@ -386,6 +386,12 @@ internal static partial class WindowTheme
 
     }
 
+    // A borderless sheet keeps the smooth corners and edge Windows gives its own windows.
+    internal static void SheetFrame(Form form)
+    {
+        var corner = 2; _ = DwmSetWindowAttribute(form.Handle, 33, ref corner, sizeof(int));
+        var edge = BorderHover.R | BorderHover.G << 8 | BorderHover.B << 16; _ = DwmSetWindowAttribute(form.Handle, 34, ref edge, sizeof(int));
+    }
     internal static void DarkTitleBar(Form form)
 
     {
@@ -535,6 +541,80 @@ internal sealed class RoundedButton : Button
 {
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool PaneAction { get; set; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool Danger { get; set; }
+    // A quiet switch above the timeline: lit in its tool's colour while its track shows.
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool TrackChip { get; set; }
+    // The last step of an edit, in the window's toolbar: a slim capsule that shortens to its icon when space is tight.
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool FinalAction { get; set; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool SolidAction { get; set; }
+    private bool _short; private string _status = "";
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool Short { get => _short; set { if (_short == value) return; _short = value; Invalidate(); } }
+    // Shown in place of the name for a moment, such as "Saved".
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal string Status { get => _status; set { if (_status == value) return; _status = value; Invalidate(); } }
+    internal int FinalActionWidth(bool shortened)
+    {
+        var scale = DeviceDpi / 96f; if (shortened) return (int)Math.Ceiling((Capsule == 3 ? 44 : 40) * scale);
+        return (int)Math.Ceiling(TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + 50 * scale);
+    }
+    private void PaintFinalAction(Graphics g)
+    {
+        var scale = DeviceDpi / 96f; var tint = AccentTint is { } chosen ? SolidAction ? chosen : EditorTrackColors.OnSurface(chosen) : WindowTheme.Accent;
+        var solidInk = WindowTheme.Readable(tint); var quiet = WindowTheme.Blend(WindowTheme.Raised, WindowTheme.BorderHover, .38); var press = _pressMotion.Progress;
+        var fill = !SolidAction ? quiet : !Enabled ? WindowTheme.Blend(quiet, tint, .25) : WindowTheme.Blend(WindowTheme.Blend(tint, solidInk, .10 * _hover), Color.Black, .14 * press);
+        var radius = Height / 2f - .5f; var start = Capsule == 2 ? -radius * 2 : .5f; var end = Capsule == 1 ? Width + radius * 2 : Width - .5f;
+        using (var shape = WindowTheme.Round(new RectangleF(start, .5f, end - start, Math.Max(1, Height - 1.5f)), radius)) using (var brush = new SolidBrush(fill)) g.FillPath(brush, shape);
+        var inner = new RectangleF(2.5f * scale, 2.5f * scale, Width - 5 * scale, Height - 5.5f * scale); using var spot = WindowTheme.Round(inner, inner.Height / 2 - .5f);
+        if (!SolidAction && Enabled && _hover + press > 0) { using var glow = new SolidBrush(WindowTheme.Blend(quiet, WindowTheme.Text, .10 * _hover + .08 * press)); g.FillPath(glow, spot); }
+        if (Capsule == 1) { using var line = new Pen(WindowTheme.Blend(quiet, WindowTheme.Text, .14)); g.DrawLine(line, Width - 1, 9 * scale, Width - 1, Height - 10 * scale); }
+        var ink = !Enabled ? WindowTheme.Muted : SolidAction ? solidInk : WindowTheme.Blend(WindowTheme.Text, tint, _emphasis);
+        var size = (int)Math.Round(20 * scale); var box = new Rectangle(_short ? (Width - size) / 2 : (int)(14 * scale), (Height - size) / 2, size, size);
+        if (IconPainter is { } paint) paint(g, box, ink); else AppIcons.Draw(g, _glyph, box, ink, _glyph == AppIcons.ShareBox ? _hover : null);
+        if (!_short) WindowTheme.DrawText(g, _status.Length > 0 ? _status : Text, Font, new Rectangle(box.Right + (int)(7 * scale), (int)Math.Round(scale), Math.Max(1, Width - box.Right - (int)(9 * scale)), Height), ink,
+            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter, transparentSurface: true);
+        if (Focused && ShowFocusCues) { using var focus = new Pen(WindowTheme.Text, 1.6f * scale); g.DrawPath(focus, spot); }
+    }
+    // Header buttons that belong together share one capsule: 1 is its left end, 2 its right end, 3 stands alone.
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal int Capsule { get; set; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal string CapsuleLabel { get; set; } = "";
+    private void PaintCapsule(Graphics g)
+    {
+        var scale = DeviceDpi / 96f; var rest = WindowTheme.Blend(WindowTheme.Raised, WindowTheme.BorderHover, .38); var radius = Height / 2f - .5f;
+        var left = Capsule == 2 ? -radius * 2 : .5f; var right = Capsule == 1 ? Width + radius * 2 : Width - .5f;
+        using (var shape = WindowTheme.Round(new RectangleF(left, .5f, right - left, Math.Max(1, Height - 1.5f)), radius))
+        using (var brush = new SolidBrush(rest)) g.FillPath(brush, shape);
+        var lit = Enabled ? .6 * _hover + .4 * _pressMotion.Progress : 0;
+        var inner = new RectangleF(2.5f * scale, 2.5f * scale, Width - 5 * scale, Height - 5.5f * scale);
+        using var spot = WindowTheme.Round(inner, inner.Height / 2 - .5f);
+        if (lit > 0) { using var glow = new SolidBrush(WindowTheme.Blend(rest, WindowTheme.Text, .16 * lit)); g.FillPath(glow, spot); }
+        if (Capsule == 1) { using var line = new Pen(WindowTheme.Blend(rest, WindowTheme.Text, .14)); g.DrawLine(line, Width - 1, 8 * scale, Width - 1, Height - 9 * scale); }
+        var color = Enabled ? WindowTheme.Blend(WindowTheme.Secondary, WindowTheme.Text, .35 + .65 * _hover) : WindowTheme.Blend(rest, WindowTheme.Muted, .6);
+        var size = (int)(20 * scale); var labelled = CapsuleLabel.Length > 0 && Width > 46 * scale;
+        var box = new Rectangle(labelled ? (int)(10 * scale) : (Width - size) / 2, (Height - size) / 2, size, size);
+        if (IconPainter is { } paint) paint(g, box, color); else AppIcons.Draw(g, _glyph, Rectangle.Inflate(box, (int)(3 * scale), (int)(3 * scale)), color);
+        if (labelled) WindowTheme.DrawText(g, CapsuleLabel, Font, new Rectangle(box.Right + (int)(5 * scale), 0, Math.Max(1, Width - box.Right - (int)(8 * scale)), Height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, transparentSurface: true);
+        if (Focused && ShowFocusCues) { using var focus = new Pen(WindowTheme.Text, 1.6f * scale); g.DrawPath(focus, spot); }
+    }
+    private void PaintTrackChip(Graphics g)
+    {
+        var scale = DeviceDpi / 96f; var back = WindowTheme.TimelineSurface; var tint = AccentTint is { } chosen ? EditorTrackColors.OnSurface(chosen) : WindowTheme.TimelineText; var on = _emphasis;
+        using var shape = WindowTheme.Round(new RectangleF(.5f, .5f, Math.Max(1, Width - 1.5f), Math.Max(1, Height - 1.5f)), 9 * scale);
+        var fill = WindowTheme.Blend(WindowTheme.Blend(back, WindowTheme.TimelineText, (Enabled ? .09 * _hover : 0) + .05 * _pressMotion.Progress), WindowTheme.Blend(back, tint, .2 + .08 * _hover), on);
+        using (var brush = new SolidBrush(fill)) g.FillPath(brush, shape);
+        var quiet = Enabled ? WindowTheme.Blend(WindowTheme.TimelineSecondary, WindowTheme.TimelineText, _hover) : WindowTheme.Blend(back, WindowTheme.TimelineMuted, .55);
+        var iconColour = WindowTheme.Blend(quiet, tint, on); var iconOnly = AccentTint is null; var size = (int)(18 * scale);
+        var box = iconOnly ? new Rectangle((Width - size) / 2, (Height - size) / 2, size, size) : new Rectangle((int)(9 * scale), (Height - size) / 2, size, size);
+        if (!AppIcons.Draw(g, _glyph, box, iconColour)) WindowTheme.DrawText(g, _glyph ?? "", _iconFont, box, iconColour, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, transparentSurface: true);
+        if (!iconOnly) WindowTheme.DrawText(g, Text, Font, new Rectangle(box.Right + (int)(6 * scale), 0, Math.Max(1, Width - box.Right - (int)(8 * scale)), Height), WindowTheme.Blend(quiet, WindowTheme.TimelineText, on), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding, transparentSurface: true);
+        if (Focused && ShowFocusCues) { using var focus = new Pen(WindowTheme.TimelineText, 1.6f * scale); g.DrawPath(focus, shape); }
+    }
     private void PaintPaneAction(Graphics g)
     {
         var tint = AccentTint is { } chosen ? EditorTrackColors.OnSurface(chosen) : WindowTheme.Accent; var scale = DeviceDpi / 96f;
@@ -543,7 +623,7 @@ internal sealed class RoundedButton : Button
         var fill = WindowTheme.Blend(rest, WindowTheme.Blend(tint, ink, .06 * _hover + .08 * _pressMotion.Progress), primary);
         using var shape = WindowTheme.Round(new RectangleF(.5f, .5f, Math.Max(1, Width - 1.5f), Math.Max(1, Height - 1.5f)), Math.Min(Height / 2f - 1, 21 * scale));
         using (var brush = new SolidBrush(Enabled ? fill : WindowTheme.Blend(WindowTheme.Raised, WindowTheme.BorderHover, .25))) g.FillPath(brush, shape);
-        var color = Enabled ? WindowTheme.Blend(WindowTheme.Text, ink, primary) : WindowTheme.Muted;
+        var color = Enabled ? Danger ? WindowTheme.Light ? Color.FromArgb(190, 38, 44) : Color.FromArgb(255, 128, 128) : WindowTheme.Blend(WindowTheme.Text, ink, primary) : WindowTheme.Muted;
         var icon = _glyph is null && IconPainter is null ? 0 : (int)(26 * scale); var width = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + 4;
         var left = Math.Max((int)(8 * scale), (Width - width - icon) / 2);
         if (icon > 0) { var box = new Rectangle(left - (int)(2 * scale), 0, (int)(22 * scale), Height); if (IconPainter is { } paint) paint(g, box, color); else if (!AppIcons.Draw(g, _glyph, box, color)) WindowTheme.DrawText(g, _glyph, _iconFont, box, color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter); }
@@ -1086,7 +1166,10 @@ internal sealed class RoundedButton : Button
         if (!NavigationStyle&&ScaleOnPress) _pressMotion.Apply(e.Graphics);
 
         if(HoverLift)e.Graphics.TranslateTransform(0,(float)(-2*_hover));
+        if (TrackChip) { PaintTrackChip(e.Graphics); return; }
         if (PaneAction) { PaintPaneAction(e.Graphics); return; }
+        if (FinalAction) { PaintFinalAction(e.Graphics); return; }
+        if (Capsule > 0) { PaintCapsule(e.Graphics); return; }
 
         if (Borderless)
 

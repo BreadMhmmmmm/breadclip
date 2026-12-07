@@ -79,8 +79,8 @@ internal sealed partial class PreviewEditor : GlassUserControl
     private IEnumerable<bool> Build(TrayApplicationContext context, ClipPreview preview)
     {
         _status.Visible = false; _status.TextChanged += (_, _) => _status.Visible = !string.IsNullOrWhiteSpace(_status.Text);
-        Dock = DockStyle.Fill; Padding = new Padding(14);
-        var layout = _inspectorLayout = new GlassLayout { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Margin = Padding.Empty };
+        Dock = DockStyle.Fill; Padding = Padding.Empty;
+        var layout = _inspectorLayout = new GlassLayout { ColumnCount = 1, RowCount = 7, Margin = Padding.Empty };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 94));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -191,7 +191,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
             _pendingTrim = (start, end); FollowTrim(start, end);
             preview.SetTrimRange(start, end);
         };
-        foreach (var zoom in new[] { 1, 2, 4, 8, 16, 32, 64 }) ZoomControl.Items.Add(zoom);
+        foreach (var zoom in WaveformTimeline.ZoomLevels) ZoomControl.Items.Add(zoom);
         ZoomControl.Format += (_, args) => args.Value = $"{args.ListItem}×";
         ZoomControl.FormattingEnabled = true; ZoomControl.SelectedIndex = 0;
         ZoomControl.SelectedIndexChanged += (_, _) => { if (!_syncing && ZoomControl.SelectedItem is int zoom) Timeline.Zoom = zoom; };
@@ -213,7 +213,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
     internal void ConfigureActions(Button share, Button rename, Button delete, Label details)
     {
         share.Font=_sectionFont;
-        share.Text = "Compress Clip"; share.AutoSize = false; share.Dock = DockStyle.Fill;
+        share.Text = "Compress clip"; share.AutoSize = false; share.Dock = DockStyle.Fill;
         share.MinimumSize=new(120,44);share.Margin=Padding.Empty;
         share.AccessibleDescription="Compress this clip, then copy or drag the finished file to share it.";
         if (share is RoundedButton primary) { primary.RaisedSurface = true; primary.AnimatedBorder = true; primary.HoverShimmer = true;primary.WithIcon(AppIcons.ShareBox); }
@@ -314,14 +314,27 @@ internal sealed partial class PreviewEditor : GlassUserControl
         RefreshShareSummary();
     }
     internal Task SaveAsync() => Busy ? _operation : _operation = ExportAsync();
-    internal Task<string?> PrepareCompressionInputAsync()
+    internal void CancelExport() => _cancellation?.Cancel();
+    // The share sheet renders the edits when the copy is made, so it can open at once.
+    internal ShareEdits? PendingEdits()
+    {
+        if (!HasChanges) return null;
+        CommitPendingTrim(); var edit = CurrentEdit; var seconds = edit.OutputSeconds; var whole = _preview.Duration.TotalSeconds;
+        return new(seconds, whole > 0 ? Math.Clamp(seconds / whole, 0, 8) : 1, Math.Clamp(_preview.Crop.Bottom - _preview.Crop.Top, .01, 1), async (progress, token) =>
+        {
+            using var cancel = token.Register(CancelExport);
+            var path = await PrepareCompressionInputAsync(progress); token.ThrowIfCancellationRequested();
+            return path ?? throw new IOException(LastExportError ?? "The edits could not be added. Try again.");
+        });
+    }
+    internal Task<string?> PrepareCompressionInputAsync(IProgress<int>? report = null)
     {
         if (Busy) return Task.FromResult<string?>(null);
-        var operation = ExportAsync(temporary: true);
+        var operation = ExportAsync(temporary: true, report);
         _operation = operation;
         return operation;
     }
-    private async Task<string?> ExportAsync(bool temporary = false)
+    private async Task<string?> ExportAsync(bool temporary = false, IProgress<int>? report = null)
     {
         if (!temporary) LastExportPath = null;
         LastExportError = null;
@@ -334,7 +347,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
         CommitPendingTrim();
         var edit = CurrentEdit;
         string? temporaryPath = null;
-        Busy = true; BusyChanged?.Invoke(); _preview.Pause(); _drawCrop.Checked = false;
+        Busy = true; _savingCopy = !temporary; BusyChanged?.Invoke(); _preview.Pause(); _drawCrop.Checked = false;
         _preview.FramingEnabled = false;
         Timeline.Enabled = false;
         _cancellation?.Dispose(); _cancellation = new CancellationTokenSource();
@@ -344,7 +357,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
         try
         {
             if (temporary) temporaryPath = _context.CreateCompressionInputPath();
-            var progress = new Progress<VideoExportProgress>(value => { if (active && !IsDisposed) _status.Text = $"{(temporary ? "Preparing compression input" : "Saving edited copy")} · {value.Percent}%"; });
+            var progress = new Progress<VideoExportProgress>(value => { if (!active || IsDisposed) return; report?.Report(value.Percent); _status.Text = $"{(temporary ? "Preparing compression input" : "Saving edited copy")} · {value.Percent}%"; });
             var result = temporary
                 ? await _context.EditForCompressionAsync(source, temporaryPath!, edit, progress, _cancellation.Token)
                 : await _context.EditAsync(source, edit, progress, _cancellation.Token);
@@ -373,7 +386,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
         }
         finally
         {
-            active = false; Busy = false;
+            active = false; Busy = _savingCopy = false;
             _tools.Enabled = _audioTools.Enabled = _captionTools.Enabled = _rail.Enabled = true; AudioReady();
             _cancel.Visible = false; _export.Enabled = _preview.LoadedPath is not null; BusyChanged?.Invoke();
             Timeline.Enabled = true;

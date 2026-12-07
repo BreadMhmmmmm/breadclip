@@ -293,6 +293,10 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         Directory.CreateDirectory(directory);
         if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
             throw new IOException("The temporary compression directory cannot be a linked folder.");
+        // A copy left by a closed or stopped app is removed the next day. Only files this method named are touched.
+        foreach (var old in Directory.EnumerateFiles(directory, "Edit-*.mp4"))
+            try { if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(old)[5..], "N", out _) && File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-1)) DeleteCompressionInput(old); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         return Path.Combine(directory, $"Edit-{Guid.NewGuid():N}.mp4");
     }
     private string CompressionInputDirectory => Path.Combine(Path.GetTempPath(), "InstantReplay.Poc", "Compression");

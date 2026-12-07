@@ -20,8 +20,8 @@ internal sealed partial class PreviewEditor
     {
         _soundLibrary.DisplayMember=nameof(SoundEffectAsset.Name);_soundLibrary.Height=106;
         var import=new RoundedButton("Import audio"){Name="ImportSoundEffect"};
-        var add=new RoundedButton("Add at playhead"){Name="AddSoundEffect"};
-        var remove=new RoundedButton("Remove selected"){Name="RemoveSoundEffect",AccentTint=EditorTrackColors.Sounds};
+        var add=new RoundedButton("Add at playhead"){Name="AddSoundEffect",Emphasized=true}.WithIcon("\uE710");
+        var remove=new RoundedButton("Delete sound"){Name="RemoveSoundEffect"};
         import.Click+=async(_,_)=>
         {
             using var picker=new OpenFileDialog{Filter="Audio|*.wav;*.mp3;*.m4a;*.aac;*.aiff;*.wma",CheckFileExists=true,Multiselect=false};
@@ -32,17 +32,18 @@ internal sealed partial class PreviewEditor
             finally{if(!IsDisposed)import.Enabled=true;}
         };
         // The list stays the one record of the sounds; the pads show it.
-        _soundLibrary.SelectedIndexChanged+=(_,_)=>{foreach(var pad in _soundPads.Pads)pad.Selected=ReferenceEquals(pad.Asset,_soundLibrary.SelectedItem);};
+        _soundLibrary.SelectedIndexChanged+=(_,_)=>{foreach(var pad in _soundPads.Pads)pad.Selected=ReferenceEquals(pad.Asset,_soundLibrary.SelectedItem);add.Text=_soundLibrary.SelectedItem is SoundEffectAsset chosen?$"Add {chosen.Name} at playhead":"Add at playhead";};
         add.Click+=(_,_)=>{if(_soundLibrary.SelectedItem is SoundEffectAsset asset)PlaceSound(asset,_preview.Position.TotalSeconds);};
-        remove.Click+=(_,_)=>ChangeSound(_selectedSound,null);
+        remove.Click+=(_,_)=>{if(SelectedBlock(4)>=0){Timeline.SelectMotion(4,_selectedSound,quiet:true);DeleteSelection();}};
         _soundGain.AccentTint=EditorTrackColors.Sounds;
         _soundGain.ValueChanged+=(_,_)=>
         {
             if(_syncing||_applyingHistory||_syncingMotionFields||_selectedSound<0||_selectedSound>=_soundEffects.Length)return;
             FlushHistory();var clips=_soundEffects.ToArray();clips[_selectedSound]=clips[_selectedSound] with{Gain=_soundGain.Value/100d};SetSounds(clips);RecordEdit();
         };
+        var volume=SliderRow("Volume",_soundGain);var start=OneTile(BlockTime(4,_soundIn,false,"Plays at","Sound start"));_blockControls[4].AddRange([volume,start]);
         var group=new EditorToolGroup("Sound effects","\uE8D6",
-            [_soundPads,Copy("Press to hear it. Drag it onto the video or its track."),Pair(import,add),SliderRow("Sound volume",_soundGain),Wide(remove)],true){Bare=true,Padding=Padding.Empty,Margin=Padding.Empty};
+            [_soundPads,Copy("Press to hear a sound. Drag it onto its track to choose the moment."),Wide(add),Wide(import.WithIcon("\uE8E5")),_soundChosen,start,volume,..BlockActions(4,remove,"Delete sound")],true){Bare=true,Padding=Padding.Empty,Margin=Padding.Empty};
         _audioTools.Controls.Add(group);_toolOwners[group]=EditorTool.Sounds;
         _toolGroups["Sound effects"]=group;
         Timeline.SoundDropped+=(id,time)=>
@@ -68,32 +69,33 @@ internal sealed partial class PreviewEditor
             CancelSoundCarry();using var picture=held.Picture();
             try{_carriedSound=new(picture,FindForm(),at);}catch(System.ComponentModel.Win32Exception error){_context.ReportUiError("sound_drag_preview_failed",error);}
         };
-        pad.Carried+=(_,at)=>{var (time,_)=SoundLanding(at);if(_onVideo?.Active is SoundsTool tool)tool.Target(time);};
+        pad.Carried+=(held,at)=>
+        {
+            var onTrack=Timeline.SoundTimeAt(at);_onVideo?.Get<SoundDropTool>().Over(onTrack is null&&SoundLanding(at) is not null);
+            Timeline.ShowSoundGhost(onTrack is{} time?new(time,Math.Min(_preview.Duration.TotalSeconds,time+held.Asset.Seconds),held.Asset.Name):null);
+        };
         pad.Dropped+=(held,at,speed)=>
         {
             // A throw lands where the hand was sending it.
-            var (time,height)=SoundLanding(at);
+            var time=SoundLanding(at);
             var (throwX,throwY)=(Math.Clamp(UiSpring.Project(speed.X),-500,500),Math.Clamp(UiSpring.Project(speed.Y),-400,400));
             // Use the furthest point of its path that is still over the video or the sounds track.
-            for(var part=1d;time is null&&part>.05;part-=.1)(time,height)=SoundLanding(new((int)(at.X+throwX*part),(int)(at.Y+throwY*part)));
+            for(var part=1d;time is null&&part>.05;part-=.1)time=SoundLanding(new((int)(at.X+throwX*part),(int)(at.Y+throwY*part)));
             CancelSoundCarry();if(time is not {} seconds||!CanEditCreator())return;
-            var before=_soundEffects.Length;PlaceSound(held.Asset,seconds);
-            if(height is {} lift&&_soundEffects.Length>before&&_onVideo?.Active is SoundsTool tool)
-                tool.Landed(Array.FindIndex(_soundEffects,clip=>ReferenceEquals(clip.Asset,held.Asset)&&Math.Abs(clip.Start-seconds)<.001),lift,-speed.Y);
+            PlaceSound(held.Asset,seconds);
         };
         pad.CarryCancelled+=_=>CancelSoundCarry();
         _soundPads.Controls.Add(pad);_toolGroups["Sound effects"].PerformLayout();
     }
-    // The time under the pointer, and its height above the strip when it is over the video.
-    private (double? Seconds,double? Height) SoundLanding(Point screen)
+    // A sound lands where it is dropped on its track, or at the playhead when dropped on the video.
+    private double? SoundLanding(Point screen)
     {
-        if(Timeline.SoundTimeAt(screen) is {} time)return(time,null);
-        if(_onVideo is not {Active:SoundsTool tool} layer||System.Windows.PresentationSource.FromVisual(layer) is null)return(null,null);
+        if(Timeline.SoundTimeAt(screen) is {} time)return time;
+        if(_onVideo is not {Active:SoundDropTool} layer||System.Windows.PresentationSource.FromVisual(layer) is null)return null;
         var at=layer.PointFromScreen(new(screen.X,screen.Y));
-        if(at.X<0||at.Y<0||at.X>layer.ActualWidth||at.Y>layer.ActualHeight)return(null,null);
-        return(layer.Time(tool.Strip,at.X),tool.Centre.Y-at.Y);
+        return at.X<0||at.Y<0||at.X>layer.ActualWidth||at.Y>layer.ActualHeight?null:_preview.Position.TotalSeconds;
     }
-    private void CancelSoundCarry(){_carriedSound?.Dispose();_carriedSound=null;_onVideo?.Get<SoundsTool>().Target(null);}
+    private void CancelSoundCarry(){_carriedSound?.Dispose();_carriedSound=null;Timeline.ShowSoundGhost(null);_onVideo?.Get<SoundDropTool>().Over(false);}
     private async Task HearSoundAsync(SoundEffectAsset asset)
     {
         var request=++_soundTestRequest;StopSoundTest();if(SilentSoundTest)return;
@@ -142,15 +144,16 @@ internal sealed partial class PreviewEditor
             foreach(var clip in clips)clip.Validate(_preview.Duration.TotalSeconds);
             if(clips.Length>64)throw new ArgumentException("Keep up to 64 sound effects per clip.");
             _soundEffects=clips;_preview.SetSoundEffects(clips);
-            Timeline.SetSoundEffects(clips.Select(c=>new TimelineEffect(c.Start,c.End,c.Asset.Name)).ToArray());
+            Timeline.SetSoundEffects(clips.Select(c=>new TimelineEffect(c.Start,c.End,c.Asset.Name,c.Offset,Math.Max(0,c.Asset.Seconds-c.Offset-c.Duration))).ToArray());
             _status.Text="";
         }
         catch(ArgumentException error){_status.Text=error.Message;}
     }
-    private void ChangeSound(int index,TimelineEffect? range)
+    private readonly Label _soundChosen=Copy("Chosen sound");
+    private void ChangeSound(int index,TimelineEffect? range,bool keepOpen=false)
     {
         if(index<0||index>=_soundEffects.Length)return;
-        FlushHistory();var clips=_soundEffects.ToList();
+        if(!keepOpen)FlushHistory();var clips=_soundEffects.ToList();
         if(range is null){clips.RemoveAt(index);_selectedSound=-1;}
         else
         {
@@ -159,6 +162,6 @@ internal sealed partial class PreviewEditor
             if(Math.Abs((range.End-range.Start)-clip.Duration)<.001)offset=clip.Offset;
             clips[index]=clip with{Start=range.Start,Duration=Math.Min(range.End-range.Start,clip.Asset.Seconds-offset),Offset=offset};
         }
-        SetSounds(clips.OrderBy(c=>c.Start).ToArray());RecordEdit();FlushHistory();
+        SetSounds(clips.OrderBy(c=>c.Start).ToArray());RecordEdit();if(!keepOpen)FlushHistory();SyncSelectedMotionFields();
     }
 }

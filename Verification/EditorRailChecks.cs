@@ -14,12 +14,12 @@ internal static class EditorRailChecks
     private static readonly (EditorTool Tool, string[] Fields)[] Owners =
     [
         (EditorTool.Crop, ["_cropOnVideo", "_fitVideo", "_cropAspect", "_drawCrop", "_magnify", "_zoomAmount", "_zoomPercent", "_centerX", "_centerY"]),
-        (EditorTool.Zoom, ["_zoomAction", "_motionZoom", "_chooseZoomFocus", "_smoothIn", "_smoothOut"]),
+        (EditorTool.Zoom, ["_zoomAction", "_motionZoom"]),
         (EditorTool.Speed, ["_speedAction", "_speedChoices"]),
         (EditorTool.Filters, ["_styleGrid", "_filterStrength", "_filterRange"]),
         (EditorTool.Highlights, ["_markerBefore", "_markerAfter"]),
         (EditorTool.Audio, ["_masterVolume", "_clipVolume", "_trackTools", "_duckAudio", "_duckLevel", "_limitAudio", "_voice"]),
-        (EditorTool.Sounds, ["_soundPads", "_soundGain"]),
+        (EditorTool.Sounds, ["_soundPads"]),
         (EditorTool.Captions, ["_captionsOn", "_speakerLabels", "_captionTranscript", "_captionReview", "_captionRegenerate"]),
         (EditorTool.Export, ["_shareOutput", "_videoDetails"])
     ];
@@ -62,8 +62,8 @@ internal static class EditorRailChecks
         await OpenAsync(EditorTool.Crop);
         transition.FramePresented += Frame;
         var workspace = All(window).OfType<TimelineWorkspace>().Single(); var host = editor.Parent!;
-        var widths = new HashSet<int>(); void Moved(object? sender, EventArgs e) { if (motionLabel.Length > 0 && workspace.PaneMoving && widths.Add(host.Width)) captured[motionLabel] = captured.GetValueOrDefault(motionLabel) + 1; }
-        host.SizeChanged += Moved;
+        var widths = new HashSet<int>(); void Moved(object? sender, EventArgs e) { if (motionLabel.Length > 0 && workspace.PaneMoving && workspace.Stage is { Up: true } stage && widths.Add((int)stage.Shown)) captured[motionLabel] = captured.GetValueOrDefault(motionLabel) + 1; }
+        System.Windows.Media.CompositionTarget.Rendering += Moved;
         async Task MotionAsync(string label, Action start) { widths.Clear(); motionLabel = label; start(); await Task.Delay(60); await transition.Completion; await window.InspectorMotion; motionLabel = ""; await Task.Delay(120); }
         try
         {
@@ -73,7 +73,7 @@ internal static class EditorRailChecks
                 await MotionAsync(side + "-move", ((Button)editor.Controls.Find("MoveEditorTools", true).Single()).PerformClick);
             }
         }
-        finally { transition.FramePresented -= Frame; host.SizeChanged -= Moved; }
+        finally { transition.FramePresented -= Frame; System.Windows.Media.CompositionTarget.Rendering -= Moved; }
         Console.WriteLine("Motion frames: " + string.Join(", ", captured.Select(entry => entry.Key + "=" + entry.Value)));
         Require(!UiMotion.Enabled || captured.Count == 6 && captured.Values.All(count => count > 2), "A pane motion did not play.");
 
@@ -100,7 +100,7 @@ internal static class EditorRailChecks
                 Require(bounds.Right <= viewport.ClientSize.Width + 1, $"{control.GetType().Name} '{control.Name}{control.Text}' is cut off in {entry.Title}: {bounds}.");
             }
         }
-        Require(All(editor).OfType<ClipTimeInput>().Count() == 4, "Trim or Speed lost a time field.");
+        var times = All(editor).OfType<ClipTimeInput>().Count(); Require(times == 7, $"Trim, Zoom, Speed and Sound effects should have 2, 2, 2 and 1 time fields; {times} exist.");
         Pass("nine tools and Export; every editing control appears in exactly one tool, uncropped");
 
         foreach (var right in new[] { false, true })
@@ -158,7 +158,7 @@ internal static class EditorRailChecks
         var trim = Field<NumericUpDown>(editor, "_start"); trim.Value = 2; await Task.Delay(260);
         Require(Tool(EditorTool.Trim).Edited && editor.HasChanges, "A trimmed clip has no Trim marker.");
         await OpenAsync(EditorTool.Zoom); Field<Control>(editor, "_zoomAction").GetType().GetMethod("PerformClick", Type.EmptyTypes)!.Invoke(Field<Control>(editor, "_zoomAction"), null);
-        await Task.Delay(500); Require(Tool(EditorTool.Zoom).Edited && Field<Control>(editor, "_removeZoom").Visible, "An added zoom has no marker or no way to remove it."); Save("zoom-edited");
+        await Task.Delay(500); Require(Tool(EditorTool.Zoom).Edited && Field<Control>(editor, "_removeZoom").Visible, "An added zoom has no marker or no way to remove it."); Require(Field<Control>(editor, "_smoothIn").Visible && Field<Control>(editor, "_smoothOut").Visible, "A selected zoom does not offer its glides."); Save("zoom-edited");
         await OpenAsync(EditorTool.Captions); editor.Timeline.ClearMotionSelection(); editor.Timeline.SelectMotion(1, 0); await Task.Delay(40); await editor.SectionTransition; await Task.Delay(80);
         Require(editor.SelectedTool == EditorTool.Zoom, "Selecting a zoom on the timeline opened " + editor.SelectedTool + ".");
         Tool(EditorTool.Zoom).PerformClick(); await Task.Yield(); await window.InspectorMotion; await Task.Delay(80);

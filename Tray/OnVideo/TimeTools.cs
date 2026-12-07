@@ -90,88 +90,6 @@ internal sealed class TrimTool(OnVideoLayer layer) : OnVideoTool(layer, EditorTo
     }
 }
 
-// Speed: a taller block is faster. Pull it up or down, slide it, or pull its edges.
-internal sealed class SpeedTool(OnVideoLayer layer) : OnVideoTool(layer, EditorTool.Speed)
-{
-    internal static readonly double[] Rates = [.25, .5, .75, 1, 1.5, 2];
-    private enum Part { None, Body, Rate, Slide, Left, Right, New, Seek }
-    private static readonly Brush Well = OnVideoLayer.Fill(Color.FromArgb(150, 12, 13, 15)), Block = OnVideoLayer.Fill(OnVideoLayer.Tint(EditorTool.Speed, 205)), Picked = OnVideoLayer.Fill(OnVideoLayer.Tint(EditorTool.Speed, 240)), Ink = OnVideoLayer.Fill(Color.FromRgb(28, 18, 8)), Grip = OnVideoLayer.Fill(Color.FromArgb(130, 0, 0, 0));
-    private static readonly Pen Normal = OnVideoLayer.Line(Color.FromArgb(150, 255, 255, 255), 1.5, dashes: [4, 4]);
-    private Part _part; private int _index = -1; private SpeedSection? _live, _from; private double _height, _startHeight;
-    private Rect Strip => Layer.Strip(132);
-    internal override Point Centre => new(Layer.ActualWidth / 2, Strip.Top + 66);
-    // Equal steps up the block for each halving or doubling, so 1x sits two thirds up.
-    private static double HeightOf(double rate) => .16 + (Math.Log2(rate) + 2) / 3 * .8;
-    private static double RateAt(double height) { var rate = Math.Pow(2, (height - .16) / .8 * 3 - 2); return Rates.MinBy(value => Math.Abs(Math.Log2(value) - Math.Log2(Math.Max(.05, rate)))); }
-    private (Part Part, int Index) At(Point at)
-    {
-        var strip = Strip; if (at.Y < strip.Top - 10 || at.Y > strip.Bottom + 10 || at.X < strip.Left - 12 || at.X > strip.Right + 12) return (Part.None, -1);
-        for (var i = 0; i < Edits.Speeds.Count; i++)
-        {
-            var section = Edits.Speeds[i]; double left = Layer.X(strip, section.Start), right = Layer.X(strip, section.End), edge = Math.Min(12, (right - left) / 4);
-            if (at.X < left - 8 || at.X > right + 8 || at.Y < strip.Bottom - HeightOf(section.Rate) * strip.Height - 10) continue;
-            return (at.X < left + edge ? Part.Left : at.X > right - edge ? Part.Right : Part.Body, i);
-        }
-        return (Part.New, -1);
-    }
-    internal override bool Hit(Point at) => At(at).Part != Part.None;
-    internal override Cursor? CursorAt(Point at) => At(at).Part switch { Part.Left or Part.Right => Cursors.SizeWE, Part.Body => Cursors.SizeAll, Part.New => Cursors.Cross, _ => null };
-    internal override bool Press(Point at)
-    {
-        (_part, _index) = At(at); if (_part == Part.None) return false;
-        if (_index >= 0) { _live = _from = Edits.Speeds[_index]; _height = _startHeight = HeightOf(_from.Rate); Edits.SelectSpeed(_index); }
-        else { _live = _from = null; Edits.SeekTo(Layer.Time(Strip, at.X)); }
-        return true;
-    }
-    internal override void Drag(Point at, Vector moved)
-    {
-        var strip = Strip; var seconds = moved.X / strip.Width * Edits.Duration;
-        if (_part == Part.Body) _part = Math.Abs(moved.Y) >= Math.Abs(moved.X) ? Part.Rate : Part.Slide;
-        var before = _index > 0 ? Edits.Speeds[_index - 1].End : 0; var after = _index >= 0 && _index + 1 < Edits.Speeds.Count ? Edits.Speeds[_index + 1].Start : Edits.Duration;
-        switch (_part)
-        {
-            case Part.Rate: _height = UiSpring.Rubber(_startHeight - moved.Y / strip.Height, HeightOf(.25), HeightOf(2), .3); _live = _from! with { Rate = RateAt(_height) }; break;
-            case Part.Slide: var length = _from!.End - _from.Start; var start = Math.Clamp(_from.Start + seconds, before, Math.Max(before, after - length)); _live = _from with { Start = start, End = start + length }; break;
-            case Part.Left: _live = _from! with { Start = Math.Clamp(_from.Start + seconds, before, _from.End - .1) }; break;
-            case Part.Right: _live = _from! with { End = Math.Clamp(_from.End + seconds, _from.Start + .1, after) }; break;
-            case Part.New:
-                var from = Layer.Time(strip, at.X - moved.X); var to = Layer.Time(strip, at.X); var (a, b) = (Math.Min(from, to), Math.Max(from, to));
-                // A new block stops at its neighbours.
-                a = Math.Max(a, Edits.Speeds.Where(section => section.End <= from).Select(section => section.End).DefaultIfEmpty(0).Max());
-                b = Math.Min(b, Edits.Speeds.Where(section => section.Start >= from).Select(section => section.Start).DefaultIfEmpty(Edits.Duration).Min());
-                _height = HeightOf(.5); _live = b - a >= .1 ? new SpeedSection(a, b, .5) : null; break;
-        }
-    }
-    internal override void Release(Vector velocity, bool moved)
-    {
-        var part = _part; var index = _index; var live = _live; _part = Part.None; _index = -1; _live = null;
-        if (!moved || live is null) return;
-        var strip = Strip; if (!Edits.SetSpeed(index, live)) return;
-        if (part == Part.Rate) Fling("h" + index, _height, HeightOf(live.Rate), -velocity.Y / strip.Height, .34, .78);
-    }
-    internal override void Draw(DrawingContext drawing)
-    {
-        var strip = Strip; var normal = strip.Bottom - HeightOf(1) * strip.Height;
-        drawing.DrawRoundedRectangle(Well, null, strip, 14, 14);
-        drawing.DrawLine(Normal, new Point(strip.Left + 34, normal), new Point(strip.Right - 10, normal));
-        drawing.DrawText(Layer.Words("1×", 12, Brushes.White), new Point(strip.Left + 10, normal - 9));
-        void Draw(SpeedSection section, double height, bool picked)
-        {
-            double left = Layer.X(strip, section.Start), right = Math.Max(left + 4, Layer.X(strip, section.End)), top = strip.Bottom - height * strip.Height;
-            drawing.DrawRoundedRectangle(picked ? Picked : Block, null, new Rect(left, top, right - left, strip.Bottom - top), Math.Min(10, (right - left) / 2), 10);
-            if (right - left > 46) { Layer.Centred(drawing, $"{section.Rate:0.##}×", right - left > 80 ? 20 : 14, Ink, new Point((left + right) / 2, top + 20)); foreach (var x in new[] { left + 6, right - 9 }) drawing.DrawRoundedRectangle(Grip, null, new Rect(x, (top + strip.Bottom) / 2 - 10, 3, 20), 1.5, 1.5); }
-            else Layer.Label(drawing, $"{section.Rate:0.##}×", new Point((left + right) / 2, top - 16), 12);
-        }
-        for (var i = 0; i < Edits.Speeds.Count; i++)
-        {
-            var held = i == _index && _live is not null; var section = held ? _live! : Edits.Speeds[i];
-            Draw(section, Ease("h" + i, held && _part == Part.Rate ? _height : HeightOf(section.Rate), held && _part == Part.Rate, .3, .85), held || i == Edits.SelectedSpeed);
-        }
-        if (_part == Part.New && _live is not null) Draw(_live, HeightOf(_live.Rate), true);
-        DrawPlayhead(drawing, strip);
-        if (Edits.Speeds.Count == 0 && _live is null) Layer.Label(drawing, "Drag across the moment to slow it down", new Point(Layer.ActualWidth / 2, strip.Top - 22));
-    }
-}
 
 // Highlights: click to drop a pin, drag to move it, pull it off the strip to remove it.
 internal sealed class PinsTool(OnVideoLayer layer) : OnVideoTool(layer, EditorTool.Highlights)
@@ -236,62 +154,21 @@ internal sealed class PinsTool(OnVideoLayer layer) : OnVideoTool(layer, EditorTo
     }
 }
 
-// Sound effects: throw a sound onto the strip, slide it into place, pull it off to remove it.
-internal sealed class SoundsTool(OnVideoLayer layer) : OnVideoTool(layer, EditorTool.Sounds)
+// Sound effects: the video only answers while a sound is held over it.
+internal sealed class SoundDropTool(OnVideoLayer layer) : OnVideoTool(layer, EditorTool.Sounds)
 {
-    private static readonly Brush Red = OnVideoLayer.Fill(OnVideoLayer.Tint(EditorTool.Sounds, 235)), Bright = OnVideoLayer.Fill(Color.FromRgb(246, 141, 141)), Ink = OnVideoLayer.Fill(Color.FromRgb(42, 13, 13)), Drop = OnVideoLayer.Fill(OnVideoLayer.Tint(EditorTool.Sounds, 70));
-    private const double Off = 56, Pill = 32;
-    private int _index = -1; private double _start, _from, _lift; private bool _seek;
-    private double? _target;
-    internal Rect Strip => Layer.Strip(54);
-    internal override Point Centre => new(Layer.ActualWidth / 2, Strip.Top + 27);
-    // A sound held over the video lights the place where it would land.
-    internal void Target(double? seconds) { if (_target == seconds) return; _target = seconds; Layer.InvalidateVisual(); }
-    internal void Landed(int index, double height, double velocity) => Fling("s" + index, Math.Clamp(height, -400, 400), 0, velocity, .38, .72);
-    private Rect Box(Rect strip, int index, double start, double lift)
-    {
-        var sound = Edits.Sounds[index]; var x = Layer.X(strip, start); var width = Math.Max(Pill, Math.Min(strip.Right - x + Pill / 2, Math.Max(Layer.X(strip, start + sound.Duration) - x, Math.Min(150, Layer.Words(sound.Asset.Name, 13, Ink).Width + 24))));
-        return new Rect(x, strip.Top + (strip.Height - Pill) / 2 - lift, width, Pill);
-    }
-    private int SoundAt(Point at)
-    { var strip = Strip; for (var i = Edits.Sounds.Count - 1; i >= 0; i--) { var box = Box(strip, i, Edits.Sounds[i].Start, 0); box.Inflate(4, 6); if (box.Contains(at)) return i; } return -1; }
-    internal override bool Hit(Point at) => SoundAt(at) >= 0 || Strip.Contains(at);
-    internal override Cursor? CursorAt(Point at) => SoundAt(at) >= 0 ? Cursors.SizeAll : Strip.Contains(at) ? Cursors.Hand : null;
-    internal override bool Press(Point at)
-    {
-        _index = SoundAt(at); _lift = 0; _seek = _index < 0;
-        if (_seek) Edits.SeekTo(Layer.Time(Strip, at.X)); else { _start = _from = Edits.Sounds[_index].Start; Edits.SelectSound(_index); }
-        return true;
-    }
-    internal override void Drag(Point at, Vector moved)
-    {
-        var strip = Strip; if (_seek) { Edits.SeekTo(Layer.Time(strip, at.X)); return; }
-        _start = Math.Clamp(_from + moved.X / strip.Width * Edits.Duration, 0, Math.Max(0, Edits.Duration - Edits.Sounds[_index].Duration));
-        _lift = Math.Max(0, -moved.Y); if (_lift < Off) _lift *= .45 + .55 * _lift / Off;
-    }
-    internal override void Release(Vector velocity, bool moved)
-    {
-        var index = _index; var lift = _lift; var away = lift + UiSpring.Project(-velocity.Y) * .5 > Off && lift > 14; _index = -1; _lift = 0;
-        if (_seek || !moved || index < 0) { _seek = false; return; }
-        if (away) { Forget("s"); Edits.RemoveSound(index); return; }
-        Edits.MoveSound(index, _start); Forget("s");
-        var landed = Enumerable.Range(0, Edits.Sounds.Count).FirstOrDefault(i => Math.Abs(Edits.Sounds[i].Start - _start) < .001); Landed(landed, lift, -velocity.Y);
-    }
+    private static readonly Brush Glow = OnVideoLayer.Fill(OnVideoLayer.Tint(EditorTool.Sounds, 46));
+    private static readonly Pen Edge = OnVideoLayer.Line(OnVideoLayer.Tint(EditorTool.Sounds), 3);
+    private bool _over;
+    internal void Over(bool over) { if (_over == over) return; _over = over; Layer.InvalidateVisual(); }
+    internal override bool Hit(Point at) => false;
+    internal override bool Press(Point at) => false;
+    internal override void Drag(Point at, Vector moved) { }
+    internal override void Release(Vector velocity, bool moved) { }
     internal override void Draw(DrawingContext drawing)
     {
-        var strip = Strip; DrawFilm(drawing, strip); DrawPlayhead(drawing, strip);
-        var lit = Ease("target", _target is null ? 0 : 1, response: .2);
-        if (lit > .01) { drawing.PushOpacity(lit); drawing.DrawRoundedRectangle(Drop, OnVideoLayer.Line(OnVideoLayer.Tint(EditorTool.Sounds), 2), Rect.Inflate(strip, 4, 4), 14, 14); drawing.Pop(); }
-        if (_target is { } at) { var x = Layer.X(strip, at); drawing.DrawLine(OnVideoLayer.Line(OnVideoLayer.Tint(EditorTool.Sounds), 4, true), new Point(x, strip.Top - 8), new Point(x, strip.Bottom + 8)); Layer.Label(drawing, OnVideoLayer.Clock(at), new Point(x, strip.Top - 26)); }
-        for (var i = 0; i < Edits.Sounds.Count; i++)
-        {
-            var held = i == _index; var lift = held ? _lift : Ease("s" + i, 0); var box = Box(strip, i, held ? _start : Edits.Sounds[i].Start, lift);
-            drawing.PushOpacity(held ? 1 - Math.Clamp((lift - Off * .6) / Off, 0, .6) : 1);
-            drawing.DrawRoundedRectangle(held || i == Edits.SelectedSound ? Bright : Red, null, box, Pill / 2, Pill / 2);
-            var name = Layer.Words(Edits.Sounds[i].Asset.Name, 13, Ink); name.MaxTextWidth = Math.Max(1, box.Width - 20); name.MaxLineCount = 1; name.Trimming = TextTrimming.CharacterEllipsis;
-            drawing.DrawText(name, new Point(box.X + 12, box.Y + (Pill - name.Height) / 2)); drawing.Pop();
-            if (held) Layer.Label(drawing, lift > Off ? "Release to remove" : OnVideoLayer.Clock(_start), new Point(box.X + box.Width / 2, box.Y - 18));
-        }
-        if (Edits.Sounds.Count == 0 && _target is null) Layer.Label(drawing, "Throw a sound here", new Point(Layer.ActualWidth / 2, strip.Top - 22));
+        var lit = Ease("over", _over ? 1 : 0, response: .22); var picture = Layer.Picture; if (lit < .01 || picture.IsEmpty) return;
+        drawing.PushOpacity(lit); drawing.DrawRoundedRectangle(Glow, Edge, Rect.Inflate(picture, -6, -6), 12, 12);
+        Layer.Label(drawing, $"Drop to play it at {OnVideoLayer.Clock(Edits.Position)}", new Point(picture.X + picture.Width / 2, picture.Y + picture.Height / 2), 16); drawing.Pop();
     }
 }

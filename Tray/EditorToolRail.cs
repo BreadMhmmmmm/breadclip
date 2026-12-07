@@ -47,7 +47,7 @@ internal sealed class EditorToolRail : GlassPanel
 
     internal EditorToolRail()
     {
-        _pill = new(0, _ => InvalidatePill(), rest: .3);
+        _pill = new(0, _ => InvalidatePill(), () => { var done = _pillDone; _pillDone = null; done?.TrySetResult(); }, rest: .3);
         Name = "EditorToolRail"; AccessibleName = "Editing tools"; AccessibleRole = AccessibleRole.ToolBar; Margin = Padding.Empty;
         _buttons = Tools.Select(entry => new EditorRailButton(this, entry.Tool, entry.Label, entry.Title, entry.Glyph)).ToArray();
         foreach (var button in _buttons)
@@ -66,13 +66,16 @@ internal sealed class EditorToolRail : GlassPanel
         _buttons[next].Focus();
     }
     internal void FocusTool(EditorTool tool) => _buttons.First(button => button.Tool == tool).Focus();
-    private double _paintedPill;
+    private double _paintedPill; private TaskCompletionSource? _pillDone;
+    internal Task SelectionMotion => _pill.Running ? (_pillDone ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task : Task.CompletedTask;
     private void InvalidatePill()
     {
         if (_buttons is null) return;
         var height = _buttons[0].Height; var top = Math.Min(_paintedPill, _pill.Value) - 1; var bottom = Math.Max(_paintedPill, _pill.Value) + height + 1;
         _paintedPill = _pill.Value;
         foreach (var button in _buttons) if (button.Bottom >= top && button.Top <= bottom) button.Invalidate();
+        // Drawn at once: waiting for an idle moment leaves strips of the old place behind.
+        if (Visible && IsHandleCreated) foreach (var button in _buttons) button.Update();
     }
     private void MovePill(bool animate)
     {
@@ -112,7 +115,7 @@ internal sealed class EditorToolRail : GlassPanel
         for (var i = 0; i < _buttons.Length; i++) _buttons[i].SetBounds(inset, inset + i * item, Math.Max(1, Width - inset * 2), Math.Max(1, item - 2));
         MovePill(false);
     }
-    protected override void Dispose(bool disposing) { if (disposing) { _tips.Dispose(); _pill.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { _tips.Dispose(); _pill.Dispose(); _pillDone?.TrySetResult(); } base.Dispose(disposing); }
 }
 
 internal sealed class EditorRailButton : Button
@@ -217,7 +220,7 @@ internal sealed class EditorRailButton : Button
         if (Edited)
         {
             using var dot = new SolidBrush(Enabled ? WindowTheme.Accent : colour); var size = 5 * scale;
-            g.FillEllipse(dot, Width - size - 5 * scale, 5 * scale, size, size);
+            g.FillEllipse(dot, glyph.Right - size / 2, glyph.Top - size / 2, size, size);
         }
         if (Focused && ShowFocusCues) { using var focus = new Pen(WindowTheme.Accent, 1.5f * scale); g.DrawPath(focus, shape); }
     }

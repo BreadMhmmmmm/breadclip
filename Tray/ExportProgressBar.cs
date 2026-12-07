@@ -23,6 +23,7 @@ internal sealed class ExportProgressBar : Control
             if (IsHandleCreated) AccessibilityNotifyClients(AccessibleEvents.ValueChange, -1);
         }
     }
+    internal void Settle() { _motion.Stop(); _display = _value; Invalidate(); }
     internal ExportProgressBar()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);

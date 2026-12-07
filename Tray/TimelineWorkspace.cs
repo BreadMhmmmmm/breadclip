@@ -38,10 +38,10 @@ internal sealed class TimelineWorkspace:GlassPanel
         _inspector=inspector;_inspectorExpanded=expanded;_inspectorRight=right;
         if(inspector.Parent!=this)Controls.Add(inspector);
         inspector.Dock=DockStyle.None;inspector.BringToFront();_paneGrip.BringToFront();
-        _pane.Settle();_paneWidth=null;_paneActive=false;PerformLayout();
+        EndPaneMotion();PerformLayout();
     }
     // The pane edge follows the pointer, then a spring carries it open or shut.
-    // Its settings keep their open width and slide, so only the video is resized.
+    // Only its stage moves; the real controls are laid out once, at rest.
     private readonly UiSpring _pane;
     private readonly PaneGrip _paneGrip;
     private double? _paneWidth;
@@ -49,32 +49,92 @@ internal sealed class TimelineWorkspace:GlassPanel
     private bool _paneActive;
     private double PaneScale=>DeviceDpi/96d;
     private int PaneGap=>(int)Math.Round(14*PaneScale);
-    private int PaneEdge=>(int)Math.Round(8*PaneScale);
     internal int OpenPaneWidth=>Math.Max(0,Math.Min((int)Math.Round(PreviewEditor.PaneWidth(Width/PaneScale)*PaneScale),Width-PaneGap-180));
     internal int ClosedPaneWidth=>Math.Min(OpenPaneWidth,(int)Math.Round(EditorToolRail.WidthFor((int)Math.Round(OpenPaneWidth/PaneScale))*PaneScale));
-    private double PaneWidth=>_paneWidth??(_inspectorExpanded?OpenPaneWidth:ClosedPaneWidth);
+    private int RestingPaneWidth=>_restingOpen?OpenPaneWidth:ClosedPaneWidth;
+    private double PaneWidth=>_paneWidth??RestingPaneWidth;
     private double PaneFraction=>_inspector is null?0:OpenPaneWidth<=ClosedPaneWidth?_inspectorExpanded?1:0:Math.Clamp((PaneWidth-ClosedPaneWidth)/(OpenPaneWidth-ClosedPaneWidth),0,1);
     internal bool PaneMoving=>_paneActive;
     internal Task PaneMotion=>_paneDone?.Task??Task.CompletedTask;
     internal event Action? PaneDragStarted;
     internal event Action<bool,double>? PaneReleased;
     internal event Action? PaneToggled;
-    internal Task SpringInspector(bool expanded,double? velocity=null)
+    internal event Action? PaneRested;
+    // The layout on the real controls, which changes only when the pane is at rest.
+    private bool _restingOpen=true;
+    private PaneStage? _stage;
+    private (EditorToolRail Rail,Control Tools)? _paneParts;
+    private Rectangle PaneRow=>RectangleToScreen(new Rectangle(0,0,Width,Math.Max(1,_preview.Height)));
+    internal PaneStage? Stage=>_stage;
+    internal void SetPaneParts(EditorToolRail rail,Control tools)=>_paneParts=(rail,tools);
+    internal void PrepareStage()
     {
-        // A layout before the first frame must still see the width on screen.
+        if(IsDisposed||!Visible||FindForm() is not{Visible:true} owner)return;
+        _stage??=new PaneStage();_stage.Prepare(owner,PaneRow);
+    }
+    // Pictures what is on screen now. Everything after this happens on the stage.
+    internal void RaiseStage(bool toolChanged=false)
+    {
+        if(_stage is{Up:true} up){if(_paneParts is{} moved){if(toolChanged)up.PictureTools(moved.Tools);up.PictureRail(moved.Rail,moved.Tools);}return;}
+        if(!UiMotion.Enabled||_paneParts is not{} parts||FindForm() is not{Visible:true} owner)return;
+        _stage??=new PaneStage{Grip=_paneGrip.Bar};_stage.Grip=_paneGrip.Bar;
+        _stage.Raise(owner,PaneRow,Preview,parts.Tools,parts.Rail,_inspectorRight,OpenPaneWidth,ClosedPaneWidth,PaneGap,PaneWidth);
+    }
+    private ClipPreview? Preview=>_preview.Controls.OfType<ClipPreview>().FirstOrDefault();
+    internal Task SpringInspector(bool expanded,double? velocity=null,bool toolChanged=false)
+    {
         var from=PaneWidth;_paneWidth=from;_inspectorExpanded=expanded;_paneGrip.Describe(expanded);
         _paneDone??=new(TaskCreationOptions.RunContinuationsAsynchronously);var done=_paneDone.Task;
+        RaiseStage(toolChanged);
         if(!_pane.Running)_pane.Place(from);
         _paneActive=true;
-        _pane.To(expanded?OpenPaneWidth:ClosedPaneWidth,velocity,.34,velocity is{} speed&&Math.Abs(speed)>400?.86:1);
+        _pane.To(expanded?OpenPaneWidth:ClosedPaneWidth,velocity,.36,velocity is{} speed&&Math.Abs(speed)>400?.86:1);
         return done;
     }
-    private void PaneSettled(){_paneWidth=null;_paneActive=false;PerformLayout();var done=_paneDone;_paneDone=null;done?.TrySetResult();}
+    private void MovePane(double width)
+    {
+        _paneWidth=width;if(_stage is not{Up:true} stage)return;
+        var row=PaneRow;if(stage.Location!=row.Location)stage.Location=row.Location;
+        stage.Grip=_paneGrip.Bar;stage.Move(width);
+    }
+    private void PaneSettled()
+    {
+        EndPaneMotion(hold:true);_=LowerStageAsync();
+    }
+    // A new movement may start while the last one is being handed over; the stage then simply stays.
+    private async Task LowerStageAsync()
+    {
+        var request=++_lowering;
+        if(_stage is{Up:true} stage)
+        {
+            await stage.SettledAsync(()=>Preview);
+            if(IsDisposed||request!=_lowering||_paneActive)return;
+            stage.Lower();
+        }
+        var done=_paneDone;_paneDone=null;done?.TrySetResult();
+    }
+    // The real controls take their new places and paint while the stage still covers them.
+    private bool _endingPane;private int _lowering;
+    private void EndPaneMotion(bool hold=false)
+    {
+        if(_endingPane)return;_endingPane=true;
+        try
+        {
+            _pane.Settle();_paneWidth=null;_paneActive=false;_restingOpen=_inspectorExpanded;
+            PaneRested?.Invoke();PerformLayout();
+            if(_stage is{Up:true} stage)
+            {
+                if(IsHandleCreated)RedrawWindow(Handle,0,0,0x0181);
+                stage.Watch(Preview);stage.Grip=_paneGrip.Bar;stage.Move(RestingPaneWidth);stage.Draw();if(!hold)stage.Lower();
+            }
+        }
+        finally{_endingPane=false;}
+    }
     private void DragPane(double width)
     {
         // Catching a moving pane ends that movement here; the release starts a new one.
         _paneActive=true;
-        _pane.Set(UiSpring.Rubber(width,ClosedPaneWidth,OpenPaneWidth,Math.Max(1,OpenPaneWidth-ClosedPaneWidth)/2d));
+        _pane.Set(Math.Max(ClosedPaneWidth,UiSpring.Rubber(width,ClosedPaneWidth,OpenPaneWidth,Math.Max(1,OpenPaneWidth-ClosedPaneWidth)/2d)));
     }
     private readonly WaveformTimeline _timeline;
     private IReadOnlyDictionary<string,Rectangle>? _previousTracks;
@@ -103,7 +163,7 @@ internal sealed class TimelineWorkspace:GlassPanel
     {
         Name="TimelineWorkspace";Dock=DockStyle.Fill;Margin=Padding.Empty;BackColor=WindowTheme.TimelineBackground;
         _preview=preview;_deck=deck;_timeline=timeline;preview.Dock=deck.Dock=DockStyle.None;
-        _pane=new(0,width=>{_paneWidth=width;PerformLayout();},PaneSettled,.5);
+        _pane=new(0,MovePane,PaneSettled,.9);
         _grip=new TimelineResizeGrip(this);_paneGrip=new PaneGrip(this);Controls.AddRange([preview,deck,_grip,_paneGrip,_trackTransition]);_grip.BringToFront();
     }
     protected override void OnPaintBackground(PaintEventArgs args)=>WindowTheme.ClearCanvas(args.Graphics,WindowTheme.TimelineBackground);
@@ -163,9 +223,9 @@ internal sealed class TimelineWorkspace:GlassPanel
     }
     private int _rowLayoutHeight;
     protected override void OnSizeChanged(EventArgs e)
-    {if(Height!=_rowLayoutHeight){_rowLayoutHeight=Height;_timeline?.ReleaseRowHeights();}base.OnSizeChanged(e);}
+    {if(_paneActive&&!_endingPane)PaneSettled();if(Height!=_rowLayoutHeight){_rowLayoutHeight=Height;_timeline?.ReleaseRowHeights();}base.OnSizeChanged(e);}
     protected override void OnVisibleChanged(EventArgs e)
-    { if(!Visible)_trackTransition.Cancel();base.OnVisibleChanged(e); }
+    { if(!Visible){_trackTransition.Cancel();if(_paneActive&&!_endingPane)PaneSettled();}else if(_stage is null&&IsHandleCreated)System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,PrepareStage);base.OnVisibleChanged(e); }
     internal void SetAutomaticHeight(int pixels)
     {
         var height=pixels*96d/DeviceDpi;if(Math.Abs(height-_automaticHeight)<.01)return;_automaticHeight=height;
@@ -195,30 +255,21 @@ internal sealed class TimelineWorkspace:GlassPanel
             // Every audio track shows without scrolling unless that would take half the window.
             var bottom=ClampHeight((int)Math.Round(_manualHeight*scale??Math.Min(_automaticHeight*scale,Height*.48)));
             var top=Math.Max(0,Height-grip-bottom);
-            var previewBox=new Rectangle(0,0,Width,top);Rectangle? slide=null;
+            var previewBox=new Rectangle(0,0,Width,top);
             if(_inspector is{} inspector)
             {
                 var gap=PaneGap;
                 // Keep the upper row filled, including when the tools collapse.
                 // Letterboxing belongs to the video surface, not the workspace.
-                var paneWidth=(int)Math.Round(PaneWidth);
+                var paneWidth=RestingPaneWidth;
                 var previewWidth=Math.Max(1,Width-paneWidth-gap);
                 var previewX=_inspectorRight?0:Width-previewWidth;
                 var paneX=_inspectorRight?Width-paneWidth:0;
                 inspector.SetBounds(paneX,0,paneWidth,top);
-                // While the edge moves, the video window keeps its widest size underneath and
-                // only its picture is scaled. Resizing that window every frame is too slow.
-                var edge=_paneActive?PaneEdge:0;
-                _paneGrip.SetBounds(_inspectorRight?paneX-gap-edge:paneWidth,0,gap+edge,top);
+                _paneGrip.SetBounds(_inspectorRight?paneX-gap:paneWidth,0,gap,top);
                 previewBox=new Rectangle(previewX,0,previewWidth,top);
-                if(_paneActive)
-                {
-                    var narrowest=Math.Max(0,ClosedPaneWidth-PaneGap*4);var widest=Math.Max(previewWidth,Width-narrowest-gap);
-                    slide=previewBox;previewBox=new Rectangle(_inspectorRight?0:Width-widest,0,widest,top);
-                }
                 bottom=Math.Max(0,Height-top-grip);
             }
-            _preview.Controls.OfType<ClipPreview>().FirstOrDefault()?.SlidePicture(slide is{} area?new Rectangle(area.X-previewBox.X,0,area.Width,area.Height):null,previewBox.Size);
             SetSplitBounds(previewBox,new(0,top,Width,grip),new(0,top+grip,Width,bottom));
         }
         finally{_layout=false;}
@@ -244,7 +295,7 @@ internal sealed class TimelineWorkspace:GlassPanel
         }
         for(var i=0;i<3;i++)controls[i].Bounds=bounds[i];
     }
-    protected override void Dispose(bool disposing){if(disposing){_pane.Dispose();_paneDone?.TrySetResult();}base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){_stage?.Dispose();_pane.Dispose();_paneDone?.TrySetResult();}base.Dispose(disposing);}
 
     // Pull the pane's edge, flick it, or click it.
     private sealed class PaneGrip:Control
@@ -259,10 +310,11 @@ internal sealed class TimelineWorkspace:GlassPanel
         {
             _owner=owner;Name="ResizeEditorPane";Cursor=Cursors.SizeWE;TabStop=true;AccessibleRole=AccessibleRole.Grip;
             SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
-            _size=new(44,_=>Invalidate());Describe(true);
+            _size=new(44,_=>{Invalidate();if(_owner._stage is{Up:true} stage){stage.Grip=Bar;stage.Move(stage.Shown);}});Describe(true);
         }
         internal void Describe(bool expanded){AccessibleName=expanded?"Hide editing tools":"Show editing tools";AccessibleDescription="Drag or click to hide or show the editing tools.";}
         private double Direction=>_owner._inspectorRight?-1:1;
+        internal (double Length,Color Color) Bar=>(_size.Value,_pressed||Focused?WindowTheme.Text:_hover?WindowTheme.TimelineSecondary:WindowTheme.Blend(WindowTheme.TimelineBackground,WindowTheme.TimelineSecondary,.55));
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);if(e.Button!=MouseButtons.Left||_owner._inspector is null||!Enabled)return;
@@ -309,16 +361,9 @@ internal sealed class TimelineWorkspace:GlassPanel
         {
             var scale=DeviceDpi/96f;var length=(float)Math.Min(Height,_size.Value*scale);
             e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            // The moving edge carries the video card's own rounded corner with it.
             var gap=Math.Min(Width,_owner.PaneGap);var left=_owner._inspectorRight?Width-gap:0;
-            if(Width>gap)
-            {
-                var card=_owner._inspectorRight?new RectangleF(-200,.5f,200+left-1,Height-1.5f):new RectangleF(gap+.5f,.5f,200,Height-1.5f);
-                using var face=WindowTheme.Round(card,WindowTheme.PanelRadius);using var surface=new SolidBrush(WindowTheme.Surface);using var line=new Pen(WindowTheme.Border);
-                e.Graphics.FillPath(surface,face);e.Graphics.DrawPath(line,face);
-            }
             using var bar=WindowTheme.Round(new RectangleF(left+gap/2f-2*scale,(Height-length)/2f,4*scale,length),(int)(2*scale));
-            using var fill=new SolidBrush(_pressed||Focused?WindowTheme.Text:_hover?WindowTheme.TimelineSecondary:WindowTheme.Blend(WindowTheme.TimelineBackground,WindowTheme.TimelineSecondary,.55));
+            using var fill=new SolidBrush(Bar.Color);
             e.Graphics.FillPath(fill,bar);
         }
         protected override void Dispose(bool disposing){if(disposing){StopFrames();_size.Dispose();}base.Dispose(disposing);}
@@ -373,31 +418,30 @@ internal sealed class TimelineWorkspace:GlassPanel
 
 internal sealed class TimelineControlsBar:GlassPanel
 {
-    private readonly Control _tags;
-    internal TimelineControlsBar(Control tags)
-    {Name="TimelineControls";Dock=DockStyle.Top;Height=46;_tags=tags;BackColor=WindowTheme.TimelineSurface;Controls.Add(tags);}
+    private readonly Control _tags,_zoom;
+    internal TimelineControlsBar(Control tags,Control zoom)
+    {Name="TimelineControls";Dock=DockStyle.Top;Height=42;_tags=tags;_zoom=zoom;BackColor=WindowTheme.TimelineSurface;Controls.AddRange([tags,zoom]);}
     internal void ApplyUiScale()
     {
-        Height=UiScale.Px(46,34);
-        var pillH=UiScale.Px(34,26);
+        Height=UiScale.Px(42,32);
+        var pillH=UiScale.Px(30,24);
         var pillFont=UiScale.Font(9.5f,minPt:7.5f);
-        var margin=new Padding(0,UiScale.Px(2,1),UiScale.Px(4,3),0);
+        var margin=new Padding(0,UiScale.Px(6,4),UiScale.Px(6,4),0);
         foreach(var button in _tags.Controls.OfType<RoundedButton>())
         {
             button.Font=pillFont;
-            var baseW=button.Name=="ShowSoundEffectsTracks"?156:100;
-            var minW=button.Name=="ShowSoundEffectsTracks"?138:90;
-            var measured=TextRenderer.MeasureText(button.Text,pillFont).Width+UiScale.Px(44,38);
-            var targetW=UiScale.Scale>=0.99f?UiScale.Px(baseW,minW):Math.Max(UiScale.Px(baseW,minW),measured);
-            button.Size=new(targetW,pillH);
+            button.Size=new(TextRenderer.MeasureText(button.Text,pillFont,Size.Empty,TextFormatFlags.NoPadding).Width+UiScale.Px(48,42),pillH);
             button.Margin=margin;
             button.Invalidate();
         }
+        foreach(var button in _zoom.Controls.OfType<RoundedButton>()){button.Size=new(UiScale.Px(32,26),pillH);button.Margin=new(0,UiScale.Px(6,4),UiScale.Px(2,1),0);}
         PerformLayout();
     }
     protected override void OnPaintBackground(PaintEventArgs e)=>WindowTheme.ClearCanvas(e.Graphics,WindowTheme.TimelineSurface);
     protected override void OnLayout(LayoutEventArgs e)
     {
-        base.OnLayout(e);if(_tags is not null)_tags.SetBounds(0,0,Math.Max(1,Width),UiScale.Px(40,30));
+        base.OnLayout(e);if(_zoom is null)return;
+        var zoom=_zoom.Controls.Cast<Control>().Sum(c=>c.Width+c.Margin.Horizontal)+UiScale.Px(14,10);
+        _tags.SetBounds(0,0,Math.Max(1,Width-zoom),UiScale.Px(40,30));_zoom.SetBounds(Math.Max(0,Width-zoom),0,zoom,UiScale.Px(40,30));
     }
 }

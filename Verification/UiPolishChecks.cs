@@ -9,7 +9,7 @@ internal static class UiPolishChecks
     internal static async Task CheckEditorButtonsAsync(RecorderWindow window)
     {
         var all = Descendants(window).ToArray();
-        var share = all.OfType<Button>().FirstOrDefault(control => control.Visible && string.Equals(control.Text, "Compress clip", StringComparison.OrdinalIgnoreCase));
+        var share = all.OfType<Button>().FirstOrDefault(control => control.Visible && (control.Text is "Compress" or "Compress clip"));
         if (window.Icon is null || all.OfType<BreadMark>().Any() || share is null) throw new InvalidDataException("The compress action or the app icon is unavailable.");
         var master = all.OfType<TrackBar>().Single(control => control.Name == "EditedMasterVolume");
         var percent = all.OfType<NumericUpDown>().Single(control => control.Name == "Edited clip audio volume");

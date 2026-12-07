@@ -453,6 +453,7 @@ internal sealed partial class RecorderWindow : Form
 		{
 			_titleRow.Controls.Add(editor.CompactVideoDetails);
 			_titleRow.Controls.SetChildIndex(editor.CompactVideoDetails, 3);
+			editor.CompactVideoDetails.TextChanged += (_, _) => UpdateResponsiveEditorHeader();
 		}
 		foreach (var step in BuildEditor(editor)) yield return step;
 		yield return true;
@@ -636,7 +637,8 @@ internal sealed partial class RecorderWindow : Form
 		}
 		_clipPosition.Margin = new Padding(4, 8, 4, 0);
 		FlowLayoutPanel editorActions = (_editorActionRow = Row(_saveEditedHeader, _compressHeader, _quickShare));
-		header.Controls.Add(editorActions, 1, 0);
+		editorActions.Anchor = AnchorStyles.Left; header.Controls.Add(editorActions, 1, 0);
+		header.SizeChanged += (_, _) => recorderWindow.UpdateResponsiveEditorHeader();
         _saveEditedHeader.IconPainter = PaintEditedSaveIcon;
         _saveEditedHeader.Click += async (_, _) => await SaveEditedWithFeedbackAsync();
         _compressHeader.Click += async (_, _) => await CompressSelectedAsync();
@@ -648,12 +650,6 @@ internal sealed partial class RecorderWindow : Form
 		{
             var available = header.GetColumnWidths().FirstOrDefault();
             recorderWindow._pageSubtitle.MaximumSize = new Size(Math.Clamp(available - 8, 180, 740), 0);
-            if (recorderWindow._editor?.CompactVideoDetails.Visible != true) return;
-            var details = recorderWindow._editor.CompactVideoDetails;
-            var requiredWidth = _back.Width + _back.Margin.Horizontal + _pageTitle.Width + _pageTitle.Margin.Horizontal
-                + _clipNavigation.Width + _clipNavigation.Margin.Horizontal + details.Width + details.Margin.Horizontal;
-            var host = available >= requiredWidth ? (Control)titleRow : heading;
-            if (details.Parent != host) host.Controls.Add(details);
 		};
 		_arrangeHome.AutoSize = false;
 		_arrangeHome.MinimumSize = Size.Empty;
@@ -1120,7 +1116,7 @@ internal sealed partial class RecorderWindow : Form
 		TableLayoutPanel body = glassLayout;
 		body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 320f));
 		body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-		TimelineControlsBar controls = (_editorControlsBar = new TimelineControlsBar(editor.TimelineOptions()));
+		TimelineControlsBar controls = (_editorControlsBar = new TimelineControlsBar(editor.TimelineOptions(), editor.TimelineZoom()));
 		GlassPanel timeline = new GlassPanel
 		{
 			Dock = DockStyle.Fill,
@@ -1173,6 +1169,10 @@ internal sealed partial class RecorderWindow : Form
 			{
 				await ToggleInspectorAsync(prepare);
 			}
+			else if (workspace.PaneMoving)
+			{
+				await SetInspectorAsync(true, null, prepare);
+			}
 		}, () => MoveInspectorAsync());
 		editor.Dock = DockStyle.None;
 		editor.Width = 320;
@@ -1185,6 +1185,9 @@ internal sealed partial class RecorderWindow : Form
 		};
 		workspace.PaneToggled += ToggleInspector;
 		workspace.PaneDragStarted += BeginInspectorDrag;
+		editor.PaneMoves = () => workspace.PaneMoving;
+		workspace.SetPaneParts(editor.Rail, editor);
+		workspace.PaneRested += () => { editor.SetPaneExpanded(_inspectorExpanded); PlaceInspectorContent(); };
 		workspace.PaneReleased += (bool open, double velocity) =>
 		{
 			_ = SetInspectorAsync(open, velocity);
@@ -1215,7 +1218,7 @@ internal sealed partial class RecorderWindow : Form
 		editor.CompressRequested += async () => await CompressSelectedAsync();
 		_compress.Click += async (object? _, EventArgs _) =>
 		{
-			await CompressSelectedAsync();
+			await CompressSelectedAsync(editor.SharesToDiscord, _compress);
 		};
 		UpdateClipActions();
 		void RefreshTimelineSize()
@@ -1936,7 +1939,7 @@ internal sealed partial class RecorderWindow : Form
 	}
 
 
-	internal async Task CompressSelectedAsync(bool quick = false)
+	internal async Task CompressSelectedAsync(bool quick = false, Control? from = null)
 	{
 		SavedClip clip = _selectedClip;
 		if ((object)clip == null || _compressionDialog != null || EditorBusy)
@@ -1947,36 +1950,28 @@ internal sealed partial class RecorderWindow : Form
 		string? temporarySource = null;
 		try
 		{
-			if (editor.HasChanges)
-			{
-				temporarySource = await editor.PrepareCompressionInputAsync();
-                if (!IsDisposed && editor.LastExportError is { } exportError)
-                    ShowEditedSaveError(quick ? "Could not prepare the clip for Discord" : "Could not prepare the clip for compression", exportError);
-				if (temporarySource is null || IsDisposed) return;
-				var file = new FileInfo(temporarySource);
-				clip = new SavedClip(temporarySource, file.Name, file.LastWriteTime, file.Length, clip.Game, clip.Executable);
-			}
 			editor.SettleSection();
-			await _transition.Completion;
-			if (temporarySource is null) _library.ValidatePath(clip.Path);
+			_library.ValidatePath(clip.Path);
 			_preview.Pause();
 			var dialog = new CompressionDialog(_context, clip, quick ? editor.ShareOptions with
 			{
 				Native = false,
                 LimitMb = 20,
 				Discord = true
-			} : null, automatic: quick, temporarySource: temporarySource is not null)
+			} : from is null ? null : editor.ShareOptions, automatic: quick, edits: editor.PendingEdits())
 			{
 				CopyWhenReady = quick
 			};
+			var button = from ?? (quick ? _quickShare : _compressHeader);
 			try
 			{
 				_compressionDialog = dialog;
-				dialog.ShowDialog(this);
+				UpdateClipActions();
+				await ShareSheet.ShowAsync(this, dialog, button.RectangleToScreen(button.ClientRectangle));
 				if (!quick) editor.UpdateShareOptions(dialog.Options);
 				if (!IsDisposed) await RefreshClipsAsync();
 			}
-			finally { dialog.Dispose(); }
+			finally { temporarySource = dialog.PreparedInput; dialog.Dispose(); }
 		}
 		catch (Exception error)
 		{
@@ -2072,7 +2067,7 @@ internal sealed partial class RecorderWindow : Form
 		_back.AccessibleName = ((editing && _clipReturnPage != _dashboard) ? "Back to Clips library" : "Back to Home");
 		_inspectorToggle.Visible = editing;
 		_clipNavigation.Visible = editing;
-        if (editing) EnsureEditor().CompactVideoDetails.Visible = true;
+        if (editing) EnsureEditor();
         else if (_editor is not null) _editor.CompactVideoDetails.Visible = false;
 		_quickShare.Visible = _compressHeader.Visible = _saveEditedHeader.Visible = editing;
 		_quickShare.Enabled = _compressHeader.Enabled = _saveEditedHeader.Enabled = editing && !EditorBusy && _compressionDialog == null;
@@ -2444,7 +2439,7 @@ internal sealed partial class RecorderWindow : Form
         if (disposing)
         {
             DisposeTour();
-            _saveEditedFeedback.Dispose();
+            _saveEditedFeedback.Dispose(); _finalTips.Dispose();
             foreach (var icon in _gameFilterIcons.Values) icon?.Dispose();
             _gameFilterIcons.Clear();
         }

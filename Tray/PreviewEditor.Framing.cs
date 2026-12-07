@@ -40,14 +40,17 @@ internal sealed partial class PreviewEditor
     {
         _cropAspect.Items.AddRange(["Free crop", "Original ratio", "Landscape · 16:9", "Portrait · 9:16", "Square · 1:1", "Classic · 4:3"]); _cropAspect.SelectedIndex = 0;
         fields.Controls.Add(_cropAspect); fields.Controls.Add(Copy("Drag edges to crop; drag inside to move."));
-        _cropAspect.SelectedIndexChanged += (_, _) =>
-        {
-            if (_syncingFraming || _preview.SourceSize.Width < 16) return;
-            var size = _preview.SourceSize;
-            double? ratio = _cropAspect.SelectedIndex switch { 1 => size.Width / (double)size.Height, 2 => 16d / 9, 3 => 9d / 16, 4 => 1, 5 => 4d / 3, _ => null };
-            _preview.CropAspect = ratio;
-            if (ratio is { } value) ApplyFrame(VideoFraming.Aspect(_preview.Crop, value, size.Width, size.Height));
-        };
+        _cropAspect.SelectedIndexChanged += (_, _) => { if (!_syncingFraming) ApplyCropShape(); };
+    }
+    // Choosing the shape that is already chosen restores its full size.
+    private void ChooseCropShape(int index) { if (_cropAspect.SelectedIndex == index) ApplyCropShape(); else _cropAspect.SelectedIndex = index; }
+    private void ApplyCropShape()
+    {
+        var size = _preview.SourceSize; if (size.Width < 16 || size.Height < 16) return;
+        double? ratio = _cropAspect.SelectedIndex switch { 1 => size.Width / (double)size.Height, 2 => 16d / 9, 3 => 9d / 16, 4 => 1, 5 => 4d / 3, _ => null };
+        _preview.CropAspect = ratio;
+        // Undo sets the shape first and then its own frame.
+        if (ratio is { } value && !_applyingHistory) ApplyFrame(_cropAspect.SelectedIndex == 1 ? new VideoCrop() : VideoFraming.Largest(_preview.Crop, value, size.Width, size.Height));
     }
     private void SetFrameCenter(double x, double y) => ApplyFrame(VideoFraming.Center(_preview.Crop, x, y));
     private void ApplyFrame(VideoCrop crop)

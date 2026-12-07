@@ -183,11 +183,11 @@ internal sealed partial class ClipPreview : GlassUserControl
         var cursor = 0d;
         foreach (var s in _speedSections)
         {
-            if (s.Start - cursor >= 0.1) combined.Add(new SpeedSection(cursor, s.Start, defaultRate));
+            if (s.Start - cursor >= VideoEdit.ShortestEffect) combined.Add(new SpeedSection(cursor, s.Start, defaultRate));
             combined.Add(new SpeedSection(Math.Max(cursor, s.Start), s.End, Math.Clamp(s.Rate * island, 0.25, 2.0)));
             cursor = s.End;
         }
-        if (total - cursor >= 0.1) combined.Add(new SpeedSection(cursor, total, defaultRate));
+        if (total - cursor >= VideoEdit.ShortestEffect) combined.Add(new SpeedSection(cursor, total, defaultRate));
         return combined;
     }
     internal void ConfigureEdits(IReadOnlyList<ZoomKeyframe> zoom, IReadOnlyList<SpeedSection> speeds, AudioProcessing processing)
@@ -909,23 +909,17 @@ internal sealed partial class ClipPreview : GlassUserControl
 
     // Scale the drawn video into part of this control. The graphics card does it, so
     // the pane beside the video can move at the display's full rate.
-    internal void SlidePicture(Rectangle? shown, Size control)
+    // The picture as it is drawn now, for a stage that shows it somewhere else.
+    internal System.Windows.FrameworkElement? PictureLayers => _videoLayers;
+    internal (WpfMedia.Visual Visual, System.Windows.Rect Area)? LivePicture
     {
-        if (_videoLayers is null) return;
-        if (shown is not { } area) { _videoLayers.RenderTransform = WpfMedia.Transform.Identity; return; }
-        if (_slide is null) { _slideScale = new(); _slideOffset = new(); _slide = new(); _slide.Children.Add(_slideScale); _slide.Children.Add(_slideOffset); }
-        if (!ReferenceEquals(_videoLayers.RenderTransform, _slide)) _videoLayers.RenderTransform = _slide;
-        var dpi = DeviceDpi / 96d; var inset = 10 * dpi; var picture = DisplayedPictureBounds;
-        var aspect = picture is { Width: > 0, Height: > 0 } ? picture.Width / (double)picture.Height : 16 / 9d;
-        double Fit(double width, double height) => Math.Max(1, Math.Min(Math.Max(1, width - inset * 2), Math.Max(1, height - inset * 2) * aspect));
-        _slideScale!.ScaleX = _slideScale.ScaleY = Fit(area.Width, area.Height) / Fit(control.Width, control.Height);
-        _slideScale.CenterX = (control.Width - inset * 2) / 2 / dpi; _slideScale.CenterY = (control.Height - inset * 2) / 2 / dpi;
-        _slideOffset!.X = (area.X + area.Width / 2d - control.Width / 2d) / dpi;
+        get
+        {
+            if (_videoLayers is not { ActualWidth: > 1, ActualHeight: > 1 } layers) return null;
+            layers.UpdateLayout(); var area = PictureArea;
+            return (layers, area is { IsEmpty: false, Width: > 1, Height: > 1 } ? area : new(0, 0, layers.ActualWidth, layers.ActualHeight));
+        }
     }
-    private WpfMedia.TransformGroup? _slide;
-    private WpfMedia.ScaleTransform? _slideScale;
-    private WpfMedia.TranslateTransform? _slideOffset;
-
     protected override void OnSizeChanged(EventArgs e)
     {
         base.OnSizeChanged(e);

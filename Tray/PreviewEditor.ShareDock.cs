@@ -2,12 +2,13 @@ namespace InstantReplay.Tray;
 
 internal sealed partial class PreviewEditor
 {
-    private readonly GlassLayout _shareFooter=new(){Name="EditorShareFooter",Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=new(4,10,4,2)};
     private readonly GlassPanel _shareAction=new(){Name="EditorShareAction",Dock=DockStyle.Fill,Margin=new Padding(4,8,4,2)};
     private readonly GlassPanel _resetArea=new(){Name="EditorResetArea",Dock=DockStyle.Fill,Margin=Padding.Empty};
-    private readonly FlowLayoutPanel _shareDock=new GlassFlow{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,FlowDirection=FlowDirection.TopDown,WrapContents=false,Dock=DockStyle.Fill,Margin=Padding.Empty};
+    // The one button that finishes the job stays in view under the scrolling settings.
+    private readonly GlassPanel _shareDock=new(){Name="EditorShareFooter",Dock=DockStyle.Bottom,Height=58,Padding=new(3,6,23,0),Margin=Padding.Empty,Visible=false};
+    private bool _savingCopy;
     private readonly GlassLabel _outputHint = new() { Name = "EditorOutputHint", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = WindowTheme.Secondary, AutoEllipsis = true };
-    private readonly GlassLabel _videoDetails = new() { Name="EditorVideoDetailsValue", Dock=DockStyle.Fill, AutoEllipsis=true, TextAlign=ContentAlignment.MiddleLeft, AccessibleName="Video details" };
+    private readonly GlassLabel _videoDetails = new() { Name="EditorVideoDetailsValue", AutoSize=false, Width=340, Height=40, Margin=new(3,3,3,3), AutoEllipsis=true, TextAlign=ContentAlignment.MiddleLeft, AccessibleName="Video details" };
     private void BuildShareDock()
     {
         _voice.WithIcon("\uE72D");_voice.Dock=DockStyle.None;Wide(_voice);_voice.Margin=new(3,3,3,6);_export.PaneAction=_export.Emphasized=true;
@@ -15,27 +16,24 @@ internal sealed partial class PreviewEditor
             protection.AddControl(_voice);
         else _audioTools.Controls.Add(_voice);
         _actions.RowStyles[1].SizeType=SizeType.Absolute;_actions.RowStyles[1].Height=0;
-        _actions.Dock=DockStyle.None;_actions.Margin=new Padding(0,2,0,2);
-        _shareFooter.Dock=DockStyle.None;_shareFooter.Height=76;_exportTools.Controls.Add(_shareFooter);
-        if(_toolGroups.TryGetValue("File details",out var details)){details.FlatSection=true;details.Padding=new(12,6,12,12);details.Margin=new(0,2,0,2);_exportTools.Controls.Add(_actions);_exportTools.Controls.Add(details);}
-        _shareDock.Visible=false;
+        _actions.Margin=Padding.Empty;_actions.MinimumSize=_actions.MaximumSize=Size.Empty;_actions.Dock=_shareAction.Dock=DockStyle.Fill;_shareAction.Margin=Padding.Empty;_shareAction.Padding=new(0,3,0,3);
+        _shareDock.Controls.Add(_actions);_shareDock.Controls.Add(_shareAction);
+        ShareAction.PaneAction=ShareAction.Emphasized=true;ShareAction.RaisedSurface=ShareAction.AnimatedBorder=ShareAction.HoverShimmer=false;
+        if(_toolGroups.TryGetValue("File details",out var details)){details.FlatSection=true;details.Padding=new(0,6,0,12);details.Margin=new(0,10,0,2);details.AddControl(_videoDetails,first:true);_exportTools.Controls.Add(details);}
         foreach(var button in new[]{_export}){button.Borderless=false;button.LinkStyle=false;button.MinimumSize=new(90,36);button.Margin=new(0,3,0,3);}
         _cancel.MinimumSize=Size.Empty;_cancel.Size=new(28,28);_cancel.Margin=Padding.Empty;
-        _shareDock.Resize+=(_,_)=>SizeShareDock(Math.Max(180,_shareDock.ClientSize.Width));
-        SizeShareDock(Math.Max(180,_sectionContent.ClientSize.Width-8));
+        SyncShareDock();
     }
-    private bool _sizingShareDock;
-    private void SizeShareDock(int width)
+    private void SyncShareDock()
     {
-        if(_sizingShareDock)return;_sizingShareDock=true;
-        try
-        {
-            var height=(int)Math.Round(52*DeviceDpi/96d);
-            var actionWidth=Math.Max(1,width+8-_actions.Margin.Horizontal);
-            _actions.MinimumSize=new(0,height);_actions.MaximumSize=new(0,height);_actions.Size=new(actionWidth,height);
-            if(_toolGroups.TryGetValue("File details",out var details))details.Width=width;
-        }
-        finally{_sizingShareDock=false;}
+        if(_shareButton is not RoundedButton share||_shareDock.Controls.Count==0)return;
+        // Saving can also start from the header, and must always be possible to cancel.
+        var show=_tool==EditorTool.Export||_savingCopy;var save=NativeShare||_savingCopy;
+        _actions.Visible=save;_shareAction.Visible=!save;if(_shareDock.Visible!=show)_shareDock.Visible=show;
+        var discord=SharesToDiscord;var title=discord?"Share to Discord":"Compress clip";
+        if(share.Text!=title)share.Text=title;
+        share.AccentTint=discord?DiscordBrand.Blurple:EditorToolRail.Tint(EditorTool.Export);
+        share.IconPainter=discord?(graphics,bounds,_)=>DiscordBrand.DrawTrackIcon(graphics,bounds):null;share.Invalidate();
     }
     internal void ClearTransientFeedback()
     {
@@ -51,23 +49,5 @@ internal sealed partial class PreviewEditor
         if(IsDisposed||request!=_motionToolRequest)return;
         if(tool==_requestedTool){OpenTool(title);return;}
         await ShowToolAsync(tool,()=>OpenTool(title));
-    }
-
-    internal Control TimelineOptions()
-    {
-        var row=Row();row.Margin=Padding.Empty;
-        RoundedButton zoom=new("Zoom"),speed=new("Speed"),filters=new("Filters"),audio=new("Audio",true),sounds=new("Sound effects");
-        var buttons=new[]{zoom,speed,filters,audio,sounds};
-        var names=new[]{"Zoom","Speed","Filters","Audio","SoundEffects"};
-        var colours=new[]{EditorTrackColors.Effects,EditorTrackColors.Speed,Color.FromArgb(221,151,192),EditorTrackColors.Audio,EditorTrackColors.Sounds};
-        for(var i=0;i<buttons.Length;i++)
-        {
-            var index=i;var button=buttons[i];button.AccentTint=colours[i];button.NavigationStyle=false;button.RaisedSurface=true;button.Outlined=true;button.WithIcon(button.Emphasized?"\uE890":"\uE891");
-            button.AutoSize=false;button.MinimumSize=Size.Empty;button.Size=new(i==4?156:100,34);button.Name="Show"+names[i]+"Tracks";
-            button.AccessibleDescription="Show or hide the "+names[i].ToLowerInvariant()+" track. Edits are kept.";button.Margin=new(0,2,4,0);row.Controls.Add(button);
-            button.Click+=(_,_)=>{button.Emphasized=!button.Emphasized;button.WithIcon(button.Emphasized?"\uE890":"\uE891");Timeline.SetTrackVisibility(zoom.Emphasized,speed.Emphasized,filters.Emphasized,audio.Emphasized,sounds.Emphasized);};
-        }
-        Timeline.SetTrackVisibility(false,false,false,true);
-        return row;
     }
 }

@@ -125,6 +125,10 @@ if(args.Length==3&&args[0]=="focus-design-proof")
     try{await FocusStudioVisual.PrepareAsync(args[1],args[2]);return 0;}catch(Exception error){Console.Error.WriteLine(error);return 1;}
 }
 
+if(args.Length==3&&args[0]=="tiny-effects-smoke")
+{
+    try{await VideoEffectsChecks.TinyAsync(args[1],args[2]);return 0;}catch(Exception error){Console.Error.WriteLine(error);return 1;}
+}
 if(args.Length==2&&args[0]=="video-effects-smoke")
 {
     try{await VideoEffectsChecks.RunAsync(args[1]);return 0;}catch(Exception error){Console.Error.WriteLine(error);return 1;}

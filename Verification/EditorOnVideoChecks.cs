@@ -68,9 +68,9 @@ internal static class EditorOnVideoChecks
         // Reversing mid-way must continue from the width on screen.
         if (!window.InspectorExpanded) { window.ToggleInspector(); await window.InspectorMotion; }
         var host = Field<Control>(window, "_inspectorHost");
-        window.ToggleInspector(); await Task.Delay(110); var middle = host.Width; Save("moving");
+        window.ToggleInspector(); await Task.Delay(110); var middle = (int)(workspace.Stage is { Up: true } stage ? stage.Shown : host.Width); Save("moving");
         Require(middle < workspace.OpenPaneWidth && middle > workspace.ClosedPaneWidth, $"The pane was not caught part-way ({middle}).");
-        window.ToggleInspector(); await Task.Yield(); var after = host.Width;
+        window.ToggleInspector(); await Task.Yield(); var after = (int)(workspace.Stage is { Up: true } again ? again.Shown : host.Width);
         Require(Math.Abs(after - middle) < 160, $"Reversing jumped from {middle} to {after}.");
         await window.InspectorMotion; Require(window.InspectorExpanded && host.Width == workspace.OpenPaneWidth && editor.PaneContentVisible, "A reversed pane did not reopen.");
         for (var i = 0; i < 7; i++) { window.ToggleInspector(); await Task.Delay(45); }

@@ -5,27 +5,30 @@ namespace InstantReplay.Tray;
 
 internal sealed partial class RecorderWindow
 {
-    private const int ClipShareButtonWidth = 176;
-    private readonly RoundedButton _quickShare = new RoundedButton("Share to Discord",true)
-    {Name="QuickShareClip",AutoSize=false,MinimumSize=Size.Empty,Size=new Size(ClipShareButtonWidth,38),AccentTint=DiscordBrand.Blurple,IconPainter=(graphics,bounds,_)=>DiscordBrand.DrawTrackIcon(graphics,bounds),FlipIconOnHover=true,Anchor=AnchorStyles.Right,RaisedSurface=true,AnimatedBorder=true,HoverShimmer=true,Visible=false}.WithIcon("\uE72D");
-    private readonly RoundedButton _saveEditedHeader = new RoundedButton("Save edited copy")
-        { AutoSize = false, MinimumSize = Size.Empty, Size = new(38, 38), Visible = false }.WithIcon("\uE74E", true);
-    private readonly RoundedButton _compressHeader = new RoundedButton("Compress clip")
-        { AutoSize = false, MinimumSize = Size.Empty, Size = new(ClipShareButtonWidth, 38), Visible = false,
-            AccentTint = Color.FromArgb(184, 184, 184), RaisedSurface = true, AnimatedBorder = true, HoverShimmer = true }.WithIcon(AppIcons.ShareBox);
+    private static RoundedButton Final(string title, string description, int capsule) => new(title)
+        { FinalAction = true, Capsule = capsule, AccessibleDescription = description, AutoSize = false, MinimumSize = Size.Empty, Size = new(130, 34), Margin = Padding.Empty, Visible = false };
+    private readonly RoundedButton _quickShare = Share();
+    private static RoundedButton Share()
+    {
+        var button = Final("Share to Discord", "Share a copy under 20 MB", 3); button.Margin = new(10, 0, 0, 0); button.Name = "QuickShareClip"; button.SolidAction = true; button.AccentTint = DiscordBrand.Blurple;
+        button.IconPainter = (graphics, bounds, _) => DiscordBrand.DrawTrackIcon(graphics, bounds); return button.WithIcon("\uE72D");
+    }
+    private const string SaveTip = "Save a full-quality copy to Clips", SaveEditsTip = "Save a copy with your edits to Clips";
+    private readonly ToolTip _finalTips = new();
+    private readonly RoundedButton _saveEditedHeader = Final("Save copy", SaveTip, 1).WithIcon("\uE74E");
+    private readonly RoundedButton _compressHeader = Final("Compress", "Make a smaller file", 2).WithIcon(AppIcons.ShareBox);
     private readonly UiMotion _saveEditedFeedback = new();
     private double _saveEditedTick;
 
+    // Save lights up once there is something to lose.
     private void UpdateSaveEditedGlow()
     {
-        var savable = _saveEditedHeader.Visible && _saveEditedHeader.Enabled && EditorHasChanges;
-        if (_saveEditedHeader.AnimatedBorder == savable) return;
-        _saveEditedHeader.AnimatedBorder = savable;
-        _saveEditedHeader.HoverShimmer = savable;
-        _saveEditedHeader.RaisedSurface = savable;
-        _saveEditedHeader.Invalidate();
+        var savable = _saveEditedHeader.Visible && EditorHasChanges;
+        _saveEditedHeader.AccentTint = WindowTheme.Success; _saveEditedHeader.Emphasized = savable;
+        _saveEditedHeader.AccessibleDescription = savable ? SaveEditsTip : SaveTip; if (!_saveEditedFeedback.Running) _saveEditedHeader.Status = "";
+        foreach (var button in new[] { _saveEditedHeader, _compressHeader, _quickShare })
+            if (_finalTips.GetToolTip(button) != button.AccessibleDescription) _finalTips.SetToolTip(button, button.AccessibleDescription);
     }
-
     private async Task SaveEditedWithFeedbackAsync()
     {
         if (EditorBusy) return;
@@ -38,11 +41,12 @@ internal sealed partial class RecorderWindow
             return;
         }
         if (editor.LastExportPath is null) return;
+        _saveEditedHeader.Status = "Saved";
         _saveEditedFeedback.Start(1640, progress =>
         {
             _saveEditedTick = Math.Clamp(Math.Min(progress / .17, (1 - progress) / .17), 0, 1);
             _saveEditedHeader.Invalidate();
-        }, easing: progress => progress, interactive: true);
+        }, () => { if (!IsDisposed) UpdateSaveEditedGlow(); }, easing: progress => progress, interactive: true);
     }
 
     private void ShowEditedSaveError(string title, string error) =>
@@ -52,7 +56,7 @@ internal sealed partial class RecorderWindow
     {
         var state = graphics.Save();
         graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        var size = Math.Min(bounds.Width, bounds.Height) * .61f;
+        var size = Math.Min(bounds.Width, bounds.Height) * .85f;
         graphics.TranslateTransform(bounds.Left + (bounds.Width - size) / 2, bounds.Top + (bounds.Height - size) / 2);
         graphics.ScaleTransform(size / 24, size / 24);
         var amount = (float)_saveEditedTick;
@@ -143,7 +147,7 @@ internal sealed partial class RecorderWindow
             _preview.Pause();
             using var dialog = new CompressionDialog(_context, clip, quick ? new SharingPreset("Discord free") : null, automatic: quick){CopyWhenReady=quick};
             _compressionDialog = dialog;
-            dialog.ShowDialog(this);
+            await ShareSheet.ShowAsync(this, dialog, new(Cursor.Position, new(1, 1)));
             await RefreshClipsAsync();
         }
         catch (Exception error) { ReportError("clip_menu_share_failed", error); }

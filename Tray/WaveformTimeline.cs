@@ -89,9 +89,9 @@ internal sealed partial class WaveformTimeline : Control
     internal int Zoom
     {
         get => _zoom;
-        set { _zoom = Math.Clamp(value, 1, 64); _viewStart = Math.Clamp(_position - VisibleSeconds / 2, 0, Math.Max(0, _duration - VisibleSeconds)); ViewChanged?.Invoke(); Invalidate(); }
+        set { StopView(); _zoom = Math.Clamp(value, 1, MaximumZoom); _viewStart = Math.Clamp(_position - VisibleSeconds / 2, 0, Math.Max(0, _duration - VisibleSeconds)); ViewChanged?.Invoke(); Invalidate(); }
     }
-    private double VisibleSeconds => _duration <= 0 ? 1 : _duration / _zoom;
+    private double VisibleSeconds => _visibleNow ?? (_duration <= 0 ? 1 : _duration / _zoom);
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal double ViewFraction
     {
@@ -146,7 +146,7 @@ internal sealed partial class WaveformTimeline : Control
     protected override void OnPaintBackground(PaintEventArgs args) => WindowTheme.ClearCanvas(args.Graphics, BackColor);
     internal void Loading(TimeSpan duration)
     {
-        ClearMotionSelection(); _filmPresented=false;ReleaseRowHeights();ClearFilmstrip(); _wheelDelta = 0; _frameTimes = []; _durationTime = duration>TimeSpan.Zero?duration:TimeSpan.Zero; _positionTime=TimeSpan.Zero; _start = _viewStart = 0; _end = _duration; _zoom = 1;
+        StopView(); ClearMotionSelection(); _filmPresented=false;ReleaseRowHeights();ClearFilmstrip(); _wheelDelta = 0; _frameTimes = []; _durationTime = duration>TimeSpan.Zero?duration:TimeSpan.Zero; _positionTime=TimeSpan.Zero; _start = _viewStart = 0; _end = _duration; _zoom = 1;
         _analyzingAudio = true; _tracks = []; ClearLevels(); _message = "Analyzing audio…"; Invalidate(); ViewChanged?.Invoke(); TracksChanged?.Invoke();
     }
     internal void SetData(ClipWaveforms data)
@@ -162,7 +162,7 @@ internal sealed partial class WaveformTimeline : Control
     internal void Message(string message) { _message = message; Invalidate(); }
     internal void SetTrim(TimeSpan start, TimeSpan end)
     { _start = Math.Clamp(start.TotalSeconds, 0, _duration); _end = Math.Clamp(end.TotalSeconds, _start, _duration); Position=Position; Invalidate(); }
-    internal void Clear() { ClearMotionSelection(); _filmPresented=false;ReleaseRowHeights();ClearFilmstrip(); _effects[0]=[];_effects[1]=[];_effects[2]=[];_effects[3]=[]; _markers = []; _wheelDelta = 0; _frameTimes = []; _durationTime=_positionTime=TimeSpan.Zero; _start = _end = _viewStart = 0; _analyzingAudio = true; _tracks = []; ClearLevels(); _message = "Select a clip to inspect its audio"; Invalidate(); TracksChanged?.Invoke(); }
+    internal void Clear() { StopView(); ClearMotionSelection(); _filmPresented=false;ReleaseRowHeights();ClearFilmstrip(); _effects[0]=[];_effects[1]=[];_effects[2]=[];_effects[3]=[]; _markers = []; _wheelDelta = 0; _frameTimes = []; _durationTime=_positionTime=TimeSpan.Zero; _start = _end = _viewStart = 0; _analyzingAudio = true; _tracks = []; ClearLevels(); _message = "Select a clip to inspect its audio"; Invalidate(); TracksChanged?.Invoke(); }
     private void ClearLevels()
     {
         CloseVolumePopup();
@@ -280,7 +280,7 @@ internal sealed partial class WaveformTimeline : Control
             new Rectangle(LabelWidth + 14, AudioTop + 4, Math.Max(1, area.Width - 28), 50), WindowTheme.TimelineMuted, TextFormatFlags.WordBreak,transparentSurface:true);
         if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(drawing, Rectangle.Inflate(new Rectangle(Point.Empty,PaintSize), -2, -2), WindowTheme.TimelineMuted, BackColor);
     }
-    private double RulerStep(int width) => Math.Max(0.05, NiceTickStep(VisibleSeconds / Math.Max(1, (width - LabelWidth - RightInset) / 90d)));
+    private double RulerStep(int width) => Math.Max(0.01, NiceTickStep(VisibleSeconds / Math.Max(1, (width - LabelWidth - RightInset) / 90d)));
 
     private void PaintRuler(Graphics drawing,Rectangle area)
     {
@@ -355,8 +355,13 @@ internal sealed partial class WaveformTimeline : Control
     }
     protected override void OnMouseDown(MouseEventArgs args)
     {
-        base.OnMouseDown(args); if (_duration <= 0 || args.X < LabelWidth || args.Button != MouseButtons.Left) return;
-        Focus();
+        base.OnMouseDown(args); if (_duration <= 0 || args.X < LabelWidth || args.Button is not (MouseButtons.Left or MouseButtons.Right)) return;
+        Focus(); SettleView();
+        if (args.Button == MouseButtons.Right)
+        {
+            var lane = MotionLane(args.Y); var (index, _) = BlockAt(lane, args.Location); if (index < 0 || _motionDrag != 0 || _drag != 0) return;
+            SelectMotion(lane, index); EffectMenuRequested?.Invoke(lane, index, args.Location); return;
+        }
         var handle = TrimHandleAt(args.Location);
         if (handle == 0 && BeginMotionDrag(args)) return;
         _drag = handle == 0 ? 3 : handle;
@@ -376,9 +381,15 @@ internal sealed partial class WaveformTimeline : Control
         Cursor = _drag is 1 or 2 || handle || Math.Abs(args.X-X(_position))<9 ? Cursors.SizeWE : args.X >= LabelWidth && _duration > 0 ? Cursors.Cross : Cursors.Default;
         if (Capture && _drag != 0) QueueDrag(args.X);
     }
-    protected override void OnMouseLeave(EventArgs args) { _hoverDeleteEffect = false; if (!Capture) Cursor = Cursors.Default; Invalidate(); base.OnMouseLeave(args); }
+    protected override void OnMouseDoubleClick(MouseEventArgs args)
+    {
+        base.OnMouseDoubleClick(args); if (args.Button != MouseButtons.Left || args.X < LabelWidth) return;
+        var lane = MotionLane(args.Y); var (index, part) = BlockAt(lane, args.Location); if (index < 0 || part == BlockPart.Delete) return;
+        CancelMotionDrag(); Capture = false; ShowCloseUp(lane, index);
+    }
+    protected override void OnMouseLeave(EventArgs args) { HoverBlock(0, -1, false); if (!Capture) Cursor = Cursors.Default; Invalidate(); base.OnMouseLeave(args); }
     protected override void OnMouseCaptureChanged(EventArgs args) { if (!Capture) { StopDragFrames(); if (_drag is 1 or 2) TrimDragFinished?.Invoke(); _drag = 0; CancelMotionDrag(); Cursor = Cursors.Default; } base.OnMouseCaptureChanged(args); }
-    protected override void OnMouseUp(MouseEventArgs args) { base.OnMouseUp(args); if(_drag!=0)_pendingDragX=args.X; ApplyDrag(); StopDragFrames(); EndMotionDrag(); Capture = false; _drag = 0; }
+    protected override void OnMouseUp(MouseEventArgs args) { base.OnMouseUp(args); if (args.Button != MouseButtons.Left) return; if(_drag!=0)_pendingDragX=args.X; ApplyDrag(); StopDragFrames(); EndMotionDrag(); Capture = false; _drag = 0; }
     private UiFrameClock? _dragFrames;
     private int? _pendingDragX;
     private void QueueDrag(int x)
@@ -406,7 +417,41 @@ internal sealed partial class WaveformTimeline : Control
                 (int)Math.Ceiling(Math.Max(from, to)) + 11, Height)));
     }
     protected override bool IsInputKey(Keys keyData) => (keyData & Keys.KeyCode) is Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Home or Keys.End || base.IsInputKey(keyData);
-    private static readonly int[] ZoomLevels = [1, 2, 4, 8, 16, 32, 64];
+    internal static readonly int[] ZoomLevels = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
+    // Close enough to see single frames, whatever the clip's length.
+    private int MaximumZoom => ZoomLevels.LastOrDefault(level => level == 1 || level <= 64 && _duration / level >= .05 || _duration / level >= .5, 1);
+    private readonly UiMotion _viewMotion = new();
+    private double? _visibleNow;
+    private double _viewTarget;
+    private void StopView() { _viewMotion.Stop(); _visibleNow = null; }
+    private void SettleView() { if (_visibleNow is null) return; StopView(); _viewStart = _viewTarget; ViewChanged?.Invoke(); Invalidate(); }
+    // Glide to another view. The time under the pointer stays under it all the way.
+    private void GlideTo(int zoom, double start)
+    {
+        var fromVisible = VisibleSeconds; var fromStart = _viewStart; StopView(); _zoom = zoom;
+        var toVisible = _duration / zoom; var toStart = _viewTarget = Math.Clamp(start, 0, Math.Max(0, _duration - toVisible));
+        if (!Visible || !UiMotion.Enabled) { _viewStart = toStart; ViewChanged?.Invoke(); Invalidate(); return; }
+        _visibleNow = fromVisible;
+        _viewMotion.Start(260, t =>
+        {
+            var visible = fromVisible * Math.Pow(toVisible / fromVisible, t); var part = Math.Abs(toVisible - fromVisible) < 1e-9 ? t : (visible - fromVisible) / (toVisible - fromVisible);
+            _visibleNow = visible; _viewStart = fromStart + (toStart - fromStart) * part; ViewChanged?.Invoke(); Invalidate();
+        }, () => { _visibleNow = null; _viewStart = toStart; ViewChanged?.Invoke(); Invalidate(); }, t => 1 - Math.Pow(1 - t, 3), interactive: true);
+    }
+    internal bool WholeClipShown => _zoom == 1;
+    internal bool CanZoomIn => _zoom < MaximumZoom;
+    internal void ZoomIn() => StepZoom(1);
+    internal void ZoomOut() => StepZoom(-1);
+    internal void ShowWholeClip() { if (_duration > 0 && _zoom != 1) GlideTo(1, 0); }
+    // Bring one block up to a size that is easy to work with.
+    internal void ShowCloseUp(int lane, int index, bool onlyIfSmall = false)
+    {
+        if (_duration <= 0 || lane is < 1 or > 4 || index < 0 || index >= _effects[lane - 1].Length) return;
+        var block = _effects[lane - 1][index]; var length = Math.Max(1e-4, block.End - block.Start); var visibleNow = _duration / _zoom;
+        if (onlyIfSmall && length / visibleNow * Math.Max(1, Width - LabelWidth - RightInset) >= 90 * BlockScale) return;
+        var zoom = ZoomLevels.LastOrDefault(level => level <= MaximumZoom && _duration / level >= length * 2.5, 1);
+        GlideTo(zoom, (block.Start + block.End) / 2 - _duration / zoom / 2);
+    }
 
     private void StepZoom(int direction, double? anchorSeconds = null, int? anchorX = null)
     {
@@ -415,15 +460,10 @@ internal sealed partial class WaveformTimeline : Control
         if (currentIndex < 0) currentIndex = Array.FindIndex(ZoomLevels, z => z >= _zoom);
         if (currentIndex < 0) currentIndex = ZoomLevels.Length - 1;
         var nextZoom = ZoomLevels[Math.Clamp(currentIndex + (direction > 0 ? 1 : -1), 0, ZoomLevels.Length - 1)];
-        if (nextZoom == _zoom) return;
+        if (nextZoom == _zoom || nextZoom > MaximumZoom) return;
         var anchor = anchorSeconds ?? _position;
-        _zoom = nextZoom;
-        if (anchorX is { } x && x >= LabelWidth)
-            _viewStart = Math.Clamp(anchor - (x - LabelWidth) * SecondsPerPixel, 0, Math.Max(0, _duration - VisibleSeconds));
-        else
-            _viewStart = Math.Clamp(anchor - VisibleSeconds / 2, 0, Math.Max(0, _duration - VisibleSeconds));
-        ViewChanged?.Invoke();
-        Invalidate();
+        var visible = _duration / nextZoom;
+        GlideTo(nextZoom, anchorX is { } x && x >= LabelWidth ? anchor - (x - LabelWidth) * visible / Math.Max(1, PaintSize.Width - LabelWidth - RightInset) : anchor - visible / 2);
     }
 
     protected override void OnMouseWheel(MouseEventArgs args)
@@ -465,7 +505,7 @@ internal sealed partial class WaveformTimeline : Control
         if (args.Control && args.KeyCode is Keys.OemMinus or Keys.Subtract)
         { StepZoom(-1); args.Handled = args.SuppressKeyPress = true; return; }
         if (args.Control && args.KeyCode is Keys.D0 or Keys.NumPad0)
-        { Zoom = 1; args.Handled = args.SuppressKeyPress = true; return; }
+        { ShowWholeClip(); args.Handled = args.SuppressKeyPress = true; return; }
         if (MotionKey(args)) return;
         var delta = args.Shift ? 1 : 1 / Math.Max(1, FrameRate);
         var next = args.KeyCode switch { Keys.Left => _position - delta, Keys.Right => _position + delta, Keys.Home => 0, Keys.End => _duration, _ => _position };
@@ -490,6 +530,6 @@ internal sealed partial class WaveformTimeline : Control
             var at=index-owner.MotionChildrenCount;var buttons=Buttons;
             return at>=0&&at<buttons.Length?buttons[at].AccessibilityObject:null;
         }
-        public override string? Description => "Zoom/speed/filter tracks: Up/Down selects effects; Left/Right moves them; Ctrl plus arrow moves selected zoom focus; Delete removes; Escape deselects. Drag empty track space to add a range. Drag its body to move or edges to resize. Click or drag to seek. Wheel down advances one frame; wheel up goes back. Arrow keys step one frame; Shift plus arrow steps one second. Drag the video range handles to trim.";
+        public override string? Description => "Zoom/speed/filter tracks: Up/Down selects effects; Left/Right moves them; Ctrl plus arrow moves selected zoom focus; Delete removes; Escape deselects. Drag empty track space to add a range. Drag its body to move or edges to resize. Double-click to see it close up. Click or drag to seek. Wheel down advances one frame; wheel up goes back. Arrow keys step one frame; Shift plus arrow steps one second. Drag the video range handles to trim.";
     }
 }

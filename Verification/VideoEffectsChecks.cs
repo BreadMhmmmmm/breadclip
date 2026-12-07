@@ -7,6 +7,23 @@ using InstantReplay.Tray;
 internal static class VideoEffectsChecks
 {
     private static void Require(bool ok,string message){if(!ok)throw new InvalidDataException(message);}
+    // One frame of a five-minute clip slowed, filtered and zoomed, each on its own.
+    internal static async Task TinyAsync(string source,string evidence)
+    {
+        Directory.CreateDirectory(evidence);using var file=File.CreateText(Path.Combine(evidence,"tiny.jsonl"));var log=new JsonLog(file);var original=SHA256.HashData(File.ReadAllBytes(source));
+        const double frame=1/60d;double F(int n)=>n*frame;var length=HighlightReel.Duration(source);Require(length.TotalSeconds>290,"The clip is too short for this check");
+        var edit=new VideoEdit(TimeSpan.Zero,length,new(),ZoomRanges:[new(F(17460),F(17461),2)],Speeds:[new(F(17400),F(17401),.25)],Filters:[new(F(17430),F(17431),VideoFilter.Mono,1)]);edit.Validate(length,1280,720);
+        Require(Math.Abs(edit.OutputSeconds-(length.TotalSeconds+3*frame))<.002,"Slowing one frame to a quarter must add three frames: "+(edit.OutputSeconds-length.TotalSeconds));
+        foreach(var (name,cut) in new[]{("whole",edit),("around",edit with{Start=TimeSpan.FromSeconds(288),End=TimeSpan.FromSeconds(293)})})
+        {
+            var output=Path.Combine(evidence,name+".mp4");var clock=System.Diagnostics.Stopwatch.StartNew();await Mp4Transcoder.EditAsync(source,output,cut,log,null,CancellationToken.None);
+            var made=HighlightReel.Duration(output).TotalSeconds;Require(Math.Abs(made-cut.OutputSeconds)<.1,$"{name}: {made:0.000} s instead of {cut.OutputSeconds:0.000} s");
+            using var runtime=new MediaFoundationRuntime();double Chroma(double at){var p=EditorSmoke.Frame(output,(long)(cut.OutputAt(at)*TimeSpan.TicksPerSecond),1280,720);double sum=0;var n=0;for(var y=20;y<700;y+=20)for(var x=20;x<1260;x+=20){var i=(y*1280+x)*4;sum+=Math.Max(p[i],Math.Max(p[i+1],p[i+2]))-Math.Min(p[i],Math.Min(p[i+1],p[i+2]));n++;}return sum/n;}
+            var near=Enumerable.Range(17426,9).Select(n=>Chroma(F(n)+frame/2)).ToArray();var grey=near.Count(c=>c<12);
+            Console.WriteLine($"{name}: {made:0.000} s in {clock.Elapsed.TotalSeconds:0.0} s; colour around the filtered frame {string.Join(' ',near.Select(c=>c.ToString("0")))}");Require(grey==1,$"{name}: {grey} grey frames instead of one");
+        }
+        Require(SHA256.HashData(File.ReadAllBytes(source)).SequenceEqual(original),"The original changed");Console.WriteLine("PASS one-frame speed, filter and zoom sections in a five-minute clip");
+    }
     internal static async Task RunAsync(string evidence)
     {
         Directory.CreateDirectory(evidence);var source=Path.Combine(evidence,"source.mp4");CreatorMediaChecks.FixtureVideo(source,320,180,true,colour:true);

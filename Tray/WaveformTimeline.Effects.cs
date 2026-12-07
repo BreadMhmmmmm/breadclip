@@ -2,7 +2,8 @@ using System.Drawing.Drawing2D;
 
 namespace InstantReplay.Tray;
 
-internal sealed record TimelineEffect(double Start,double End,string Label);
+// Before and After are how much further each edge can be pulled, for a sound that has only so much audio.
+internal sealed record TimelineEffect(double Start,double End,string Label,double Before=double.MaxValue,double After=double.MaxValue);
 
 internal sealed partial class WaveformTimeline
 {
@@ -23,6 +24,9 @@ internal sealed partial class WaveformTimeline
     internal event Action<int,int>? EffectSelected;
     internal event Action<int,int>? ZoomFocusNudged;
     internal event Action? EffectSelectionCleared;
+    internal event Action<int,int,Point>? EffectMenuRequested;
+    internal bool MotionHeld=>_motionDrag!=0;
+    internal (int Lane,int Index) SelectedMotion=>(_selectedMotion,_selectedEffect);
     internal bool HasMotionSelection=>_selectedMotion!=0||_motionDrag!=0;
     internal void SetEffects(IReadOnlyList<TimelineEffect> zoom,IReadOnlyList<TimelineEffect> speed,IReadOnlyList<TimelineEffect> filters)
     {
@@ -58,98 +62,181 @@ internal sealed partial class WaveformTimeline
         var text=data?.GetData(DataFormats.UnicodeText) as string;
         return text is not null&&text.StartsWith("BreadClip.Sound/",StringComparison.Ordinal)&&Guid.TryParseExact(text[16..],"N",out _)?text[16..]:null;
     }
-    private bool Shown(int lane)=>lane==1?_showZoom:lane==2?_showSpeed:lane==3?_showFilters:_showSounds;
+    internal bool Shown(int lane)=>lane==1?_showZoom:lane==2?_showSpeed:lane==3?_showFilters:_showSounds;
     private int LaneTop(int lane)=>lane==1?ZoomTop:lane==2?SpeedTop:lane==3?FilterTop:SoundTop;
     private int MotionLane(int y)=>Enumerable.Range(1,4).FirstOrDefault(l=>Shown(l)&&y>=LaneTop(l)&&y<LaneTop(l)+MotionHeight);
     private double FrameSeconds=>1/Math.Clamp(double.IsFinite(FrameRate)?FrameRate:30,1,240);
     private double SnapMotion(double seconds)=>Math.Clamp(Math.Round(seconds/FrameSeconds)*FrameSeconds,0,_duration);
+    // Where each part of a block is. A block too small to hold keeps its true length,
+    // and gets its handles, name and delete button outside it.
+    private readonly record struct BlockShape(RectangleF Body,RectangleF Hold,RectangleF Left,RectangleF Right,RectangleF Label,RectangleF Delete,bool Small);
+    private enum BlockPart{None,Body,Left,Right,Delete}
     private bool _hoverDeleteEffect;
-    private int EffectHit(int lane,int x)=>Array.FindLastIndex(_effects[lane-1],r=>x>=X(r.Start)-5&&x<=X(r.End)+5);
-    private RectangleF EffectDeleteBounds(int lane, TimelineEffect r)
+    private int _hoverLane,_hoverEffect=-1;
+    private float BlockScale=>DeviceDpi/96f;
+    internal double ShortestBlock=>Math.Max(FrameSeconds,InstantReplay.Poc.Encoding.VideoEdit.ShortestEffect);
+    private BlockShape Shape(int lane,TimelineEffect r,bool selected)
     {
-        var top = LaneTop(lane);
-        var bounds = new RectangleF(X(r.Start), top + 8, Math.Max(2, X(r.End) - X(r.Start)), MotionHeight - 16);
-        var size = Math.Min(18f, Math.Max(14f, bounds.Height - 6f));
-        var y = bounds.Top + (bounds.Height - size) / 2f;
-        var x = bounds.Width >= size + 24f
-            ? bounds.Right - size - 8f
-            : Math.Min(PaintSize.Width - RightInset - size - 2f, bounds.Right + 4f);
-        return new RectangleF(x, y, size, size);
+        var s=BlockScale;var top=LaneTop(lane)+6;var height=MotionHeight-12f;float x=X(r.Start),width=Math.Max(3*s,X(r.End)-x);
+        var body=new RectangleF(x,top,width,height);var small=width<60*s;var cross=18*s;var crossTop=top+(height-cross)/2;
+        if(!small)
+        {
+            // A long block that runs out of view keeps its name and delete button in view.
+            var shownLeft=Math.Max(x,LabelWidth);var shownRight=Math.Min(x+width,PaintSize.Width-RightInset);
+            var delete=new RectangleF(shownRight-cross-16*s,crossTop,cross,cross);
+            return new(body,body,new(x-5*s,top,17*s,height),new(x+width-12*s,top,17*s,height),RectangleF.FromLTRB(shownLeft+16*s,top,Math.Max(shownLeft+17*s,delete.Left-4*s),top+height),delete,false);
+        }
+        var half=Math.Max(width/2,12*s);var middle=x+width/2;var hold=new RectangleF(middle-half,top,half*2,height);
+        var left=new RectangleF(hold.Left-16*s,top,16*s,height);var right=new RectangleF(hold.Right,top,16*s,height);
+        var words=TextRenderer.MeasureText(r.Label,Font,Size.Empty,TextFormatFlags.NoPadding).Width+6*s;
+        var beside=selected?right.Right+6*s:body.Right+8*s;
+        if(beside+words+cross+6*s>PaintSize.Width-RightInset)beside=(selected?left.Left-6*s:body.Left-8*s)-words-cross-4*s;
+        return new(body,hold,left,right,new(beside,top,words,height),new(beside+words+2*s,crossTop,cross,cross),true);
     }
-    private bool HitSelectedDelete(Point location) =>
-        _selectedMotion is >= 1 and <= 4 && _selectedEffect >= 0 && _selectedEffect < _effects[_selectedMotion - 1].Length &&
-        EffectDeleteBounds(_selectedMotion, _effects[_selectedMotion - 1][_selectedEffect]).Contains(location);
-    internal void SelectMotion(int lane,int index)
+    private bool ShowsDelete(int lane,int index)=>_selectedMotion==lane&&_selectedEffect==index||_hoverLane==lane&&_hoverEffect==index;
+    private (int Index,BlockPart Part) BlockAt(int lane,Point at)
+    {
+        if(lane==0)return(-1,BlockPart.None);
+        var effects=_effects[lane-1];var selected=_selectedMotion==lane&&_selectedEffect<effects.Length?_selectedEffect:-1;
+        // The chosen block and the one under the pointer come first, so their outside parts can be reached.
+        foreach(var index in new[]{selected,_hoverLane==lane&&_hoverEffect<effects.Length?_hoverEffect:-1})
+            if(index>=0&&Shape(lane,effects[index],index==selected).Delete.Contains(at))return(index,BlockPart.Delete);
+        if(selected>=0)
+        {
+            var shape=Shape(lane,effects[selected],true);
+            if(shape.Small){if(shape.Hold.Contains(at))return(selected,BlockPart.Body);if(shape.Left.Contains(at))return(selected,BlockPart.Left);if(shape.Right.Contains(at))return(selected,BlockPart.Right);}
+        }
+        var best=-1;var near=float.MaxValue;
+        for(var i=0;i<effects.Length;i++)
+        {
+            var shape=Shape(lane,effects[i],i==selected);var gap=Math.Max(0,Math.Max(shape.Body.Left-at.X,at.X-shape.Body.Right));
+            if((shape.Hold.Contains(at)||!shape.Small&&(shape.Left.Contains(at)||shape.Right.Contains(at)))&&gap<=near){near=gap;best=i;}
+        }
+        if(best<0)return(-1,BlockPart.None);
+        var found=Shape(lane,effects[best],best==selected);
+        return(best,found.Small?BlockPart.Body:found.Left.Contains(at)?BlockPart.Left:found.Right.Contains(at)?BlockPart.Right:BlockPart.Body);
+    }
+    private void HoverBlock(int lane,int index,bool delete)
+    {
+        if(index<0)lane=0;if(_hoverLane==lane&&_hoverEffect==index&&_hoverDeleteEffect==delete)return;
+        var old=_hoverLane;_hoverLane=lane;_hoverEffect=index;_hoverDeleteEffect=delete;InvalidateLane(old);if(lane!=old)InvalidateLane(lane);
+    }
+    private void InvalidateLane(int lane){if(lane>0&&Shown(lane))Invalidate(new Rectangle(LabelWidth,LaneTop(lane),Math.Max(1,Width-LabelWidth),MotionHeight));}
+    internal void DeleteSelectedMotion()
+    {
+        if(_selectedMotion==0||_selectedEffect<0)return;
+        var(lane,index)=(_selectedMotion,_selectedEffect);MotionEditStarted?.Invoke();HoverBlock(0,-1,false);EffectEdited?.Invoke(lane,index,null);ClearMotionSelection();Invalidate();
+    }
+    internal void SelectMotion(int lane,int index,bool quiet=false)
     {
         if(lane is <1 or >4||index < -1||index>=_effects[lane-1].Length)return;
-        _selectedMotion=lane;_selectedEffect=index;_hoverDeleteEffect=false;EffectSelected?.Invoke(lane,index);
+        _selectedMotion=lane;_selectedEffect=index;_hoverDeleteEffect=false;if(!quiet)EffectSelected?.Invoke(lane,index);
         AccessibilityNotifyClients(AccessibleEvents.Selection,-1);Invalidate();
     }
     internal void ClearMotionSelection(){var hadSelection=_selectedMotion!=0;_selectedMotion=0;_selectedEffect=-1;_hoverDeleteEffect=false;if(hadSelection)EffectSelectionCleared?.Invoke();}
+    private int _motionPressX;
+    private bool _motionMoved;
+    private double? _snapLine;
+    private double _magnetHead;
+    private TimelineEffect? _soundGhost;
+    // A carried sound shows its real length where it would land.
+    internal void ShowSoundGhost(TimelineEffect? ghost){if(_soundGhost==ghost)return;_soundGhost=ghost;InvalidateLane(4);}
     private bool BeginMotionDrag(MouseEventArgs e)
     {
-        if(HitSelectedDelete(e.Location))
-        {
-            MotionEditStarted?.Invoke();
-            EffectEdited?.Invoke(_selectedMotion,_selectedEffect,null);
-            ClearMotionSelection();
-            Invalidate();
-            return true;
-        }
         var lane=MotionLane(e.Y);if(lane==0){ClearMotionSelection();return false;}
-        if(lane==4&&EffectHit(lane,e.X)<0){ClearMotionSelection();return true;}
-        _drag=0;_dragLane=lane;_motionAnchor=SnapMotion(TimeAt(e.X));_newEffect=null;
-        _motionIndex=EffectHit(lane,e.X);var ranges=_effects[lane-1];
-        if(_motionIndex>=0)SelectMotion(lane,_motionIndex);else ClearMotionSelection();
+        var(index,part)=BlockAt(lane,e.Location);
+        if(part==BlockPart.Delete){SelectMotion(lane,index,true);DeleteSelectedMotion();return true;}
+        _drag=0;_dragLane=lane;_motionPressX=e.X;_motionMoved=false;_snapLine=null;_motionAnchor=Math.Clamp(TimeAt(e.X),0,_duration);_newEffect=null;_motionIndex=index;_magnetHead=_position;
+        var ranges=_effects[lane-1];
+        _motionDrag=index<0?4:part==BlockPart.Left?2:part==BlockPart.Right?3:1;
+        if(index>=0)SelectMotion(lane,index);else ClearMotionSelection();
         MotionEditStarted?.Invoke();_beforeDrag=ranges.ToArray();
-        if(_motionIndex>=0)
+        if(index<0)
         {
-            var r=ranges[_motionIndex];_motionDrag=Math.Abs(e.X-X(r.Start))<=8?2:Math.Abs(e.X-X(r.End))<=8?3:1;
-        }
-        else
-        {
-            _motionDrag=4;_gapStart=ranges.Where(r=>r.End<=_motionAnchor).Select(r=>r.End).DefaultIfEmpty(0).Max();
+            _motionAnchor=SnapMotion(_motionAnchor);
+            _gapStart=ranges.Where(r=>r.End<=_motionAnchor).Select(r=>r.End).DefaultIfEmpty(0).Max();
             _gapEnd=ranges.Where(r=>r.Start>=_motionAnchor).Select(r=>r.Start).DefaultIfEmpty(_duration).Min();
         }
         Capture=true;return true;
+    }
+    // Edges rest on the playhead, the trim, a marker or another block when they come close. Alt moves freely.
+    private double? Magnet(params double[] edges)
+    {
+        if((ModifierKeys&Keys.Alt)!=0)return null;
+        var reach=6*BlockScale*SecondsPerPixel;double? shift=null;_snapLine=null;
+        var targets=new List<double>{_magnetHead,_start,_end};targets.AddRange(_markers.Select(m=>m.Seconds));
+        for(var lane=1;lane<=4;lane++)if(Shown(lane))for(var i=0;i<_effects[lane-1].Length;i++)if(lane!=_dragLane||i!=_motionIndex){targets.Add(_effects[lane-1][i].Start);targets.Add(_effects[lane-1][i].End);}
+        foreach(var edge in edges)foreach(var target in targets)
+            if(Math.Abs(target-edge)<=reach&&(shift is null||Math.Abs(target-edge)<Math.Abs(shift.Value))){shift=target-edge;_snapLine=target;}
+        return shift;
     }
     private bool MoveMotionDrag(MouseEventArgs e)
     {
         if(_motionDrag==0)
         {
-            var overDelete=HitSelectedDelete(e.Location);
-            if(_hoverDeleteEffect!=overDelete){_hoverDeleteEffect=overDelete;Invalidate();}
-            if(overDelete){Cursor=Cursors.Hand;return true;}
-            var lane=MotionLane(e.Y);if(lane==0)return false;Cursor=EffectHit(lane,e.X)>=0?Cursors.SizeWE:Cursors.Cross;return true;
+            var lane=MotionLane(e.Y);if(lane==0||e.X<LabelWidth){HoverBlock(0,-1,false);return false;}
+            var(index,part)=BlockAt(lane,e.Location);HoverBlock(lane,index,part==BlockPart.Delete);
+            Cursor=part switch{BlockPart.Delete=>Cursors.Hand,BlockPart.Left or BlockPart.Right=>Cursors.SizeWE,BlockPart.Body=>Cursors.SizeAll,_=>lane==4?Cursors.Default:Cursors.Cross};return true;
         }
-        var time=SnapMotion(TimeAt(e.X));var ranges=_effects[_dragLane-1];
+        // A click chooses a block. Only a real pull changes it.
+        if(!_motionMoved){if(Math.Abs(e.X-_motionPressX)<3*BlockScale)return true;_motionMoved=true;}
+        var time=TimeAt(e.X);var ranges=_effects[_dragLane-1];var snapped=_snapLine;_snapLine=null;double? show=null;
         if(_motionDrag==4)
         {
+            if(_dragLane==4){Position=TimeSpan.FromSeconds(time);SeekRequested?.Invoke(Position);return true;}
+            time=SnapMotion(time);if(Magnet(time) is{} shift)time+=shift;
             var start=Math.Clamp(Math.Min(_motionAnchor,time),_gapStart,_gapEnd);var end=Math.Clamp(Math.Max(_motionAnchor,time),_gapStart,_gapEnd);
-            _newEffect=end-start>=.1-1e-7?new(start,end,"New range"):null;
+            _newEffect=end-start>=ShortestBlock-1e-7?new(start,end,Length(end-start)):null;
         }
         else
         {
-            var original=_beforeDrag![_motionIndex];var r=ranges[_motionIndex];
+            var original=_beforeDrag![_motionIndex];var r=ranges[_motionIndex];var by=time-_motionAnchor;
             var lower=_dragLane==4?0:_motionIndex>0?ranges[_motionIndex-1].End:0;var upper=_dragLane==4?_duration:_motionIndex+1<ranges.Length?ranges[_motionIndex+1].Start:_duration;
-            if(_motionDrag==1){var length=original.End-original.Start;var start=Math.Clamp(original.Start+time-_motionAnchor,lower,Math.Max(lower,upper-length));r=r with{Start=start,End=start+length};}
-            else if(_motionDrag==2)r=r with{Start=Math.Clamp(time,lower,Math.Max(lower,r.End-.1))};
-            else r=r with{End=Math.Clamp(time,Math.Min(upper,r.Start+.1),upper)};
+            if(_motionDrag==1)
+            {
+                var length=original.End-original.Start;var start=SnapMotion(original.Start+by);if(Magnet(start,start+length) is{} shift)start+=shift;
+                start=Math.Clamp(start,lower,Math.Max(lower,upper-length));r=r with{Start=start,End=start+length};show=start;
+            }
+            else if(_motionDrag==2)
+            {
+                var start=SnapMotion(original.Start+by);if(Magnet(start) is{} shift)start+=shift;
+                lower=Math.Max(lower,original.Start-original.Before);r=r with{Start=Math.Clamp(start,lower,Math.Max(lower,r.End-ShortestBlock))};show=r.Start;
+            }
+            else
+            {
+                var end=SnapMotion(original.End+by);if(Magnet(end) is{} shift)end+=shift;
+                upper=Math.Min(upper,original.End+original.After);r=r with{End=Math.Clamp(end,Math.Min(upper,r.Start+ShortestBlock),upper)};show=r.End;
+            }
+            if(_snapLine is{} line&&Math.Abs(line-r.Start)>1e-6&&Math.Abs(line-r.End)>1e-6)_snapLine=null;
+            if(r==ranges[_motionIndex]&&snapped==_snapLine)return true;
             ranges[_motionIndex]=r;
         }
-        Cursor=Cursors.SizeWE;Invalidate();return true;
+        Cursor=_motionDrag==1?Cursors.SizeAll:Cursors.SizeWE;
+        if(snapped==_snapLine)InvalidateLane(_dragLane);else Invalidate();
+        // The video shows the frame at the edge being placed.
+        if(show is{} frame)EdgeShown?.Invoke(TimeSpan.FromSeconds(Math.Clamp(frame,0,_duration)));
+        return true;
     }
+    internal event Action<TimeSpan>? EdgeShown;
+    private static string Length(double seconds)=>seconds<1?$"{seconds*1000:0} ms":$"{seconds:0.0#} s";
     private void EndMotionDrag()
     {
         if(_motionDrag==0)return;
-        var lane=_dragLane;var index=_motionDrag==4?-1:_motionIndex;var value=index<0?_newEffect:_effects[lane-1][index];
+        var lane=_dragLane;var index=_motionDrag==4?-1:_motionIndex;var value=index<0?_newEffect:_effects[lane-1][index];var clicked=!_motionMoved;
         var changed=value is not null&&(index<0||value!=_beforeDrag![index]);
-        _effects[lane-1]=_beforeDrag!;_beforeDrag=null;_motionDrag=0;_newEffect=null;
+        _effects[lane-1]=_beforeDrag!;_beforeDrag=null;_motionDrag=0;_newEffect=null;_snapLine=null;
+        if(index<0&&clicked){Position=TimeSpan.FromSeconds(_motionAnchor);SeekRequested?.Invoke(Position);Invalidate();return;}
         if(changed)EffectEdited?.Invoke(lane,index,value);
-        if(value is not null){var at=Array.FindIndex(_effects[lane-1],r=>Math.Abs(r.Start-value.Start)<.001);if(at>=0)SelectMotion(lane,at);}Invalidate();
+        if(value is not null)
+        {
+            // Sounds can start together, so prefer the one that was held.
+            var effects=_effects[lane-1];var at=index>=0&&index<effects.Length&&Math.Abs(effects[index].Start-value.Start)<.001?index:Array.FindIndex(effects,r=>Math.Abs(r.Start-value.Start)<.001);
+            if(at>=0)SelectMotion(lane,at);
+        }
+        Invalidate();
     }
     private void CancelMotionDrag()
-    {if(_beforeDrag is not null&&_dragLane>0)_effects[_dragLane-1]=_beforeDrag;_beforeDrag=null;_motionDrag=0;_newEffect=null;Invalidate();}
+    {if(_beforeDrag is not null&&_dragLane>0)_effects[_dragLane-1]=_beforeDrag;_beforeDrag=null;_motionDrag=0;_newEffect=null;_snapLine=null;Invalidate();}
     private void PaintMotion(Graphics g,Rectangle area)
     {
         for(var lane=1;lane<=4;lane++)
@@ -157,35 +244,42 @@ internal sealed partial class WaveformTimeline
             if(!Shown(lane))continue;var top=LaneTop(lane);var colour=EditorTrackColors.TimelineMotion(lane);
             using var background=new SolidBrush(WindowTheme.Blend(WindowTheme.TimelineSurface,colour,.035));g.FillRectangle(background,area.Left,top+2,area.Width,MotionHeight-4);
             using var rule=new Pen(WindowTheme.TimelineBorder);g.DrawLine(rule,area.Left,top+MotionHeight-1,area.Right,top+MotionHeight-1);
-            for(var i=0;i<_effects[lane-1].Length;i++)Draw(_effects[lane-1][i],_selectedMotion==lane&&_selectedEffect==i,false);
-            if(_dragLane==lane&&_newEffect is{} ghost)Draw(ghost,true,true);
-            if(_effects[lane-1].Length==0&&!(_dragLane==lane&&_newEffect is not null))WindowTheme.DrawText(g,lane==4?"Drop a sound from Audio · drag to move, drag edges to trim":"Drag to add a range · drag edges to resize",Font,new(area.Left+10,top,Math.Max(1,area.Width-20),MotionHeight),WindowTheme.TimelineMuted,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis,transparentSurface:true);
-            void Draw(TimelineEffect r,bool selected,bool ghost)
+            for(var i=0;i<_effects[lane-1].Length;i++)if(!(_selectedMotion==lane&&_selectedEffect==i))Draw(_effects[lane-1][i],false,false,_hoverLane==lane&&_hoverEffect==i);
+            if(_selectedMotion==lane&&_selectedEffect>=0&&_selectedEffect<_effects[lane-1].Length)Draw(_effects[lane-1][_selectedEffect],true,false,_hoverLane==lane&&_hoverEffect==_selectedEffect);
+            if(_dragLane==lane&&_newEffect is{} ghost)Draw(ghost,false,true,false);
+            if(lane==4&&_soundGhost is{} carried)Draw(carried,false,true,true);
+            if(_effects[lane-1].Length==0&&!(_dragLane==lane&&_newEffect is not null)&&!(lane==4&&_soundGhost is not null))WindowTheme.DrawText(g,lane switch{1=>"Drag across the moment to zoom in",2=>"Drag across the moment to change its speed",4=>"Drag a sound here",_=>"Drag across the moment to add a filter"},Font,new(area.Left+10,top,Math.Max(1,area.Width-20),MotionHeight),WindowTheme.TimelineMuted,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis,transparentSurface:true);
+            void Draw(TimelineEffect r,bool selected,bool ghost,bool hover)
             {
-                var bounds=new RectangleF(X(r.Start),top+8,Math.Max(2,X(r.End)-X(r.Start)),MotionHeight-16);
-                using var shape=WindowTheme.Round(bounds,5);using var fill=new SolidBrush(WindowTheme.Blend(WindowTheme.TimelineSurface,colour,ghost ? .1 : selected ? .3 : .14));g.FillPath(fill,shape);
-                using var edge=new Pen(selected?colour:WindowTheme.Blend(WindowTheme.TimelineBorder,colour,.55),selected?1.5f:1);g.DrawPath(edge,shape);
-                using var grip=new Pen(selected?colour:WindowTheme.Blend(WindowTheme.TimelineSecondary,colour,.5));g.DrawLine(grip,bounds.Left+4,bounds.Top+6,bounds.Left+4,bounds.Bottom-6);g.DrawLine(grip,bounds.Right-4,bounds.Top+6,bounds.Right-4,bounds.Bottom-6);
-                var textRect=Rectangle.Round(bounds);
-                if(selected&&!ghost)
+                if(X(r.End)<area.Left-200||X(r.Start)>area.Right+200)return;
+                var s=BlockScale;var shape=Shape(lane,r,selected);var body=shape.Body;
+                using(var face=WindowTheme.Round(body,Math.Min(8*s,body.Width/2)))
                 {
-                    var del=EffectDeleteBounds(lane,r);
-                    if(del.Left>=bounds.Left&&del.Right<=bounds.Right)
-                        textRect=Rectangle.FromLTRB(textRect.Left,textRect.Top,Math.Max(textRect.Left+1,(int)Math.Floor(del.Left-4)),textRect.Bottom);
-                    WindowTheme.DrawText(g,r.Label,Font,textRect,WindowTheme.TimelineText,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis,transparentSurface:true);
-                    using var badge=new SolidBrush(_hoverDeleteEffect?Color.FromArgb(245,239,68,68):Color.FromArgb(220,220,53,69));
-                    g.FillEllipse(badge,del);
-                    var pad=Math.Max(3.5f,del.Width*.28f);
-                    using var cross=new Pen(Color.White,1.6f){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round};
-                    g.DrawLine(cross,del.Left+pad,del.Top+pad,del.Right-pad,del.Bottom-pad);
-                    g.DrawLine(cross,del.Right-pad,del.Top+pad,del.Left+pad,del.Bottom-pad);
+                    using var fill=new SolidBrush(WindowTheme.Blend(WindowTheme.TimelineSurface,colour,shape.Small?selected||hover?1:.8:selected?.46:hover?.36:ghost?.3:.26));g.FillPath(fill,face);
+                    if(selected&&!shape.Small){using var edge=new Pen(colour,2*s);g.DrawPath(edge,face);}
                 }
-                else
+                if(selected||hover&&!shape.Small)
                 {
-                    WindowTheme.DrawText(g,r.Label,Font,textRect,WindowTheme.TimelineText,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis,transparentSurface:true);
+                    // Solid ends to pull. On a small block they sit outside it.
+                    var width=10*s;var left=shape.Small?new RectangleF(shape.Left.Right-width-2*s,body.Top,width,body.Height):new(body.Left,body.Top,width,body.Height);
+                    var right=shape.Small?new RectangleF(shape.Right.Left+2*s,body.Top,width,body.Height):new(body.Right-width,body.Top,width,body.Height);
+                    var strength=selected?1:.6;using var cap=new SolidBrush(WindowTheme.Blend(WindowTheme.TimelineSurface,colour,strength));using var mark=new Pen(WindowTheme.Readable(colour),1.6f*s){StartCap=LineCap.Round,EndCap=LineCap.Round};
+                    foreach(var box in new[]{left,right})
+                    {
+                        using var end=WindowTheme.Round(box,4*s);g.FillPath(cap,end);
+                        if(selected)g.DrawLine(mark,box.Left+box.Width/2,box.Top+box.Height*.34f,box.Left+box.Width/2,box.Bottom-box.Height*.34f);
+                    }
+                    if(shape.Small){using var join=new Pen(WindowTheme.Blend(WindowTheme.TimelineSurface,colour,.6),1.5f*s);g.DrawLine(join,left.Right,body.Top+body.Height/2,body.Left,body.Top+body.Height/2);g.DrawLine(join,body.Right,body.Top+body.Height/2,right.Left,body.Top+body.Height/2);}
                 }
+                WindowTheme.DrawText(g,r.Label,Font,Rectangle.Round(shape.Label),WindowTheme.TimelineText,(shape.Small?TextFormatFlags.Left:TextFormatFlags.Left|TextFormatFlags.EndEllipsis)|TextFormatFlags.VerticalCenter,transparentSurface:true);
+                if(ghost||!(selected||hover)||_motionDrag!=0)return;
+                var del=shape.Delete;var hot=hover&&_hoverDeleteEffect;
+                using var badge=new SolidBrush(hot?Color.FromArgb(235,229,72,77):WindowTheme.Blend(WindowTheme.TimelineSurface,WindowTheme.TimelineText,.2));g.FillEllipse(badge,del);
+                var pad=del.Width*.32f;using var cross=new Pen(hot?Color.White:WindowTheme.TimelineText,1.6f*s){StartCap=LineCap.Round,EndCap=LineCap.Round};
+                g.DrawLine(cross,del.Left+pad,del.Top+pad,del.Right-pad,del.Bottom-pad);g.DrawLine(cross,del.Right-pad,del.Top+pad,del.Left+pad,del.Bottom-pad);
             }
         }
+        if(_snapLine is{} line){using var guide=new Pen(WindowTheme.TimelineText,1.5f*BlockScale){DashStyle=DashStyle.Dash};g.DrawLine(guide,X(line),RulerHeight,X(line),PaintSize.Height-6);}
     }
     private void PaintMotionLabels(Graphics g)
     {
@@ -200,11 +294,10 @@ internal sealed partial class WaveformTimeline
         else if(e.KeyCode is Keys.Up or Keys.Down&&effects.Length>0)
         {var at=Array.FindIndex(effects,v=>v.Lane==_selectedMotion&&v.Index==_selectedEffect);var next=effects[(at+(e.KeyCode==Keys.Down?1:effects.Length-1)+effects.Length)%effects.Length];SelectMotion(next.Lane,next.Index);}
         else if(e.KeyCode==Keys.Escape&&_selectedMotion!=0){ClearMotionSelection();Invalidate();}
-        else if(_selectedMotion!=0&&_selectedEffect>=0&&e.KeyCode==Keys.Delete)
-        {MotionEditStarted?.Invoke();EffectEdited?.Invoke(_selectedMotion,_selectedEffect,null);ClearMotionSelection();}
+        else if(_selectedMotion!=0&&_selectedEffect>=0&&e.KeyCode is Keys.Delete or Keys.Back&&_selectedMotion!=0&&_selectedEffect>=0)DeleteSelectedMotion();
         else if(_selectedMotion!=0&&_selectedEffect>=0&&e.KeyCode is Keys.Left or Keys.Right)
         {
-            MotionEditStarted?.Invoke();var ranges=_effects[_selectedMotion-1];var r=ranges[_selectedEffect];var lower=_selectedEffect==0?0:ranges[_selectedEffect-1].End;var upper=_selectedEffect+1==ranges.Length?_duration:ranges[_selectedEffect+1].Start;
+            MotionEditStarted?.Invoke();var ranges=_effects[_selectedMotion-1];var r=ranges[_selectedEffect];var lower=_selectedMotion==4||_selectedEffect==0?0:ranges[_selectedEffect-1].End;var upper=_selectedMotion==4||_selectedEffect+1==ranges.Length?_duration:ranges[_selectedEffect+1].Start;
             var start=Math.Clamp(r.Start+(e.Shift?1:FrameSeconds)*(e.KeyCode==Keys.Left?-1:1),lower,Math.Max(lower,upper-r.End+r.Start));EffectEdited?.Invoke(_selectedMotion,_selectedEffect,r with{Start=start,End=start+r.End-r.Start});
         }
         else return false;e.Handled=e.SuppressKeyPress=true;return true;

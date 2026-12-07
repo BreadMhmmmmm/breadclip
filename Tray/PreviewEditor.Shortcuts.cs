@@ -14,6 +14,8 @@ internal sealed partial class PreviewEditor
             case Keys.Control | Keys.Z: NavigateHistory(-1); return true;
             case Keys.Control | Keys.Y:
             case Keys.Control | Keys.Shift | Keys.Z: NavigateHistory(1); return true;
+            case Keys.Delete or Keys.Back: return DeleteSelection();
+            case Keys.Control | Keys.D: if (Timeline.SelectedMotion is { Lane: > 0, Index: >= 0 } chosen) { DuplicateBlock(chosen.Lane); return true; } return false;
             case Keys.Control | Keys.S: _ = SaveAsync(); return true;
             case Keys.Control | Keys.Shift | Keys.S: CompressRequested?.Invoke(); return true;
             case Keys.Control | Keys.C:

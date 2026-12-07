@@ -7,7 +7,7 @@ namespace InstantReplay.Tray;
 // What the on-video tools need to know about the picture and its caption.
 internal sealed partial class ClipPreview
 {
-    private OnVideoLayer? _onVideo;
+    private OnVideoLayer? _onVideo; internal OnVideoLayer? OnVideo => _onVideo;
     private double _filterWipe, _captionPlace = 1;
     private bool _lensOpen;
     private readonly WpfMedia.TranslateTransform _captionOffset = new();
