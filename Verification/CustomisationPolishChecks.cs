@@ -78,7 +78,7 @@ internal static class CustomisationPolishChecks
         await custom.ShowSectionAsync(0);
         {using var splash=new LaunchSplash();splash.Show(window);await Task.Delay(350);Require(splash.Visible,"Launch preview disappeared early");splash.Close();}
         var ready=0;using(var welcome=new LaunchSplash(()=>ready++))
-        {var clock=System.Diagnostics.Stopwatch.StartNew();welcome.Show(window);while(welcome.Visible&&clock.ElapsedMilliseconds<4000)await Task.Delay(20);Require(!welcome.Visible&&ready==1&&clock.ElapsedMilliseconds>=1450,"Welcome splash did not hand off once and close");}
+        {var clock=System.Diagnostics.Stopwatch.StartNew();welcome.Show(window);while(welcome.Visible&&clock.ElapsedMilliseconds<4000)await Task.Delay(20);Require(!welcome.Visible&&ready==1&&clock.ElapsedMilliseconds>=SplashTimeline.RevealTime*1000-20,"Welcome splash did not hand off once and close");}
         context.SetAppearance(context.Appearance with{Theme=original.Theme});ExportExamples(evidence);
         await NativeIndicators(context,evidence);
         await Page("Clips");

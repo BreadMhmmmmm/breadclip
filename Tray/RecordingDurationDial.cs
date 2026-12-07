@@ -34,12 +34,14 @@ internal sealed class RecordingDurationDial : GlassPanel
     }
     private bool Compact => Parent?.Parent is RecordingToolbar {Compact:true} || Width < UiScale.Px(155, 118);
     private int ButtonSize => Compact ? UiScale.Px(24, 24) : UiScale.Px(34, 24);
-    private int ButtonGap => Compact ? UiScale.Px(8, 5) : UiScale.Px(20, 9);
+    // A narrow card gives its spare width to the dial instead of the gaps.
+    private bool Narrow => !Compact && Width < UiScale.Px(250, 180);
+    private int ButtonGap => Compact ? UiScale.Px(8, 5) : Narrow ? UiScale.Px(8, 6) : UiScale.Px(20, 9);
     internal RectangleF RingBounds
     {
         get
         {
-            var sideSpace = ButtonSize + ButtonGap + UiScale.Px(14, 9);
+            var sideSpace = ButtonSize + ButtonGap + (Narrow ? UiScale.Px(2, 1) : UiScale.Px(14, 9));
             var maxD = Compact ? UiScale.Px(72, 54) : UiScale.Px(108, 74);
             var topReserve = Compact ? UiScale.Px(24, 18) : UiScale.Px(34, 24);
             var bottomReserve = Compact ? UiScale.Px(12, 8) : UiScale.Px(16, 11);

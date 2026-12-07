@@ -568,11 +568,19 @@ internal sealed class RecordingToolbar : GlassPanel
     {
         if (Compact) return true;
         if (width <= 1 || FindForm()?.WindowState == FormWindowState.Minimized) return false;
-        return width - Padding.Right - SidebarAllowance < UiScale.Px(900, 680);
+        return width - Padding.Right - SidebarAllowance < UiScale.Px(660, 560);
     }
+    // Six columns do not fit a narrow window, so the actions move below the four
+    // cards. The sidebar allowance keeps one layout while the sidebar moves.
+    private bool TwoRows(int width) => !StackSave(width) && width > 1 && FindForm()?.WindowState != FormWindowState.Minimized &&
+        width - Padding.Right - UiScale.DockInset * 2 - SidebarAllowance < UiScale.Px(1500, TallWindow ? 1100 : 900);
+    private bool TallWindow => (FindForm()?.ClientSize.Height ?? 0) >= UiScale.Px(1150, 900);
+    private static int ActionRowHeight => UiScale.Px(68, 54);
+    // A short window gives up the cards' spare height to make room for the second row.
+    private int TwoRowTileHeight => TallWindow ? UiScale.DockTileHeight : UiScale.Px(196, 160);
     internal Rectangle SettingsBounds => new(0,0,
-        Math.Max(1,StackSave(Width)?Width-Padding.Right:_saveActions.Left-UiScale.Px(ActionGap, 10)),
-        StackSave(Width)?CompactDockHeight:UiScale.DockTotalHeight);
+        Math.Max(1,StackSave(Width)||TwoRows(Width)?Width-Padding.Right:_saveActions.Left-UiScale.Px(ActionGap, 10)),
+        StackSave(Width)?CompactDockHeight:TwoRows(Width)?_settings[0].Bottom:UiScale.DockTotalHeight);
     internal void AlignRightInset(int rightInset)
     {
         rightInset=Math.Max(0,rightInset);
@@ -629,7 +637,7 @@ internal sealed class RecordingToolbar : GlassPanel
 
     internal Rectangle[] SidebarStrips(Control shell,int sidebarWidth)
     {
-        if(!Visible||FindForm()!=shell.FindForm()||StackSave(Width))return [];
+        if(!Visible||FindForm()!=shell.FindForm()||StackSave(Width)||TwoRows(Width))return [];
         Rectangle BoundsInShell(Control control) => shell.RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
         var deck=BoundsInShell(this);
         var save=BoundsInShell(_saveActions);
@@ -668,7 +676,7 @@ internal sealed class RecordingToolbar : GlassPanel
             new Rectangle(bounds.Left + (bounds.Width - width) / 2, bounds.Top, width, bounds.Height);
     }
 
-    private Font _stackMiniFont = UiScale.Font(7.5f, FontStyle.Bold, minPt: 6.25f);
+    private Font _stackMiniFont = UiScale.Font(8f, FontStyle.Bold, minPt: 6.5f);
     private Font _stackKeyFont = UiScale.Font(9.5f, FontStyle.Bold, minPt: 7.25f);
     private Font _stackApplyFont = UiScale.Font(10.5f, FontStyle.Bold, minPt: 8f);
 
@@ -681,7 +689,7 @@ internal sealed class RecordingToolbar : GlassPanel
         _largeActionFont = UiScale.Font(14f, FontStyle.Bold, minPt: 10.5f);
         _compactActionFont = UiScale.Font(11.5f, FontStyle.Bold, minPt: 9f);
         _controlTitle = UiScale.Font(17f, FontStyle.Bold, minPt: 12.5f);
-        _stackMiniFont = UiScale.Font(7.5f, FontStyle.Bold, minPt: 6.25f);
+        _stackMiniFont = UiScale.Font(8f, FontStyle.Bold, minPt: 6.5f);
         _stackKeyFont = UiScale.Font(9.5f, FontStyle.Bold, minPt: 7.25f);
         _stackApplyFont = UiScale.Font(10.5f, FontStyle.Bold, minPt: 8f);
         if (_apply is RoundedButton applyBtn) applyBtn.CornerRadius = (int)Math.Round(UiScale.Radius(15));
@@ -851,12 +859,13 @@ internal sealed class RecordingToolbar : GlassPanel
         var fullWidth = Math.Max(UiScale.Px(420, 320), available - inset * 2);
         var layoutWidth = Math.Max(UiScale.Px(420, 320), fullWidth - SidebarAllowance);
         var saveWidth = Math.Max(UiScale.Px(150, 114), (int)Math.Round((layoutWidth - gap * 4) * .20));
-        var stackWidth = Math.Clamp((int)Math.Round(layoutWidth * .095), UiScale.Px(116, 94), UiScale.Px(138, 116));
+        var stackWidth = Math.Clamp((int)Math.Round(layoutWidth * .095), UiScale.Px(116, 94), UiScale.Px(196, 132));
         var leftSpace = Math.Max(1, layoutWidth - saveWidth - stackWidth - gap * 5);
         var displayWidth = (int)Math.Round(leftSpace * .245);
         var qualityWidth = (int)Math.Round(leftSpace * .295);
         var fpsWidth = (int)Math.Round(leftSpace * .245);
         var durationWidth = Math.Max(UiScale.Px(150, 118), leftSpace - displayWidth - qualityWidth - fpsWidth);
+        var twoRows = TwoRows(width);
         if(place)
         {
             var headerY = UiScale.Px(8, 5);
@@ -898,6 +907,34 @@ internal sealed class RecordingToolbar : GlassPanel
                 _estimatePill = new Rectangle(0, estTop, railW, 34);
                 _settings[4].Bounds = _estimatePill;
             }
+            else if (twoRows)
+            {
+                var headerH = UiScale.DockHeaderHeight;
+                _record.SetBounds(inset, headerY, UiScale.Px(104, 78), headerH);
+                var top = headerY + headerH + gap;
+                var tileHeight = TwoRowTileHeight;
+                var tiles = fullWidth - gap * 3;
+                var x = inset;
+                foreach (var (tile, share) in _settings.Take(4).Zip(new[] { .24, .27, .245, .245 }))
+                {
+                    var tileWidth = ReferenceEquals(tile, _settings[3]) ? inset + fullWidth - x : (int)Math.Round(tiles * share);
+                    tile.SetBounds(x, top, tileWidth, tileHeight); x += tileWidth + gap;
+                }
+                // Line the actions up with the cards above; Save Clip takes the last two columns.
+                var actionTop = top + tileHeight + gap;
+                var actionHeight = ActionRowHeight;
+                var actions = _settings[2].Left - gap - inset - gap * 2;
+                var small = (int)(actions * .31); // The shortcut can hold four keys.
+                _focusIsland = new Rectangle(inset, actionTop, small, actionHeight);
+                _shortcutIsland = new Rectangle(inset + small + gap, actionTop, actions - small * 2, actionHeight);
+                _applyIsland = Rectangle.FromLTRB(_shortcutIsland.Right + gap, actionTop, _settings[1].Right, actionTop + actionHeight);
+                var cardPad = UiScale.Px(2, 1); var scPad = UiScale.Px(4, 2);
+                _gameFocus.Bounds = Rectangle.Inflate(_focusIsland, -cardPad, -cardPad);
+                _shortcut.Bounds = Rectangle.Inflate(_shortcutIsland, -scPad, -scPad);
+                _apply.Bounds = _applyIsland;
+                _saveActions.Bounds = Rectangle.FromLTRB(_settings[2].Left, actionTop, inset + fullWidth, actionTop + actionHeight);
+                RetargetEstimateWidth(EstimateWidth((RecordingEstimate)_settings[4], fullWidth), actionTop + actionHeight + gap, UiScale.DockEstPillHeight, inset);
+            }
             else
             {
                 var headerH = UiScale.DockHeaderHeight;
@@ -936,7 +973,8 @@ internal sealed class RecordingToolbar : GlassPanel
             }
             foreach(Control action in _saveActions.Controls)action.Font=compact?_compactActionFont:_largeActionFont;
         }
-        return new Size(width, compact ? CompactDockHeight : UiScale.DockTotalHeight);
+        return new Size(width, compact ? CompactDockHeight : twoRows
+            ? UiScale.DockTotalHeight - UiScale.DockTileHeight + TwoRowTileHeight + gap + ActionRowHeight : UiScale.DockTotalHeight);
     }
     public override Size GetPreferredSize(Size proposedSize)
     {
