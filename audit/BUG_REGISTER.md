@@ -65,7 +65,7 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-056 | P2 | Switching crop ratios made the picture smaller each time (user report) | Every ratio returns to its own size | Each ratio was cut from the previous crop | `VideoFraming.Largest`, `PreviewEditor.Framing` | `editor-gestures`: switching, repeating and undo |
 | BC-057 | P2 | Share to Discord seemed to do nothing on an edited clip (user report) | A sheet opens at once with progress and Cancel | The whole edit was rendered before any window opened; over two minutes in the user's case | `ShareSheet`, `CompressionDialog`, `TrayApplicationContext` | `share-sheet` |
 | BC-058 | P3 | The editing pane was choppy opening, closing and dragging (user report) | One picture drawn by the graphics card, with live video | Every control was laid out on every frame | `PaneStage`, `TimelineWorkspace` | `pane-motion`: median frame 4.2 ms, no flash or jump |
-| BC-059 | P2 | The window that draws the moving pane took keyboard focus. Found before release | Focus stays in the editor | `Form.TopMost` activates the window it is set on | `PaneStage.Level` | `sidebar` 4 of 4 at full rate (3 of 5 runs failed before); `pane-motion` fails if it returns |
+| BC-059 | P2 | The window that draws the moving pane took keyboard focus. Found before release | Focus stays in the editor | `Form.TopMost` activates the window it is set on | `PaneStage.Level` | `sidebar` 4 of 4 at full rate (4 of 5 runs failed before); `pane-motion` fails if it returns |
 
 ## Open
 
