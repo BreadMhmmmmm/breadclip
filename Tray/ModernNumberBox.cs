@@ -30,6 +30,8 @@ internal sealed class ModernNumberBox : NumericUpDown
         foreach(Control control in Controls)if(control is TextBox edit){edit.ForeColor=WindowTheme.Text;edit.BackColor=WindowTheme.Input;edit.Invalidate();}
         Invalidate();
     }
+    // NumericUpDown forces its height to the font height and discards a minimum height set from outside.
+    public override Size MinimumSize { get => new(base.MinimumSize.Width, 26); set => base.MinimumSize = value; }
     protected override void OnFontChanged(EventArgs e)
     {
         base.OnFontChanged(e);
@@ -100,6 +102,13 @@ internal sealed class ModernNumberBox : NumericUpDown
         protected override void WndProc(ref Message message)
         {
             base.WndProc(ref message);
+            // Scroll and transition snapshots print the control instead of painting it.
+            if (message.Msg is 0x317 or 0x318 && message.WParam != 0 && Control.FromHandle(Handle) is { } printed)
+            {
+                using var print = Graphics.FromHdc(message.WParam);
+                PaintSpinner(print, printed.ClientSize);
+                return;
+            }
             if (message.Msg != 0xF || Handle == 0) return;
             var owner = Control.FromHandle(Handle); if (owner is null) return;
             using var bitmap = new Bitmap(Math.Max(1, owner.Width), Math.Max(1, owner.Height), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);

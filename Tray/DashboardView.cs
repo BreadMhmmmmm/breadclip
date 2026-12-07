@@ -1459,7 +1459,7 @@ internal sealed class DashboardTile : Button
 
 
 
-    internal string ClipSummaryText=>$"{Value} videos · {Detail.Split('\n').Last()}";
+    internal string ClipSummaryText=>$"{Value} {(Value == "1" ? "clip" : "clips")} · {Detail.Split('\n').Last()}";
     private void DrawClips(Graphics g)
 
 
@@ -1632,7 +1632,7 @@ internal sealed class DashboardTile : Button
         }
 
         var footY = storageBounds.Top + 57;
-        TextAt(g, available ? $"{storage!.Files} clips · {DashboardView.SizeLabel(storage.ClipBytes)}" : "—", _summaryFooter,
+        TextAt(g, available ? $"{storage!.Files} {(storage.Files == 1 ? "clip" : "clips")} · {DashboardView.SizeLabel(storage.ClipBytes)}" : "—", _summaryFooter,
             new(left, footY, halfW, 22), WindowTheme.Text);
         var drivePct = available && storage!.TotalBytes > 0
             ? $"{Math.Round((storage.TotalBytes - storage.FreeBytes) * 100.0 / storage.TotalBytes):F0}% disk used"

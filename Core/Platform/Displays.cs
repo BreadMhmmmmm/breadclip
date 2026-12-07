@@ -6,6 +6,16 @@ internal sealed record Display(nint Handle, string Name, int Width, int Height, 
 {
     public int RefreshRate { get; init; }
     public string FriendlyName {get;init;}="";
+    // The number keeps two identical monitors distinguishable.
+    internal string Label
+    {
+        get
+        {
+            var number = new string(Name.Where(char.IsAsciiDigit).ToArray());
+            var model = string.IsNullOrWhiteSpace(FriendlyName) ? "" : $" · {FriendlyName}";
+            return $"Display {number}".TrimEnd() + $"{model} · {Width}×{Height}";
+        }
+    }
 }
 
 internal static class Displays

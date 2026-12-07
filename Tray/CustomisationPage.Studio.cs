@@ -339,6 +339,8 @@ internal sealed class CustomisationPage : GlassPanel
             var spotlightH = available > 200 && totalPreferred > 0
                 ? Math.Clamp((int)Math.Round(available * 0.56), UiScale.Px(260, 200), UiScale.Px(460, 340))
                 : spotlight.Height;
+            // Short windows shrink the mascot first so the placement controls stay reachable.
+            if (available > 200) spotlightH = Math.Min(spotlightH, Math.Max(180, available - UiScale.Px(220, 170)));
             var placementH = available > 200
                 ? Math.Clamp(available - spotlightH, UiScale.Px(200, 160), UiScale.Px(370, 260))
                 : placementCard.Height;

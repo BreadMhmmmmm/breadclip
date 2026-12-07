@@ -184,6 +184,9 @@ internal sealed class FormSection : GlassPanel
                 foreach(var label in Rows.Controls.OfType<Label>())
                     if(Rows.GetColumnSpan(label)==2)label.MaximumSize=new Size(Math.Max(1,contentWidth-Rows.Padding.Horizontal-label.Margin.Horizontal),0);
                 var col1Pct = Rows.ColumnStyles.Count >= 2 ? Rows.ColumnStyles[1].Width / 100f : 0.64f;
+                foreach(var value in Rows.Controls.OfType<Label>())
+                    if(value.AutoSize&&Rows.GetColumn(value)==1&&Rows.GetColumnSpan(value)==1)
+                        value.MaximumSize=new Size(Math.Max(1,(int)((contentWidth-Rows.Padding.Horizontal)*col1Pct)-value.Margin.Horizontal),0);
                 foreach(Control child in Rows.Controls)
                 {
                     if(Rows.GetColumnSpan(child)==2 && child is FlowLayoutPanel flow)

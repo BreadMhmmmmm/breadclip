@@ -522,7 +522,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
             }
             foreach (var display in displays)
             {
-                var item = new ToolStripMenuItem($"{display.Name} ({display.Width}×{display.Height})")
+                var item = new ToolStripMenuItem(display.Label)
                 {
                     Checked = SelectedDisplays.Count == 1 && SelectedDisplays.Any(selected => selected.Handle == display.Handle)
                 };

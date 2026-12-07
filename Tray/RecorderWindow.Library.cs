@@ -274,7 +274,7 @@ internal sealed partial class RecorderWindow
         }
         _selectClips.Enabled = _selectAllClips.Enabled = _selectNonEdited.Enabled = !_deletingClips;
         _clearClipSelection.Enabled = _deleteClips.Enabled = !_deletingClips && count > 0;
-        _libraryStatus.Text = $"{_gallery.Clips.Count} clips · {_gallery.Clips.Sum(clip => clip.Bytes) / 1_000_000.0:F1} MB" +
+        _libraryStatus.Text = $"{_gallery.Clips.Count} {(_gallery.Clips.Count == 1 ? "clip" : "clips")} · {_gallery.Clips.Sum(clip => clip.Bytes) / 1_000_000.0:F1} MB" +
             (_gallery.SelectionMode ? $" \u00b7 {count} selected in current results" : _sort.SelectedIndex is 3 or 4 && _gallery.GroupByDate?" \u00b7 size within dates":"");
     }
 

@@ -97,7 +97,7 @@ internal sealed partial class RecorderWindow
         var automatic = new ModernCheckBox
         {
             Text = "Check for updates when Bread Clip opens",
-            SettingRowStyle = true, IconGlyph = "\uE895",
+            SettingRowStyle = true, IconGlyph = "\uE72C",
             Description = "Automatically check GitHub releases on launch.",
             AutoSize = false, Width = 520, Height = 64, Anchor = AnchorStyles.Left | AnchorStyles.Top, Margin = new Padding(0, 8, 0, 8),
             Name = "AutomaticUpdates", Checked = _updatePrefs.CheckAutomatically

@@ -1238,7 +1238,8 @@ internal sealed partial class RecorderWindow : Form
 		catch (Exception ex)
 		{
 			windowsStartup.Enabled = false;
-			startupFeedback.Text = ex.Message;
+			_context.ReportUiError("windows_startup_check_failed", ex);
+			startupFeedback.Text = "Windows startup could not be checked. Restart Bread Clip to try again.";
 		}
 		windowsStartup.CheckedChanged += (object? _, EventArgs _) =>
 		{
@@ -1371,12 +1372,11 @@ internal sealed partial class RecorderWindow : Form
 			Margin = new Padding(0, 4, 0, 6)
 		};
 		captureProfile.Full(_captureProfileSummary);
-		captureProfile.Note("Capture setup and Gaming Mode sit side-by-side on wide screens and stack cleanly in condensed windows.");
 		UpdateLiveProfileSummary();
 
 		FormSection audio = new FormSection("Sources & levels", "\ue767");
 		audio.Full(_microphone);
-		audio.Add("Gameplay / other apps", Level(_gameVolume), "\ue767");
+		audio.Add("Game and apps", Level(_gameVolume), "\ue767");
 		audio.Add("My microphone", Level(_micVolume), "\ue720");
 		audio.Add("Discord", Level(_discordVolume), "\ue95e");
 		audio.Add("Discord connection", _discordState, "\ue95e");
@@ -1469,7 +1469,7 @@ internal sealed partial class RecorderWindow : Form
 		{
 			if (args.ListItem is Display display)
 			{
-				args.Value = $"{display.Name} ({display.Width}×{display.Height})";
+				args.Value = display.Label;
 			}
 		};
 		_display.SelectedIndexChanged += async (object? _, EventArgs _) =>
@@ -1530,12 +1530,28 @@ internal sealed partial class RecorderWindow : Form
 					syncing = false;
 				}
 			};
-			return Row(slider, number, new GlassLabel
+			// The slider absorbs narrow columns so the value is never cut off.
+			GlassLayout row = new GlassLayout
 			{
-				Text = "%",
+				Name = "AudioLevelRow",
+				ColumnCount = 3,
+				RowCount = 1,
 				AutoSize = true,
-				Margin = new Padding(6, 10, 0, 0)
-			});
+				AutoSizeMode = AutoSizeMode.GrowAndShrink,
+				Anchor = AnchorStyles.Left | AnchorStyles.Right,
+				Margin = Padding.Empty
+			};
+			row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+			row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+			row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+			row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+			slider.MinimumSize = new Size(60, 0);
+			slider.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+			number.Anchor = AnchorStyles.None;
+			row.Controls.Add(slider, 0, 0);
+			row.Controls.Add(number, 1, 0);
+			row.Controls.Add(new GlassLabel { Text = "%", AutoSize = true, Anchor = AnchorStyles.None, Margin = new Padding(4, 0, 0, 0) }, 2, 0);
+			return row;
 		}
 	}
 

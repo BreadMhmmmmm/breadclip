@@ -1,0 +1,40 @@
+# Bug register
+
+Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
+"Scan" means the isolated UI scanner; its sizes are simulated client sizes, not real Windows scaling.
+
+## Fixed
+
+| ID | Sev | Reproduce / actual | Expected | Root cause | Files | Evidence |
+|---|---|---|---|---|---|---|
+| BC-001 | P1 | Microphone drops out while recording; it stays missing until restart | Reconnects and tells the user | Capture ended on device loss with no retry | `WasapiPcmBuffer`, `RollingRecorder`, `RollingSession`, `TrayApplicationContext` | `microphone-reconnect-smoke`, injected fault. Physical unplug untested |
+| BC-002 | P2 | `recorder.jsonl` grew to 489 MB | Bounded log | No rotation | `RotatingLogWriter` | Default suite check |
+| BC-003 | P3 | Test profiles wrote to the real thumbnail cache | Isolated | Fixed path | `RecorderWindow` | Default suite check |
+| BC-004 | P2 | Settings > Audio at 1366 wide or less: level value and % cut off | Fully visible | Fixed-width slider in a non-wrapping row | `RecorderWindow` | Scan, before/after images |
+| BC-005 | P2 | Settings and Customisation pages show an unnecessary horizontal scrollbar with a white corner | Vertical only | Native scrollbar style left set after WinForms marked it hidden | `PreferencePages` | Scan: 14 without the fix, 0 with it |
+| BC-006 | P2 | Number boxes 16 px tall and above their sliders | 26 px, aligned | NumericUpDown forces text height | `ModernNumberBox` | Small targets 58 to 6 |
+| BC-007 | P3 | Number box arrows turn white in snapshots | Themed | Custom paint ignored print messages | `ModernNumberBox` | Before/after images |
+| BC-008 | P2 | Indicator placement controls cut off at 1366x720 | Reachable | Mascot kept its full height | `CustomisationPage.Studio` | Before/after images |
+| BC-009 | P3 | Microphone shown as scissors | Microphone | Wrong glyph mapping | `AppIcons` | Before/after images |
+| BC-010 | P2 | Raw "process cannot access the file" under Windows startup on a new profile | Plain message, or no error | Log opened without write sharing; exception text shown | `WindowsStorage`, `RecorderWindow` | Before/after images |
+| BC-011 | P3 | Monitor shown as `\.\DISPLAY1` | Number, model, size | Device name used as label | `Displays`, `RecorderWindow`, `TrayApplicationContext` | Image (Settings); tray menu by code only |
+| BC-012 | P4 | "1 clips", "1 videos" | Singular | Fixed plural | `DashboardView`, `RecorderWindow.Library` | Code only |
+| BC-013 | P4 | Blank icon on an update toggle | Icon | Unmapped glyph | `RecorderWindow.Updates` | After image |
+| BC-014 | P4 | Developer layout note in Capture profile | Removed | Left-over text | `RecorderWindow` | After image |
+| BC-015 | P3 | Discord status cut off in narrow columns | Wraps | No maximum width | `WorkspaceControls` | Before/after images |
+
+## Open
+
+| ID | Sev | Issue | Notes |
+|---|---|---|---|
+| BC-016 | P1 | Losing the gameplay playback device can fault recording and discard replay history | From code reading; not reproduced. Applies when process loopback is not used |
+| BC-017 | P2 | Display interruption clears replay history; recovery usually 5-7 s, once 37 s | From the user's log |
+| BC-018 | P4 | `design/motion.md` durations disagree with `MotionTokens.cs` | |
+| BC-019 | P2 | Minimum window 1094x939 is taller than a 720p/768p work area | Real behaviour unverified |
+| BC-020 | P3 | `TileMonitor2`, `RecordingPresetHigh` as small as 17 px wide on Home/Clips | 6 scan results |
+| BC-021 | P2 | Editor tools area only about 190-250 px tall in small windows | Covered by the pane redesign |
+| BC-022 | P3 | First window takes 10-15 s in the scanner | Not measured in a packaged build; may be harness-only |
+| BC-023 | P3 | `SidebarMotionChecks` timeout/settle failure | Already in HANDOFF |
+| BC-024 | P2 | 240 FPS delivers about 150-175 | Already in HANDOFF |
+| BC-025 | P2 | 5,000-clip library is slow | Already in HANDOFF |
+| BC-026 | P4 | "Excluded games" uses a plain native text box and a captions icon | Covered by the Settings concepts |

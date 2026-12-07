@@ -284,14 +284,14 @@ internal static class AppIcons
                 case '\uE8A0': Rect(3,4,18,16); using (var pip = new SolidBrush(Color.FromArgb(75,color))) g.FillRectangle(pip,12,11,7,6); Rect(12,11,7,6,1); break;
                 case '\uE72E': Rect(5,10,14,11,2);g.DrawArc(pen,7,2,10,14,180,180);Line(7,9,7,6);Line(17,9,17,6);Circle(11,14,2);Line(12,16,12,18);break;
                 case '\uE72D': Line(4,14,4,21,20,21,20,14); Line(12,16,12,3,7,8); Line(12,3,17,8); break;
-                case '\uE720': case '\uE8C6': Circle(3,15,5); Circle(15,15,5); Line(7,16,18,3); Line(17,16,6,3); break;
+                case '\uE8C6': Circle(3,15,5); Circle(15,15,5); Line(7,16,18,3); Line(17,16,6,3); break;
                 case '\uE70F': Line(4,16,16,4,20,8,8,20,3,21,4,16,8,20); break;
                 case '\uE74D': Line(3,6,21,6); Line(6,6,7,21,17,21,18,6); Line(9,6,9,3,15,3,15,6); Line(10,10,10,17); Line(14,10,14,17); break;
                 case '\uE7A7': Line(9,5,3,11,9,17);g.DrawBezier(pen,3,11,20,7,22,14,20,20);break;
                 case '\uE7A6': Line(15,5,21,11,15,17);g.DrawBezier(pen,21,11,4,7,2,14,4,20);break;
                 case '\uE75C': Line(4,13,14,3,22,11,12,21,8,21,4,17,4,13);Line(9,8,17,16);Line(12,21,22,21);break;
                 case '\uE740': case '\uE73F': case '\uE95B': Line(4,9,4,3,10,3); Line(14,3,20,3,20,9); Line(20,15,20,21,14,21); Line(10,21,4,21,4,15); break;
-                case '\uE1D6': case '\uE7F3': Rect(9,3,6,12,3); g.DrawArc(pen,6,7,12,12,0,180); Line(12,19,12,22,8,22,16,22); break;
+                case '\uE1D6': case '\uE720': case '\uE7F3': Rect(9,3,6,12,3); g.DrawArc(pen,6,7,12,12,0,180); Line(12,19,12,22,8,22,16,22); break;
                 case '\uE767': Line(3,9,7,9,13,4,13,20,7,15,3,15,3,9); g.DrawArc(pen,12,7,7,10,-70,140); break;
                 case '\uE74F': Line(3,9,7,9,13,4,13,20,7,15,3,15,3,9); Line(17,9,22,15); Line(22,9,17,15); break;
                 case '\uE968': Rect(3,5,18,15); Circle(17,15,1); Line(5,13,19,13); break;

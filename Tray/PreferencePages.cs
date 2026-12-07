@@ -252,6 +252,8 @@ internal sealed class PreferenceViewport : SmoothPanel, IMessageFilter
         return true;
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetWindowLong(nint window, int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowScrollBar(nint window, int bar, bool show);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern nint WindowFromPoint(Point point);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsChild(nint parent, nint child);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ScreenToClient(nint window, ref Point point);
@@ -306,8 +308,9 @@ internal sealed class PreferenceViewport : SmoothPanel, IMessageFilter
         {
             // Reserve one stable gutter before wrapping preset rows. A scrollbar
             // appearing/disappearing must not change their column count mid-scroll.
-            var outer=ClientSize.Width+(VerticalScroll.Visible?SystemInformation.VerticalScrollBarWidth:0);
-            var width=Math.Max(240,outer-Padding.Horizontal-SystemInformation.VerticalScrollBarWidth);
+            // Control width is independent of scrollbar state, which can be stale mid-layout
+            // and would leave a horizontal scrollbar behind.
+            var width=Math.Max(240,Width-Padding.Horizontal-SystemInformation.VerticalScrollBarWidth);
             if (_stack.Width != width) _stack.Width = width;
             var offset = AutoScrollPosition;
             var position = new Point(offset.X + Padding.Left, offset.Y + Padding.Top);
@@ -318,6 +321,9 @@ internal sealed class PreferenceViewport : SmoothPanel, IMessageFilter
             // bounds, not the previous width retained across a page resize.
             base.OnLayout(e);
             _stack.Location=new(AutoScrollPosition.X+Padding.Left,AutoScrollPosition.Y+Padding.Top);
+            // These pages only scroll vertically. A resize can leave the native horizontal
+            // bar on the window after WinForms has already marked it hidden.
+            if(IsHandleCreated&&!HScroll&&(GetWindowLong(Handle,-16)&0x100000)!=0)ShowScrollBar(Handle,0,false);
         }
         finally{_arranging=false;}
     }

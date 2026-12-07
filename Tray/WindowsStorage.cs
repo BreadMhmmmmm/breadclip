@@ -27,7 +27,7 @@ internal static class WindowsStorage
     // Resolve the opened file itself before passing its name to another app.
     internal static string ResolveFile(string path)
     {
-        using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return ResolvePath(handle);
     }
 
