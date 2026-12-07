@@ -20,7 +20,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
     private string _clipsDirectory;
     private string? _storageStartupError;
     private readonly string _preferencesPath;
-    private readonly StreamWriter _logWriter;
+    private readonly RotatingLogWriter _logWriter;
     private readonly JsonLog _log;
     private readonly ContextMenuStrip _menu;
     private readonly NotifyIcon _icon;
@@ -73,8 +73,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         Directory.CreateDirectory(appDirectory);
         appDirectory = WindowsStorage.ResolveDirectory(appDirectory);
         Captions = new LocalCaptionService(appDirectory);
-        _logWriter = new StreamWriter(new FileStream(Path.Combine(appDirectory, "recorder.jsonl"),
-            FileMode.Append, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
+        _logWriter = new RotatingLogWriter(Path.Combine(appDirectory, "recorder.jsonl"));
         _log = new JsonLog(_logWriter);
         _preferencesPath = Path.Combine(appDirectory, "settings.json");
         _audioMixSave.Tick += (_, _) => CommitAudioMix();
@@ -803,7 +802,31 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
     private async Task WatchMicrophoneAsync(RollingSession session, CancellationToken cancel)
     {
         if (!session.CapturesMicrophone || session.MicrophoneFailure is not { } failure) return;
-        try { await failure.WaitAsync(cancel); }
+        try
+        {
+            Exception? reported = null;
+            while (session.MicrophoneAvailabilityChanged is { } changed)
+            {
+                var interruption = session.MicrophoneInterruption;
+                if (!ReferenceEquals(interruption, reported))
+                {
+                    if (cancel.IsCancellationRequested || _exiting || !ReferenceEquals(_session, session)) return;
+                    if (interruption is not null)
+                    {
+                        RecordError(interruption);
+                        Notify("Microphone disconnected", "Video is still recording. Your microphone will reconnect automatically.", ToolTipIcon.Warning);
+                    }
+                    else
+                    {
+                        ClearError();
+                        Notify("Microphone reconnected", $"Recording {session.MicrophoneDevice} again.", ToolTipIcon.Info);
+                    }
+                    reported = interruption;
+                    UpdateMenuState();
+                }
+                if (await Task.WhenAny(failure, changed).WaitAsync(cancel) == failure) await failure;
+            }
+        }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
         catch (Exception error)
         {

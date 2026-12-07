@@ -602,6 +602,12 @@ if (args.Length == 1 && args[0].Equals("process-audio-smoke", StringComparison.O
     catch (Exception error) { Console.Error.WriteLine($"FAIL process audio smoke: {error}"); return 1; }
 }
 
+if (args.Length == 1 && args[0] == "microphone-reconnect-smoke")
+{
+    try { await AuditReliabilityChecks.MicrophoneReconnectAsync(); return 0; }
+    catch (Exception error) { Console.Error.WriteLine($"FAIL microphone reconnect: {error}"); return 1; }
+}
+
 if (args.Length == 2 && args[0].Equals("microphone-smoke", StringComparison.OrdinalIgnoreCase))
 {
     try { await MicrophoneSmoke.RunAsync(args[1]); return 0; }
@@ -716,6 +722,8 @@ var checks = new (string Name, Action Run)[]
     ("clip library excludes incomplete files and sorts saved metadata newest first", ClipLibraryChecks.Listing),
     ("clip rename preserves content and never overwrites an existing clip", ClipLibraryChecks.Renaming),
     ("clip operations reject paths outside the library and invalid names", ClipLibraryChecks.Bounds),
+    ("recorder log stays bounded, keeps entry order and survives a locked file", AuditReliabilityChecks.LogRotation),
+    ("only genuine audio device loss triggers microphone reconnection", AuditReliabilityChecks.DeviceLoss),
     ("error logs preserve wrapped native HRESULTs, cause stacks and aggregate failures", JsonLogChecks.ErrorCauses),
     ("recording keeps MF work queues alive through stop and releases its reference exactly once", MediaFoundationLifetimeChecks.RecordingScope),
     ("GPU reset classification requires native device loss and recorder failure", DeviceLossSmoke.ClassificationChecks),

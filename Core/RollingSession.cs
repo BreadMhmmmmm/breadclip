@@ -48,6 +48,8 @@ internal sealed class RollingSession : IAsyncDisposable
     public string EncoderDescription => _recorder.EncoderDescription;
     public bool CapturesAudio => _recorder.CapturesAudio;
     internal Task? MicrophoneFailure => _recorder.MicrophoneFailure;
+    internal Task? MicrophoneAvailabilityChanged => _recorder.MicrophoneAvailabilityChanged;
+    internal Exception? MicrophoneInterruption => _recorder.MicrophoneInterruption;
     public bool CapturesMicrophone => _recorder.CapturesMicrophone;
     public string? MicrophoneDevice => _recorder.MicrophoneDevice;
     public string? MicrophoneError => _recorder.MicrophoneError;

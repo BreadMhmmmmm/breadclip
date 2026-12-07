@@ -62,7 +62,7 @@ internal sealed partial class RecorderWindow : Form
 	private readonly ClipHoverPreview _hoverPreview;
 
 
-	private readonly ClipThumbnailCache _thumbnailCache = new ClipThumbnailCache();
+	private readonly ClipThumbnailCache _thumbnailCache;
 
 
 	private readonly ClipPreview _preview = new ClipPreview();
@@ -474,6 +474,7 @@ internal sealed partial class RecorderWindow : Form
 		Stopwatch startupClock = Stopwatch.StartNew();
 		_context = context;
 		_library = new ClipLibrary(context.ClipsDirectory);
+		_thumbnailCache = new ClipThumbnailCache(Path.Combine(context.AppDirectory, "Thumbnails"));
 		StartupStage("customisation");
 		_hoverPreview = new ClipHoverPreview(context.ReportUiError);
 		_dashboard = new DashboardView(context.ReportUiError, _hoverPreview, _thumbnailCache);

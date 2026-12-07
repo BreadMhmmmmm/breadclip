@@ -18,14 +18,22 @@ internal sealed class WasapiPcmBuffer : IAsyncDisposable
     private readonly JsonLog _log;
     private readonly AudioSegmentBuffer _buffer;
     private readonly WaveFormat _inputFormat;
-    private readonly MMDeviceEnumerator? _enumerator;
-    private readonly MMDevice? _device;
+    private MMDeviceEnumerator? _enumerator;
+    private MMDevice? _device;
     private readonly Process? _process;
-    private readonly string _deviceName;
+    private string _deviceName;
+    private readonly string? _deviceId;
+    private WaveFormat? _mixFormat;
     private readonly bool _microphone;
-    private readonly AudioPacketClock? _microphoneClock;
-    private readonly AudioClient _audioClient;
-    private readonly AudioCaptureClient _audioCapture;
+    private AudioPacketClock? _microphoneClock;
+    private AudioClient _audioClient;
+    private AudioCaptureClient _audioCapture;
+    private bool _clientLost;
+    private bool _convertedStream;
+    private long _convertedPosition;
+    private Exception? _interruption;
+    private TaskCompletionSource _availabilityChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal static readonly TimeSpan ReconnectInterval = TimeSpan.FromSeconds(2);
     private readonly EventWaitHandle _captureEvent;
     private readonly Channel<Work> _work = Channel.CreateBounded<Work>(new BoundedChannelOptions(128)
     {
@@ -45,8 +53,15 @@ internal sealed class WasapiPcmBuffer : IAsyncDisposable
     private long _peakAt;
 
     public AudioPcmFormat Format { get; }
-    public string DeviceName => _deviceName;
+    public string DeviceName => Volatile.Read(ref _deviceName);
     public Task Failure => _failure.Task;
+    // A disconnected microphone is an interruption, not a failure: the stream
+    // reopens in place so its earlier audio stays in the same replay buffer.
+    internal Exception? Interruption => Volatile.Read(ref _interruption);
+    // Completes at the next disconnect or reconnect. Read it before the state.
+    internal Task AvailabilityChanged => Volatile.Read(ref _availabilityChanged).Task;
+    // Verification only: a returned error replaces the next device call.
+    internal Func<Exception?>? FaultInjection { get; set; }
     internal void SetRetention(TimeSpan retention) => _buffer.SetRetention(retention);
     public float Level => Environment.TickCount64 - Volatile.Read(ref _peakAt) < 250 ? Volatile.Read(ref _peak) : 0;
 
@@ -57,6 +72,7 @@ internal sealed class WasapiPcmBuffer : IAsyncDisposable
         _clock = clock;
         _log = log;
         _microphone = microphone;
+        _deviceId = deviceId;
 
         // Process-loopback clients expose their services in the MTA. Keep native
         // initialization there even when the recorder is started by the STA UI.
@@ -125,6 +141,7 @@ internal sealed class WasapiPcmBuffer : IAsyncDisposable
                     audioClient = device.AudioClient;
                     mixFormat = audioClient.MixFormat;
                 }
+                _mixFormat = mixFormat;
                 var inputFormat = mixFormat is WaveFormatExtensible extensible
                     ? extensible.ToStandardWaveFormat()
                     : mixFormat;
@@ -204,7 +221,15 @@ internal sealed class WasapiPcmBuffer : IAsyncDisposable
             while (true)
             {
                 _captureEvent.WaitOne(TimeSpan.FromSeconds(1));
-                ReadAvailablePackets();
+                try
+                {
+                    if (FaultInjection?.Invoke() is { } injected) throw injected;
+                    ReadAvailablePackets();
+                }
+                catch (Exception error) when (_microphone && IsDeviceLoss(error))
+                {
+                    if (!WaitForMicrophone(error)) break;
+                }
                 if (Volatile.Read(ref _stopRequested) != 0) break;
             }
         }
@@ -215,13 +240,92 @@ internal sealed class WasapiPcmBuffer : IAsyncDisposable
         }
         finally
         {
-            try { _audioClient.Stop(); }
+            try { if (!_clientLost) _audioClient.Stop(); }
             catch (Exception ex)
             {
                 _failure.TrySetException(ex);
                 _log.Error("audio_capture_stop_failed", ex);
             }
             _work.Writer.TryComplete();
+        }
+    }
+
+    internal static bool IsDeviceLoss(Exception error) => error is COMException && unchecked((uint)error.HResult) is
+        0x88890004 or  // AUDCLNT_E_DEVICE_INVALIDATED: unplugged, disabled or reformatted
+        0x88890010 or  // AUDCLNT_E_SERVICE_NOT_RUNNING
+        0x88890026;    // AUDCLNT_E_RESOURCES_INVALIDATED
+
+    // Runs on the capture thread. Polling exists only while the input is missing.
+    private bool WaitForMicrophone(Exception error)
+    {
+        _clientLost = true;
+        _log.Error("microphone_interrupted", error);
+        SetInterruption(new IOException($"Microphone '{DeviceName}' disconnected. Video is still recording and Bread Clip will reconnect it automatically.", error));
+        while (Volatile.Read(ref _stopRequested) == 0)
+        {
+            if (TryReopenMicrophone())
+            {
+                _log.Info("microphone_reconnected", new { device = DeviceName, converted = _convertedStream });
+                SetInterruption(null);
+                return true;
+            }
+            // StopAsync sets this event, so shutdown never waits for the interval.
+            _captureEvent.WaitOne(ReconnectInterval);
+        }
+        return false;
+    }
+
+    private void SetInterruption(Exception? error)
+    {
+        Volatile.Write(ref _interruption, error);
+        Interlocked.Exchange(ref _availabilityChanged, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+    }
+
+    private bool TryReopenMicrophone()
+    {
+        MMDeviceEnumerator? enumerator = null;
+        MMDevice? device = null;
+        AudioClient? client = null;
+        AudioCaptureClient? capture = null;
+        try
+        {
+            if (FaultInjection?.Invoke() is { } injected) throw injected;
+            enumerator = new MMDeviceEnumerator();
+            // Only the chosen input (or the Windows default, when that is the
+            // setting) may reopen. Never record a microphone nobody selected.
+            device = _deviceId is null ? enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications) : enumerator.GetDevice(_deviceId);
+            if (device.State != DeviceState.Active) throw new IOException("The microphone is not active yet.");
+            var name = device.FriendlyName;
+            client = device.AudioClient;
+            var mix = client.MixFormat;
+            var current = mix is WaveFormatExtensible extensible ? extensible.ToStandardWaveFormat() : mix;
+            var converted = current.SampleRate != _inputFormat.SampleRate || current.Channels != _inputFormat.Channels ||
+                current.BitsPerSample != _inputFormat.BitsPerSample || current.Encoding != _inputFormat.Encoding;
+            // The buffer keeps one PCM format. Windows converts a device that
+            // returns with another one (AUTOCONVERTPCM | SRC_DEFAULT_QUALITY).
+            client.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.EventCallback |
+                (converted ? unchecked((AudioClientStreamFlags)0x88000000) : 0), 1_000_000, 0, _mixFormat!, Guid.Empty);
+            client.SetEventHandle(_captureEvent.SafeWaitHandle.DangerousGetHandle());
+            capture = client.AudioCaptureClient;
+            client.Start();
+
+            var (oldCapture, oldClient, oldDevice, oldEnumerator) = (_audioCapture, _audioClient, _device, _enumerator);
+            (_audioCapture, _audioClient, _device, _enumerator) = (capture, client, device, enumerator);
+            // A new stream restarts its sample counter, so it needs a new anchor.
+            _microphoneClock = new AudioPacketClock(Format.SampleRate);
+            _convertedStream = converted;
+            _convertedPosition = 0;
+            _clientLost = false;
+            Volatile.Write(ref _deviceName, name);
+            foreach (var stale in new IDisposable?[] { oldCapture, oldClient, oldDevice, oldEnumerator })
+                try { stale?.Dispose(); } catch (Exception error) { _log.Error("microphone_release_failed", error); }
+            return true;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            foreach (var partial in new IDisposable?[] { capture, client, device, enumerator })
+                try { partial?.Dispose(); } catch { }
+            return false;
         }
     }
 
@@ -251,6 +355,12 @@ internal sealed class WasapiPcmBuffer : IAsyncDisposable
                 var start = (flags & AudioClientBufferFlags.TimestampError) != 0
                     ? CallbackTimestamp(duration)
                     : _clock.FromSystemRelativeTime(TimeSpan.FromTicks(qpcPosition));
+                if (_convertedStream)
+                {
+                    // Device positions count unconverted frames; count delivered ones.
+                    devicePosition = _convertedPosition;
+                    _convertedPosition += frameCount;
+                }
                 if (_microphoneClock is not null)
                     start = _microphoneClock.Timestamp(devicePosition, frameCount, start,
                         (flags & AudioClientBufferFlags.DataDiscontinuity) != 0);
