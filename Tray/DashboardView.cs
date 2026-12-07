@@ -71,7 +71,7 @@ internal sealed partial class DashboardView : SmoothPanel
         get { var p = base.CreateParams; p.ExStyle &= ~0x02000000; return p; }
     }
 
-    private readonly DashboardTile _clips = new("Saved clips", "\uE8A5", DashboardTile.Kind.Clips) { Name = "DashboardClips" };
+    private readonly DashboardTile _clips = new("Recent clips", "\uE8A5", DashboardTile.Kind.Clips) { Name = "DashboardClips" };
 
 
 
@@ -444,9 +444,14 @@ internal sealed partial class DashboardView : SmoothPanel
 
 
         var d=_cpu.SummaryDensity;int P(int value)=>(int)Math.Round(value*d);
-        _performancePopout.SetBounds(_cpu.Width-P(40),P(18),P(30),P(28));
-        _storage.SetBounds(_cpu.Width-P(82),P(18),P(30),P(28));
-        _changeFolder.SetBounds(_cpu.Width-P(124),P(18),P(30),P(28));
+        var btnW = Math.Max(24, P(30));
+        var btnH = Math.Max(24, P(28));
+        var btnY = P(18);
+        var gap = Math.Max(6, P(12));
+        var rightEdge = _cpu.Width - P(10);
+        _performancePopout.SetBounds(rightEdge - btnW, btnY, btnW, btnH);
+        _storage.SetBounds(_performancePopout.Left - gap - btnW, btnY, btnW, btnH);
+        _changeFolder.SetBounds(_storage.Left - gap - btnW, btnY, btnW, btnH);
         _changeFolder.BringToFront();
 
 
@@ -645,11 +650,10 @@ internal sealed partial class DashboardView : SmoothPanel
 
         {
 
-            await Task.WhenAll(_systemSpecsJob, RefreshAudioDevicesAsync(), _cpu.PrepareGameIconAsync());
+            await Task.WhenAll(_systemSpecsJob, RefreshAudioDevicesAsync(), _cpu.PrepareGameIconAsync(),
+                _savedClips.PrepareVisibleThumbnailsAsync(waitForCompletion: true));
 
             if (_stopping || IsDisposed) return;
-
-            await _savedClips.PrepareVisibleThumbnailsAsync(waitForCompletion: true);
 
             Update();
 

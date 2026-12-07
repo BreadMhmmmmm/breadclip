@@ -94,9 +94,30 @@ internal sealed partial class RecorderWindow
             actionRow.Controls.Add(btn);
         }
 
-        var automatic = new ModernCheckBox { Text = "Check for updates when Bread Clip opens", AutoSize = true, Name = "AutomaticUpdates", Checked = _updatePrefs.CheckAutomatically };
-        var autoDownload = new ModernCheckBox { Text = "Download updates automatically in the background", AutoSize = true, Name = "AutoDownloadUpdates", Checked = _updatePrefs.AutoDownload };
-        var pauseInGame = new ModernCheckBox { Text = "Pause update downloads and popups while gaming", AutoSize = true, Name = "PauseUpdatesInGame", Checked = _updatePrefs.PauseDuringGameplay };
+        var automatic = new ModernCheckBox
+        {
+            Text = "Check for updates when Bread Clip opens",
+            SettingRowStyle = true, IconGlyph = "\uE895",
+            Description = "Automatically check GitHub releases on launch.",
+            AutoSize = false, Width = 520, Height = 64, Anchor = AnchorStyles.Left | AnchorStyles.Top, Margin = new Padding(0, 8, 0, 8),
+            Name = "AutomaticUpdates", Checked = _updatePrefs.CheckAutomatically
+        };
+        var autoDownload = new ModernCheckBox
+        {
+            Text = "Download updates automatically in the background",
+            SettingRowStyle = true, IconGlyph = AppIcons.SaveReplay,
+            Description = "Stage verified update packages quietly in the background.",
+            AutoSize = false, Width = 520, Height = 64, Anchor = AnchorStyles.Left | AnchorStyles.Top, Margin = new Padding(0, 0, 0, 8),
+            Name = "AutoDownloadUpdates", Checked = _updatePrefs.AutoDownload
+        };
+        var pauseInGame = new ModernCheckBox
+        {
+            Text = "Pause update downloads and popups while gaming",
+            SettingRowStyle = true, IconGlyph = "\uE7FC",
+            Description = "Pause downloads while fullscreen gameplay is detected.",
+            AutoSize = false, Width = 520, Height = 64, Anchor = AnchorStyles.Left | AnchorStyles.Top, Margin = new Padding(0, 0, 0, 8),
+            Name = "PauseUpdatesInGame", Checked = _updatePrefs.PauseDuringGameplay
+        };
 
         var channelCombo = new ModernComboBox { Name = "UpdateChannelSelector", DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
         channelCombo.Items.AddRange(["Preview (Early access)", "Stable (Recommended)"]);
@@ -244,7 +265,7 @@ internal sealed partial class RecorderWindow
         {
             await _context.LaunchPresentation;
             await _transition.Completion;
-            if (IsDisposed || !Visible || WindowState == FormWindowState.Minimized || Opacity < 1 || _editor.Busy || _captureWindow is not null) return;
+            if (IsDisposed || !Visible || WindowState == FormWindowState.Minimized || Opacity < 1 || EditorBusy || _captureWindow is not null) return;
             _updatePopupPending = false;
             var result = UpdateAvailableDialog.ShowOver(this, release);
             _dismissedUpdate = release.Version;
@@ -259,7 +280,7 @@ internal sealed partial class RecorderWindow
 
     private async Task DownloadUpdateAsync(bool promptToInstall = true)
     {
-        if (_availableUpdate is not { } release || _checkingUpdate || _downloadingUpdate || _editor.Busy) return;
+        if (_availableUpdate is not { } release || _checkingUpdate || _downloadingUpdate || EditorBusy) return;
         if (_stagedRelease?.Version == release.Version && _stagedPayload is not null && Directory.Exists(_stagedPayload))
         {
             if (promptToInstall) await InstallStagedUpdateAsync();
@@ -366,7 +387,7 @@ internal sealed partial class RecorderWindow
             _stagedPayload = null; _stagedRelease = null; _installStaged.Visible = false; _downloadUpdate.Visible = _availableUpdate is not null;
             return;
         }
-        if (_editor.Busy)
+        if (EditorBusy)
         {
             SetUpdateState(UpdateUiState.ReadyToInstall, "Finish export before installing",
                 "Your verified update is saved and ready as soon as the current export completes.", badge: "WAITING");
@@ -382,7 +403,7 @@ internal sealed partial class RecorderWindow
                 "Update postponed and kept ready. Click Restart & install whenever you're done gaming.", badge: $"v{verStr}");
             return;
         }
-        if (_editor.Busy) return;
+        if (EditorBusy) return;
 
         try
         {

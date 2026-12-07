@@ -45,6 +45,7 @@ internal sealed partial class TrayApplicationContext
         if (!deferSave) RecorderPreferences.Save(_preferencesPath, _frameRate, replaySeconds: seconds);
         foreach (var session in RecordingSessions) session.SetRetention(ReplayDuration.Retention(seconds));
         ReplaySeconds = seconds;
+        UpdateCompanion();
         if (deferSave) _replayLengthSave.Start();
         else _window?.ReloadSettings();
     }

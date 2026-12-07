@@ -57,16 +57,39 @@ internal sealed partial class WaveformTimeline
     private int MotionLane(int y)=>Enumerable.Range(1,4).FirstOrDefault(l=>Shown(l)&&y>=LaneTop(l)&&y<LaneTop(l)+MotionHeight);
     private double FrameSeconds=>1/Math.Clamp(double.IsFinite(FrameRate)?FrameRate:30,1,240);
     private double SnapMotion(double seconds)=>Math.Clamp(Math.Round(seconds/FrameSeconds)*FrameSeconds,0,_duration);
+    private bool _hoverDeleteEffect;
     private int EffectHit(int lane,int x)=>Array.FindLastIndex(_effects[lane-1],r=>x>=X(r.Start)-5&&x<=X(r.End)+5);
+    private RectangleF EffectDeleteBounds(int lane, TimelineEffect r)
+    {
+        var top = LaneTop(lane);
+        var bounds = new RectangleF(X(r.Start), top + 8, Math.Max(2, X(r.End) - X(r.Start)), MotionHeight - 16);
+        var size = Math.Min(18f, Math.Max(14f, bounds.Height - 6f));
+        var y = bounds.Top + (bounds.Height - size) / 2f;
+        var x = bounds.Width >= size + 24f
+            ? bounds.Right - size - 8f
+            : Math.Min(PaintSize.Width - RightInset - size - 2f, bounds.Right + 4f);
+        return new RectangleF(x, y, size, size);
+    }
+    private bool HitSelectedDelete(Point location) =>
+        _selectedMotion is >= 1 and <= 4 && _selectedEffect >= 0 && _selectedEffect < _effects[_selectedMotion - 1].Length &&
+        EffectDeleteBounds(_selectedMotion, _effects[_selectedMotion - 1][_selectedEffect]).Contains(location);
     internal void SelectMotion(int lane,int index)
     {
         if(lane is <1 or >4||index < -1||index>=_effects[lane-1].Length)return;
-        _selectedMotion=lane;_selectedEffect=index;EffectSelected?.Invoke(lane,index);
+        _selectedMotion=lane;_selectedEffect=index;_hoverDeleteEffect=false;EffectSelected?.Invoke(lane,index);
         AccessibilityNotifyClients(AccessibleEvents.Selection,-1);Invalidate();
     }
-    internal void ClearMotionSelection(){var hadSelection=_selectedMotion!=0;_selectedMotion=0;_selectedEffect=-1;if(hadSelection)EffectSelectionCleared?.Invoke();}
+    internal void ClearMotionSelection(){var hadSelection=_selectedMotion!=0;_selectedMotion=0;_selectedEffect=-1;_hoverDeleteEffect=false;if(hadSelection)EffectSelectionCleared?.Invoke();}
     private bool BeginMotionDrag(MouseEventArgs e)
     {
+        if(HitSelectedDelete(e.Location))
+        {
+            MotionEditStarted?.Invoke();
+            EffectEdited?.Invoke(_selectedMotion,_selectedEffect,null);
+            ClearMotionSelection();
+            Invalidate();
+            return true;
+        }
         var lane=MotionLane(e.Y);if(lane==0){ClearMotionSelection();return false;}
         if(lane==4&&EffectHit(lane,e.X)<0){ClearMotionSelection();return true;}
         _drag=0;_dragLane=lane;_motionAnchor=SnapMotion(TimeAt(e.X));_newEffect=null;
@@ -86,7 +109,13 @@ internal sealed partial class WaveformTimeline
     }
     private bool MoveMotionDrag(MouseEventArgs e)
     {
-        if(_motionDrag==0){var lane=MotionLane(e.Y);if(lane==0)return false;Cursor=EffectHit(lane,e.X)>=0?Cursors.SizeWE:Cursors.Cross;return true;}
+        if(_motionDrag==0)
+        {
+            var overDelete=HitSelectedDelete(e.Location);
+            if(_hoverDeleteEffect!=overDelete){_hoverDeleteEffect=overDelete;Invalidate();}
+            if(overDelete){Cursor=Cursors.Hand;return true;}
+            var lane=MotionLane(e.Y);if(lane==0)return false;Cursor=EffectHit(lane,e.X)>=0?Cursors.SizeWE:Cursors.Cross;return true;
+        }
         var time=SnapMotion(TimeAt(e.X));var ranges=_effects[_dragLane-1];
         if(_motionDrag==4)
         {
@@ -131,7 +160,24 @@ internal sealed partial class WaveformTimeline
                 using var shape=WindowTheme.Round(bounds,5);using var fill=new SolidBrush(WindowTheme.Blend(WindowTheme.TimelineSurface,colour,ghost ? .1 : selected ? .3 : .14));g.FillPath(fill,shape);
                 using var edge=new Pen(selected?colour:WindowTheme.Blend(WindowTheme.TimelineBorder,colour,.55),selected?1.5f:1);g.DrawPath(edge,shape);
                 using var grip=new Pen(selected?colour:WindowTheme.Blend(WindowTheme.TimelineSecondary,colour,.5));g.DrawLine(grip,bounds.Left+4,bounds.Top+6,bounds.Left+4,bounds.Bottom-6);g.DrawLine(grip,bounds.Right-4,bounds.Top+6,bounds.Right-4,bounds.Bottom-6);
-                WindowTheme.DrawText(g,r.Label,Font,Rectangle.Round(bounds),WindowTheme.TimelineText,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis,transparentSurface:true);
+                var textRect=Rectangle.Round(bounds);
+                if(selected&&!ghost)
+                {
+                    var del=EffectDeleteBounds(lane,r);
+                    if(del.Left>=bounds.Left&&del.Right<=bounds.Right)
+                        textRect=Rectangle.FromLTRB(textRect.Left,textRect.Top,Math.Max(textRect.Left+1,(int)Math.Floor(del.Left-4)),textRect.Bottom);
+                    WindowTheme.DrawText(g,r.Label,Font,textRect,WindowTheme.TimelineText,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis,transparentSurface:true);
+                    using var badge=new SolidBrush(_hoverDeleteEffect?Color.FromArgb(245,239,68,68):Color.FromArgb(220,220,53,69));
+                    g.FillEllipse(badge,del);
+                    var pad=Math.Max(3.5f,del.Width*.28f);
+                    using var cross=new Pen(Color.White,1.6f){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round};
+                    g.DrawLine(cross,del.Left+pad,del.Top+pad,del.Right-pad,del.Bottom-pad);
+                    g.DrawLine(cross,del.Right-pad,del.Top+pad,del.Left+pad,del.Bottom-pad);
+                }
+                else
+                {
+                    WindowTheme.DrawText(g,r.Label,Font,textRect,WindowTheme.TimelineText,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis,transparentSurface:true);
+                }
             }
         }
     }

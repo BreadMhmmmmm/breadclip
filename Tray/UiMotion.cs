@@ -69,7 +69,7 @@ internal sealed class PressMotion : IDisposable
         if (_owner.IsDisposed || !_owner.Visible || !_owner.Enabled) { Reset(); return; }
         var from = Progress;
         _motion.Start(target == 1 ? WindowTheme.PressDuration : WindowTheme.FeedbackDuration,
-            t => { Progress = from + (target - from) * t; _owner.Invalidate(); });
+            t => { Progress = from + (target - from) * t; _owner.Invalidate(); }, interactive: true, highRefresh: true);
     }
     private void Reset() { if (_disposed) return; _motion.Stop(); Progress = 0; _owner.Invalidate(); }
     internal void Apply(Graphics graphics)

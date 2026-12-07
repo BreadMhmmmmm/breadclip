@@ -315,22 +315,23 @@ internal static class EdgeTabSmoke
         {
             using var bitmap = new Bitmap(64, 64, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using (var graphics = Graphics.FromImage(bitmap))
-                AppIcons.Draw(graphics, "\uE8A5", new Rectangle(0, 0, 64, 64), selected ? WindowTheme.AccentSelected : WindowTheme.Secondary);
-            var warm = 0; var visible = 0;
+                AppIcons.Draw(graphics, AppIcons.ClipsVideo, new Rectangle(0, 0, 64, 64), selected ? WindowTheme.AccentSelected : WindowTheme.Secondary);
+            var visible = 0;
             for (var y = 0; y < 64; y++) for (var x = 0; x < 64; x++)
             {
                 var pixel = bitmap.GetPixel(x, y);
                 if (pixel.A < 32) continue;
                 visible++;
-                if (pixel.R > pixel.B + 20 && pixel.G > pixel.B + 10) warm++;
                 if (pixel.R > 245 && pixel.G > 245 && pixel.B > 245) throw new InvalidDataException("Clips icon retained white background pixels.");
             }
-            if (visible < 80 || bitmap.GetPixel(0, 0).A != 0 || bitmap.GetPixel(25, 32).A != 0 ||
-                (selected ? warm < 30 : warm != 0))
-                throw new InvalidDataException("Clips icon is empty, lost its transparent cutout, or has incorrect active/inactive colours.");
+            var expected = selected ? WindowTheme.AccentSelected : WindowTheme.Secondary;
+            var play = bitmap.GetPixel(32, 32);
+            if (visible < 80 || bitmap.GetPixel(0, 0).A != 0 || bitmap.GetPixel(25, 32).A != 0 || bitmap.GetPixel(32, 32).A < 200 ||
+                Math.Abs(play.R - expected.R) > 4 || Math.Abs(play.G - expected.G) > 4 || Math.Abs(play.B - expected.B) > 4)
+                throw new InvalidDataException("Clips icon is missing its frame/play shape, transparency, or active/inactive colours.");
             bitmap.Save(Path.Combine(evidence, selected ? "clips-icon-selected.png" : "clips-icon-inactive.png"));
         }
-        Console.WriteLine("PASS reference Clips icon: transparent exterior/cutout, warm selected state and grey inactive state");
+        Console.WriteLine("PASS reference Clips icon: play-in-frame shape, transparent exterior and theme-correct active/inactive colours");
     }
     private static void AssertClearBackdrop(Bitmap frame, RecordingEdgeTab tab, string evidence)
     {

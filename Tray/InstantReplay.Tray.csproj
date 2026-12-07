@@ -6,10 +6,10 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <UseWPF>true</UseWPF>
-    <ApplicationIcon>Assets\bread-mascot.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\bread-clip.ico</ApplicationIcon>
     <AssemblyTitle>Bread Clip</AssemblyTitle>
     <Product>Bread Clip</Product>
-    <Version>0.336.0-preview</Version>
+    <Version>0.345.0-preview</Version>
     <Description>Lightweight local instant replay recorder</Description>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -41,10 +41,11 @@
     <EmbeddedResource Include="Assets\pixel-toaster-reference.png" />
     <EmbeddedResource Include="Assets\pixel-toaster-reference-lever.png" />
     <EmbeddedResource Include="Assets\bread-mascot.ico" />
+    <EmbeddedResource Include="Assets\bread-clip.ico" />
     <EmbeddedResource Include="Assets\bread-clip-reference.png" />
     <EmbeddedResource Include="Effects\Colour.ps" />
   </ItemGroup>
-  <ItemGroup><EmbeddedResource Include="Assets/theme-mascots.png" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Assets/theme-mascots.png" /><EmbeddedResource Include="Assets/football-mascots.png" /></ItemGroup>
 </Project>
 
 

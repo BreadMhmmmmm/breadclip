@@ -1,0 +1,135 @@
+.compare-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 4px;
+  margin-top: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+}
+
+.compare-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+
+.compare-seg-btn:hover {
+  color: var(--text-primary);
+}
+
+.compare-seg-btn.is-active {
+  background: #f3f3f2;
+  color: #0f1011;
+}
+
+
+.compare-scroll-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.compare-table {
+  width: 100%;
+  min-width: 780px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.compare-table th,
+.compare-table td {
+  padding: 12px 11px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  white-space: nowrap;
+}
+
+.compare-table thead th {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.compare-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.compare-table tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.compare-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--bg-surface);
+}
+
+.compare-table tbody tr:nth-child(even) td.compare-sticky-col {
+  background: #1d1e21;
+}
+
+.compare-cat-cell {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.compare-table th.is-bread-col,
+.compare-table td.is-bread-col {
+  background: rgba(226, 179, 111, 0.09) !important;
+  color: var(--text-primary);
+  border-left: 1px solid rgba(226, 179, 111, 0.24);
+  border-right: 1px solid rgba(226, 179, 111, 0.24);
+}
+
+.compare-table thead th.is-bread-col {
+  color: var(--accent-toast-light);
+  border-top: 1px solid rgba(226, 179, 111, 0.28);
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+}
+
+.compare-table tbody tr:last-child td.is-bread-col {
+  border-bottom: 1px solid rgba(226, 179, 111, 0.28);
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+
+.compare-cell-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.is-bread-col .compare-cell-inner {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.cell-icon-yes {
+  color: var(--status-green);
+  flex-shrink: 0;
+}
+
+.cell-icon-no {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.compare-footnote {
+  margin: 14px 6px 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}

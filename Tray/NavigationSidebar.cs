@@ -11,7 +11,7 @@ internal sealed class NavigationSidebar : GlassPanel
     {get{var parameters=base.CreateParams;if(Segmented && Name != "RecordingPresetChoices" || Name == "Sidebar")parameters.ExStyle|=0x02000000;return parameters;}}
     private readonly UiMotion _motion = new();
     private double _drift;
-    private readonly System.Windows.Forms.Timer _iconTimer = new() { Interval = 33 };
+    private readonly System.Windows.Forms.Timer _iconTimer = new() { Interval = 16 };
     private readonly Stopwatch _iconClock = new();
     private Form? _owner;
     private double _iconPhase;

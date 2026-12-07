@@ -154,11 +154,32 @@ internal sealed class EditorToolGroup : GlassPanel
             graphics.DrawLine(divider, bounds.Left+Padding.Left, bounds.Top+.5f, bounds.Right-Padding.Right, bounds.Top+.5f);
             return;
         }
-        using(var outline=WindowTheme.Round(new RectangleF(bounds.X+.5f,bounds.Y+.5f,Math.Max(1,bounds.Width-2),Math.Max(1,bounds.Height-2)),9))
+        using(var outline=WindowTheme.Round(new RectangleF(bounds.X+.5f,bounds.Y+.5f,Math.Max(1,bounds.Width-2),Math.Max(1,bounds.Height-2)),11f))
         {
-            using var fill=new SolidBrush(WindowTheme.Surface);
-            using var border=new Pen(WindowTheme.Blend(WindowTheme.Border,WindowTheme.EdgeLight,.55));
+            var tint = SectionTint ?? WindowTheme.Accent;
+            var fillColor = WindowTheme.Blend(WindowTheme.Surface, tint, _expanded ? (WindowTheme.Light ? .04 : .055) : (WindowTheme.Light ? .015 : .02));
+            var borderColor = WindowTheme.Blend(WindowTheme.Border, tint, _expanded ? .34 : .16);
+            using var fill=new SolidBrush(fillColor);
+            using var border=new Pen(borderColor, _expanded ? 1.1f : 1f);
             graphics.FillPath(fill,outline);graphics.DrawPath(border,outline);
+            if (ShowHeader && (!HideWhenCollapsed || _expanded || _reveal > 0) && bounds.Height > Padding.Top + 10f)
+            {
+                var maxBarH = Math.Max(0f, bounds.Height - Padding.Top - 6f);
+                var barH = Math.Min(Math.Max(10f, HeaderHeight - 10f), maxBarH);
+                if (barH >= 6f)
+                {
+                    var barRect = new RectangleF(bounds.X + 4.5f, bounds.Y + Padding.Top + (Math.Min(HeaderHeight, bounds.Height - Padding.Top) - barH) / 2f, 3f, barH);
+                    using var barPath = WindowTheme.Round(barRect, 1.5f);
+                    using var barBrush = new SolidBrush(Color.FromArgb(_expanded ? 230 : 105, tint));
+                    graphics.FillPath(barBrush, barPath);
+                }
+            }
+            if (_expanded && ShowHeader && _reveal > .15 && bounds.Height > HeaderExtent + 6)
+            {
+                var y = bounds.Y + HeaderExtent - 2f;
+                using var sep = new Pen(Color.FromArgb((int)(110 * _reveal), WindowTheme.Blend(WindowTheme.Border, WindowTheme.EdgeLight, .45)));
+                graphics.DrawLine(sep, bounds.Left + Padding.Left, y, bounds.Right - Padding.Right, y);
+            }
         }
 
 

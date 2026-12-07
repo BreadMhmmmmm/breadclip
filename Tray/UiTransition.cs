@@ -51,6 +51,7 @@ internal sealed class UiTransition : Control
     internal double? TimelineSplit => _kind == NavigationMotion.Timeline ? _cover?.PanelExtent : null;
     internal double? InspectorWidth => _kind == NavigationMotion.Inspector ? _cover?.PanelExtent : null;
     internal double? ToggleLeft => _cover?.ToggleLeft;
+    internal double? ToggleTop => _cover?.ToggleTop;
     internal double? ToggleAngle => _cover?.ToggleAngle;
     internal string? ToggleGlyph=>_cover?.ToggleGlyph;
     internal CursorGeometry? TimelineCursorBounds=>_cover?.CurrentCursor;
@@ -248,7 +249,7 @@ internal sealed class UiTransition : Control
         content.PerformLayout();
         if (version != _version || IsDisposed) return;
         if (!content.Visible) { Cancel(); return; }
-        if (_kind == NavigationMotion.ToolPage || _kind == NavigationMotion.CloseClip && _clipOrigin is null)
+        if (_kind == NavigationMotion.CloseClip && _clipOrigin is null)
         {
             foreach (var control in _covered) control.ReleaseHandle();
             _covered.Clear();
@@ -483,7 +484,7 @@ internal sealed class UiTransition : Control
         internal bool AcceleratedExpansion => _expansionRenderer?.HasFrames == true;
         internal Bitmap? Destination => _after?.Image;
         internal double MaximumPaintMilliseconds { get; private set; }
-        private double Eased => _kind==NavigationMotion.Page?MotionTokens.PageGlideEase(_progress):_kind==NavigationMotion.Inspector?MotionTokens.InspectorEase(_progress):_kind==NavigationMotion.Sidebar?MotionTokens.SidebarEase(_progress):MotionTokens.Ease(_progress);
+        private double Eased => _kind is NavigationMotion.Page or NavigationMotion.ToolPage ? MotionTokens.SelectionEase(_progress) : _kind==NavigationMotion.Inspector?MotionTokens.InspectorEase(_progress):_kind==NavigationMotion.Sidebar?MotionTokens.SidebarEase(_progress):MotionTokens.Ease(_progress);
         private (float OutgoingY, float OutgoingOpacity, float IncomingY, float IncomingOpacity) VerticalGlideState()
         {
             var dpi = DeviceDpi / 96f;
@@ -521,6 +522,7 @@ internal sealed class UiTransition : Control
             new RectangleF(0, VerticalGlideState().IncomingY, Width, Height) : _kind==NavigationMotion.CloseClip && _origin is null ?new RectangleF((float)(Width*.005*(1-Eased)),(float)(5*DeviceDpi/96d*(1-Eased)),(float)(Width*(.99+.01*Eased)),(float)(Height*(.99+.01*Eased))):null;
         private double Expansion => _kind == NavigationMotion.CloseClip ? 1 - MotionTokens.ClipEase(_progress) : MotionTokens.ClipEase(_progress);
         internal double? ToggleLeft => _slide?.Toggle is { } toggle ? toggle.From.Left + (toggle.To.Left - toggle.From.Left) * PanelProgress : null;
+        internal double? ToggleTop => _slide?.Toggle is { } toggle ? toggle.From.Top + (toggle.To.Top - toggle.From.Top) * PanelProgress : null;
         internal string? ToggleGlyph=>_slide?.Toggle?.Glyph;
         internal double? ToggleAngle => _slide?.Toggle is { } toggle ? toggle.FromAngle + (toggle.ToAngle - toggle.FromAngle) * PanelProgress : null;
         internal RectangleF? ContentBounds => _slide is { } slide ? new RectangleF(slide.FromRight ? 0 : (float)PanelWidth, 0, Width - (float)PanelWidth, Height) : null;
@@ -605,7 +607,7 @@ internal sealed class UiTransition : Control
                 Region=visible;
             }
             MaximumPaintMilliseconds = 0;
-            _duration = kind==NavigationMotion.Page?MotionTokens.PageGlideMs:kind==NavigationMotion.ToolPage?MotionTokens.SelectionMs:kind is NavigationMotion.Disclosure or NavigationMotion.Inline ? MotionTokens.DisclosureMs : kind==NavigationMotion.Inspector ? MotionTokens.InspectorMs : kind == NavigationMotion.OpenClip ? MotionTokens.ClipOpenMs : kind == NavigationMotion.CloseClip ? MotionTokens.ClipCloseMs : slide is not null ? MotionTokens.SidebarMs : MotionTokens.RouteMs;
+            _duration = kind==NavigationMotion.Page?MotionTokens.PageGlideMs:kind==NavigationMotion.ToolPage?MotionTokens.TextGlideMs:kind is NavigationMotion.Disclosure or NavigationMotion.Inline ? MotionTokens.DisclosureMs : kind==NavigationMotion.Inspector ? MotionTokens.InspectorMs : kind == NavigationMotion.OpenClip ? MotionTokens.ClipOpenMs : kind == NavigationMotion.CloseClip ? MotionTokens.ClipCloseMs : slide is not null ? MotionTokens.SidebarMs : MotionTokens.RouteMs;
             _progress = 0; Invalidate(); Update();
             _motion.Start(_duration, progress => { _progress = progress; if (progress > 0) Invalidate(); }, completed, progress => progress, interactive: kind is NavigationMotion.Page or NavigationMotion.OpenClip or NavigationMotion.CloseClip or NavigationMotion.ToolPage,
                 highRefresh: kind is NavigationMotion.Page or NavigationMotion.OpenClip or NavigationMotion.CloseClip or NavigationMotion.ToolPage);
@@ -1023,8 +1025,8 @@ internal sealed class UiTransition : Control
         {
             var state=graphics.Save();graphics.SetClip(new RectangleF(0,0,width,height),CombineMode.Intersect);
             PaintSidebarBackground(graphics,width,height);
-            if(Canvas?.Controls.OfType<NavigationSidebar>().FirstOrDefault() is{} navigation)DrawNavigation(graphics,navigation,width);
             DrawPanelToggle(graphics,slide,width,height);
+            if(Canvas?.Controls.OfType<NavigationSidebar>().FirstOrDefault() is{} navigation)DrawNavigation(graphics,navigation,width);
             var inset=(int)Math.Ceiling(18*DeviceDpi/96d);
             WindowTheme.DrawFadingDivider(graphics,(int)Math.Round(width-1),inset,Math.Max(0,height-inset),DeviceDpi);
             graphics.Restore(state);
@@ -1122,17 +1124,29 @@ internal sealed class UiTransition : Control
             if (slide.Toggle is { } toggle)
             {
                 var offset = slide.FromRight ? Width - panel : 0;
-                var mask = slide.FromRight ? new RectangleF(offset + toggle.From.X, toggle.From.Y, toggle.From.Width, toggle.From.Height) : new RectangleF(0, 0, panel, Math.Max(toggle.From.Bottom, toggle.To.Bottom) + 4);
+                var x = offset + (float)(ToggleLeft ?? 0);
+                var y = (float)(ToggleTop ?? toggle.From.Top);
+                var w = (float)(toggle.From.Width + (toggle.To.Width - toggle.From.Width) * PanelProgress);
+                var h = (float)(toggle.From.Height + (toggle.To.Height - toggle.From.Height) * PanelProgress);
+                var mask = slide.FromRight ? new RectangleF(offset + toggle.From.X, toggle.From.Y, w, h) : new RectangleF(0, 0, panel, Math.Max(toggle.From.Bottom, y + Math.Max(toggle.From.Height, toggle.To.Height)) + 2);
                 if(Canvas?.Controls.OfType<NavigationSidebar>().FirstOrDefault() is{} sidebar)
                 {
                     var background=graphics.Save();graphics.SetClip(mask,System.Drawing.Drawing2D.CombineMode.Intersect);
                     PaintSidebarBackground(graphics,panel,height);graphics.Restore(background);
                 }
                 else{using var fill=new SolidBrush(WindowTheme.Shell);graphics.FillRectangle(fill,mask);}
-                var x = offset + (float)(ToggleLeft ?? 0); var y = (float)(toggle.From.Top + (toggle.To.Top - toggle.From.Top) * Eased);
                 var arrow = graphics.Save(); graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                graphics.TranslateTransform(x + toggle.From.Width / 2f, y + toggle.From.Height / 2f); graphics.RotateTransform((float)(ToggleAngle ?? 0));
-                AppIcons.DrawPaneToggle(graphics,new Rectangle(-16,-16,32,32),WindowTheme.Secondary,"\uE76B"); graphics.Restore(arrow);
+                var iw = Math.Max(1, (int)Math.Round(w));
+                var ih = Math.Max(1, (int)Math.Round(h));
+                graphics.TranslateTransform(x + w / 2f, y + h / 2f); graphics.RotateTransform((float)(ToggleAngle ?? 0));
+                AppIcons.DrawPaneToggle(graphics, new Rectangle(-iw / 2, -ih / 2, iw, ih), WindowTheme.Secondary, "\uE76B"); graphics.Restore(arrow);
+                if (!slide.FromRight && Canvas?.FindForm() is RecorderWindow rw)
+                {
+                    var collapsedW = UiScale.SidebarCollapsedWidth;
+                    var expandedW = UiScale.SidebarExpandedWidth;
+                    var open = Math.Clamp((panel - collapsedW) / Math.Max(1f, expandedW - collapsedW), 0.0, 1.0);
+                    LaunchArtwork.DrawSidebarBrandTransition(graphics, rw.SidebarBrandBounds(forceExpanded: true), rw.CollapsedBrandClipBounds(), panel, open);
+                }
             }
         }
         private static void DrawNavigation(Graphics graphics,NavigationSidebar navigation,float width)
@@ -1140,24 +1154,30 @@ internal sealed class UiTransition : Control
             var collapsedWidth = UiScale.SidebarCollapsedWidth;
             var expandedWidth = UiScale.SidebarExpandedWidth;
             var open = Math.Clamp((width - collapsedWidth) / Math.Max(1, expandedWidth - collapsedWidth), 0, 1);
+            var navDelta = UiScale.Px(82, 60) - UiScale.Px(54, 40);
             foreach(var button in navigation.Controls.OfType<RoundedButton>().Where(b=>b.Name!="ToggleSidebar"&&b.Visible))
             {
+                var top = button.Text == "Help"
+                    ? button.Top
+                    : button.CompactNavigation
+                        ? (int)Math.Round(button.Top - navDelta * open)
+                        : (int)Math.Round(button.Top + navDelta * (1.0 - open));
                 var collapsedPad = UiScale.Px(10, 7);
                 var expandedPad = UiScale.Px(14, 10);
                 var pad = collapsedPad + (expandedPad - collapsedPad) * open;
-                var bounds = new RectangleF(pad, button.Top, Math.Max(1, width - pad * 2), button.Height);
+                var bounds = new RectangleF(pad, top, Math.Max(1, width - pad * 2), button.Height);
                 var state=graphics.Save();graphics.SetClip(bounds,CombineMode.Intersect);
                 if(navigation.IsDestination(button)){using var pill=WindowTheme.Round(bounds,8);using var fill=new SolidBrush(WindowTheme.AccentSurface);graphics.FillPath(fill,pill);}
                 var colour=navigation.IsDestination(button)?WindowTheme.AccentSelected:WindowTheme.Secondary;
                 var iconWidth = UiScale.Px(28, 20);
-                var icon = new Rectangle((collapsedWidth - iconWidth) / 2, button.Top, iconWidth, button.Height);
+                var icon = new Rectangle((collapsedWidth - iconWidth) / 2, top, iconWidth, button.Height);
                 navigation.PaintNavigationIcon(graphics, button, button.Glyph, icon, colour);
                 if(open>0)
                 {
-                    graphics.SetClip(new RectangleF(icon.Right,button.Top,Math.Max(0,bounds.Right-icon.Right),button.Height),CombineMode.Intersect);
+                    graphics.SetClip(new RectangleF(icon.Right,top,Math.Max(0,bounds.Right-icon.Right),button.Height),CombineMode.Intersect);
                     var textLeft = expandedPad + UiScale.Px(10, 7) + iconWidth + UiScale.Px(10, 5);
                     WindowTheme.DrawText(graphics, button.Text, button.Font,
-                        new Rectangle(textLeft, button.Top, Math.Max(1, expandedWidth - textLeft - UiScale.Px(6, 4)), button.Height),
+                        new Rectangle(textLeft, top, Math.Max(1, expandedWidth - textLeft - UiScale.Px(6, 4)), button.Height),
                         colour, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis, transparentSurface: true);
                 }
                 graphics.Restore(state);

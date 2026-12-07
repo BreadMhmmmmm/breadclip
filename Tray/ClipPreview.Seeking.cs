@@ -23,7 +23,7 @@ internal sealed partial class ClipPreview
     private void FlushDecoderSeek()
     {
         var target=_pendingDecoderSeek;CancelDecoderSeek();
-        if(target is{} position&&_ready){_media.Position=position;_lastDecoderSeek=Stopwatch.GetTimestamp();}
+        if(target is{} position&&_ready&&_media is not null){_media.Position=position;_lastDecoderSeek=Stopwatch.GetTimestamp();}
     }
     private void CancelDecoderSeek()
     {var frames=_seekFrames;_seekFrames=null;frames?.Unsubscribe(DecodeSeekFrame);_pendingDecoderSeek=null;}

@@ -81,7 +81,7 @@ internal sealed class DashboardWidgetColumn : GlassPanel, IMessageFilter
     {
         base.OnLayout(e);
         if (_bottom is null) return;
-        var edgeHeight = Math.Min(Math.Max(1, (int)Math.Round(2 * DeviceDpi / 96d)), Height);
+        var edgeHeight = Math.Min(Math.Max(2, (int)Math.Round(3 * DeviceDpi / 96d)), Height);
         _bottom.SetBounds(0, Math.Max(0, Height - edgeHeight), ContentWidth, edgeHeight);
         _bottom.BringToFront();
         RefreshEdges();
@@ -97,8 +97,8 @@ internal sealed class DashboardWidgetColumn : GlassPanel, IMessageFilter
     private void PaintEdge(Graphics g, Rectangle bounds)
     {
         if (bounds.IsEmpty || BottomEdgeStrength <= 0) return;
-        using var edge = new Pen(WindowTheme.Blend(WindowTheme.Background, WindowTheme.Text, .12 * BottomEdgeStrength), bounds.Height);
-        g.DrawLine(edge, 0, bounds.Height - 1, bounds.Width, bounds.Height - 1);
+        using var edge = new Pen(WindowTheme.Blend(WindowTheme.Background, WindowTheme.Accent, .35 * BottomEdgeStrength), bounds.Height);
+        g.DrawLine(edge, 0, bounds.Height / 2, bounds.Width, bounds.Height / 2);
     }
 
     internal void RefreshTheme() => RefreshEdges();

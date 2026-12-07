@@ -14,6 +14,34 @@ internal sealed class PreferencePages : GlassPanel
     internal Task Transition => _motion.Completion;
     internal event Action<int>? SelectionChanged;
     internal void ResetPalette() => _motion.ResetPalette();
+    internal void ApplyUiScale()
+    {
+        _navigation.Height = UiScale.Px(78, 58);
+        var tabFont = UiScale.Font(9.5f, minPt: 7.5f);
+        foreach (var tab in _tabs)
+        {
+            tab.Font = tabFont;
+            tab.Invalidate();
+        }
+        var topPadding = UiScale.Px(14, 8);
+        foreach (var page in _pages)
+        {
+            page.Padding = new Padding(0, topPadding, 0, 0);
+            if (page is PreferenceViewport viewport) viewport.ApplyUiScale();
+            else ScaleNestedViewports(page);
+        }
+        _navigation.PerformLayout();
+        _content.PerformLayout();
+        PerformLayout();
+    }
+    private static void ScaleNestedViewports(Control root)
+    {
+        foreach (Control child in root.Controls)
+        {
+            if (child is PreferenceViewport nested) nested.ApplyUiScale();
+            else if (child.HasChildren) ScaleNestedViewports(child);
+        }
+    }
     internal PreferencePages(string name)
     {
         Name = name; Dock = DockStyle.Fill; _navigation.Name = name + "Sections";
@@ -24,11 +52,24 @@ internal sealed class PreferencePages : GlassPanel
         var index = _pages.Count;
         var page = new PreferenceViewport(useScrollFrame: Name == "Customisation") { Name = Name + "Page" + index, Dock = DockStyle.Fill, Visible = index == 0, Padding = new(0, 14, 0, 0) };
         page.SetSections(sections);page.ScrollStarting += () => { if (_motion.CoversNativeVideo) _motion.Cancel(); };
+        RegisterPageTab(index, title, glyph, page);
+        return page;
+    }
+    internal SmoothPanel AddCustomPage(string title, string glyph, Control content)
+    {
+        var index = _pages.Count;
+        var page = new SmoothPanel { Name = Name + "Page" + index, Dock = DockStyle.Fill, Visible = index == 0, Padding = new(0, 14, 0, 0) };
+        content.Dock = DockStyle.Fill;
+        page.Controls.Add(content);
+        RegisterPageTab(index, title, glyph, page);
+        return page;
+    }
+    private void RegisterPageTab(int index, string title, string glyph, SmoothPanel page)
+    {
         var tab = new RoundedButton(title) { Name = Name + "Section" + index, AutoSize = false, MinimumSize = Size.Empty, NavigationStyle = true, StackedIcon = true }.WithIcon(glyph);
         tab.Click += async (_, _) => await ShowAsync(index);
         _pages.Add(page); _tabs.Add(tab); _content.Controls.Add(page); _navigation.Controls.Add(tab);
         if (index == 0) { tab.Emphasized = true; _navigation.Select(tab); }
-        return page;
     }
     internal async Task ShowAsync(int index)
     {
@@ -136,6 +177,15 @@ internal sealed class PreferenceViewport : SmoothPanel, IMessageFilter
     {
         _warmRaster?.Dispose();
         _warmRaster = null;
+    }
+
+    internal void ApplyUiScale()
+    {
+        WheelSettled();
+        DropWarmRaster();
+        _stack.ApplyUiScale();
+        PerformLayout();
+        WarmRasterAfterLayout(220, refresh: true);
     }
 
     private async void WarmRasterAfterLayout(int delay, bool refresh = false)

@@ -38,7 +38,7 @@ internal sealed class RecordingQualityTile : GlassPanel
         _resolution.IconPainter = (g, _, _) =>
         {
             var iconS = UiScale.Px(16, 12);
-            AppIcons.Draw(g, "\uE70D", new(0, (_resolution.Height - iconS) / 2, iconS, iconS), WindowTheme.Secondary);
+            AppIcons.Draw(g, "\uE70D", new((_resolution.Width - iconS) / 2, (_resolution.Height - iconS) / 2, iconS, iconS), WindowTheme.Secondary);
         };
         _resolution.Click+=(_,_)=>ShowPicker(false);
         var dragPreset = false;
@@ -96,6 +96,7 @@ internal sealed class RecordingQualityTile : GlassPanel
                 if (_customPicking && _picker is null) { _pickerRequest++; _customPicking = false; }
                 if (Equals(choice.SelectedItem, preset)) Sync();
                 else choice.SelectedItem = preset;
+                ClearStalePresetHover();
             }
             button.MouseUp += (_, args) => { if (args.Button == MouseButtons.Left) CommitDrag(); };
             button.MouseCaptureChanged += (_, _) => { if (dragPreset && !button.Capture) CommitDrag(); };
@@ -107,12 +108,21 @@ internal sealed class RecordingQualityTile : GlassPanel
                 if (_customPicking && _picker is null) { _pickerRequest++; _customPicking = false; }
                 if (Equals(choice.SelectedItem, preset)) Sync();
                 else choice.SelectedItem = preset;
+                ClearStalePresetHover();
             };
             button.MouseWheel += StepPreset;
             _presetBar.Controls.Add(button);
         }
         _presetBar.MouseWheel += StepPreset;
+        _presetBar.MouseLeave += (_, _) => ClearStalePresetHover();
         choice.SelectedIndexChanged+=(_,_)=>Sync();choice.EnabledChanged+=(_,_)=>Sync();Sync();
+    }
+
+    private void ClearStalePresetHover()
+    {
+        foreach (var preset in _presets)
+            if (preset.IsHandleCreated && !preset.Capture && !preset.ClientRectangle.Contains(preset.PointToClient(Cursor.Position)))
+                preset.ClearHover();
     }
     private void StepPreset(object? sender, MouseEventArgs args)
     {
@@ -154,7 +164,7 @@ internal sealed class RecordingQualityTile : GlassPanel
         });
         _picker = new CaptureOptionsDropdown(content);
         if (custom) { _picker.WheelTarget = _presetBar; _picker.WheelStep = StepPreset; }
-        _picker.Closed+=(_,_)=>{_customPicking=false;if(!IsDisposed&&!Disposing)Sync();};_picker.ShowAt(custom?_presets[3]:_resolution);
+        _picker.Closed+=(_,_)=>{_customPicking=false;if(!IsDisposed&&!Disposing){Sync();ClearStalePresetHover();}};_picker.ShowAt(custom?_presets[3]:_resolution);
     }
     internal void InvalidateSelectionGlow()
     {
@@ -234,6 +244,7 @@ internal sealed class RecordingQualityTile : GlassPanel
             }, SettlePresetWeights, easing: MotionTokens.InspectorEase, interactive: true);
         }
         Invalidate();
+        ClearStalePresetHover();
     }
     protected override void OnLayout(LayoutEventArgs e)
     {
@@ -254,9 +265,9 @@ internal sealed class RecordingQualityTile : GlassPanel
         var desiredWidth = TextRenderer.MeasureText("2160p", _resolutionValue.Font, Size.Empty, TextFormatFlags.NoPadding).Width + UiScale.Px(8, 5);
         var margin = UiScale.Px(8, 5);
         var usableWidth = Math.Max(1, Width - margin * 2);
-        var chevronWidth = UiScale.Px(16, 12);
+        var chevronWidth = UiScale.Px(24, 24);
         var artSize = usableWidth >= UiScale.Px(132, 96)
-            ? Math.Min(valueHeight, Math.Min(small ? UiScale.Px(42, 30) : UiScale.Px(50, 34), Math.Max(UiScale.Px(32, 24), usableWidth - desiredWidth - UiScale.Px(22, 16))))
+            ? Math.Min(valueHeight, Math.Min(small ? UiScale.Px(42, 30) : UiScale.Px(50, 34), Math.Max(UiScale.Px(32, 24), usableWidth - desiredWidth - UiScale.Px(28, 22))))
             : 0;
         var artGap = artSize > 0 ? UiScale.Px(6, 4) : 0;
         var valueWidth = Math.Min(desiredWidth, Math.Max(1, usableWidth - chevronWidth - artGap - artSize));
@@ -307,16 +318,16 @@ internal sealed class RecordingQualityTile : GlassPanel
         if (_artworkBounds.IsEmpty || _lastQuality is not { } quality) return;
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         var state = e.Graphics.Save();
-        // Clip horizontally + with generous vertical padding so the bread mascot never gets cropped at the bottom.
-        var clipRect = Rectangle.Inflate(_artworkBounds, 4, 4);
-        e.Graphics.SetClip(clipRect, System.Drawing.Drawing2D.CombineMode.Intersect);
+        // Clip strictly to the artwork bounds so outgoing and incoming icons never leave slivers above or below.
+        e.Graphics.SetClip(_artworkBounds, System.Drawing.Drawing2D.CombineMode.Intersect);
+        var travel = _artworkBounds.Height + UiScale.Px(6, 4);
         void Draw(RecordingQuality image, double offset)
         {
             var bounds = _artworkBounds;
-            bounds.Offset(0, (int)Math.Round(offset * bounds.Height));
+            bounds.Offset(0, (int)Math.Round(offset * travel));
             AppBrand.DrawQualityBread(e.Graphics, bounds, image);
         }
-        if (_artworkProgress < 1 && _previousArtwork is { } previous)
+        if (_artworkProgress < 0.995 && _previousArtwork is { } previous)
             Draw(previous, -_artworkDirection * _artworkProgress);
         Draw(quality, _artworkDirection * (1 - _artworkProgress));
         e.Graphics.Restore(state);

@@ -103,6 +103,12 @@ internal sealed partial class DashboardView
         _grid.SetBounds(0, 0, ClientSize.Width, ClientSize.Height);
         var dpiScale = Math.Max(1f, UiScale.DpiScale);
         var preferredDensity = PreferredHomeDensity;
+        // The independently scrolling Home rail keeps 1080p widgets 25%+ larger and readable instead of crushing them to fit without scroll.
+        var is1080pHome = UiScale.Mode == UiDensityMode.Automatic &&
+            UiScale.LogicalViewport.Width >= 1500 &&
+            UiScale.LogicalViewport.Height is >= 900 and < 1200;
+        if (is1080pHome)
+            preferredDensity = Math.Max(preferredDensity, 0.96f * dpiScale);
 
         var stableWidth = StudioReferenceWidth;
         var reference = HomeLayoutPlan.Screen(_appearance.Home, stableWidth, ClientSize.Height, SystemSpecsCard.CardHeight, preferredDensity, stableWidth, _appearance.HomeScreen);
@@ -111,7 +117,7 @@ internal sealed partial class DashboardView
         var fitWidgets = (DeviceDpi > 96 || FindForm()?.WindowState == FormWindowState.Maximized || UiScale.Scale < 0.99f || ClientSize.Height >= UiScale.Px(780, 560)) &&
             HomeLayoutPlan.HasStudioWidgets(_appearance.Home) && ClientSize.Width >= 760;
         var nominalHeight = DashboardTile.SummaryHeight + AudioDevicesCard.InlineHeight;
-        var minDensity = Math.Min(preferredDensity, 0.58f * dpiScale);
+        var minDensity = is1080pHome ? preferredDensity : Math.Min(preferredDensity, 0.58f * dpiScale);
         var density = fitWidgets ? Math.Clamp((ClientSize.Height - HomeLayoutPlan.SpecsPreviewHeight - UiScale.Px(34, 22)) / (float)nominalHeight, minDensity, preferredDensity) : preferredDensity;
         HomeLayoutPlan plan;
         while (true)
@@ -132,6 +138,23 @@ internal sealed partial class DashboardView
             _clips.SetBounds(clips.X, clips.Y, clips.Width, Math.Max(1, ClientSize.Height - clips.Y));
         var widgetCards = plan.Cards.Where(pair => HomeWidgetRegistry.IsWidget(pair.Key)).ToArray();
         if (widgetCards.Length == 0) { _widgetColumn.Visible = false; _emptyReset.Visible = false; LayoutRecentActions(); base.OnLayout(args); return; }
+
+        var audioMinH = _devices.RequiredInlineHeight();
+        var audioIndex = Array.FindIndex(widgetCards, pair => pair.Key == HomeWidget.Audio);
+        if (audioIndex >= 0 && widgetCards[audioIndex].Value.Height < audioMinH)
+        {
+            var audioOrig = widgetCards[audioIndex].Value;
+            var delta = audioMinH - audioOrig.Height;
+            for (var i = 0; i < widgetCards.Length; i++)
+            {
+                var pair = widgetCards[i];
+                if (pair.Key == HomeWidget.Audio)
+                    widgetCards[i] = new(pair.Key, new(pair.Value.X, pair.Value.Y, pair.Value.Width, audioMinH));
+                else if (pair.Value.Top >= audioOrig.Bottom)
+                    widgetCards[i] = new(pair.Key, new(pair.Value.X, pair.Value.Y + delta, pair.Value.Width, pair.Value.Height));
+            }
+        }
+
         var columnLeft = widgetCards.Min(pair => pair.Value.Left); var columnTop = widgetCards.Min(pair => pair.Value.Top);
         _widgetColumn.SetBounds(columnLeft, columnTop, widgetCards.Max(pair => pair.Value.Right) - columnLeft,
             Math.Max(1, ClientSize.Height - columnTop));

@@ -2,6 +2,18 @@
 
 Windows 11 x64 recorder with a native clips/settings window, tray host, and console proof of concept. It records H.264 video into short MP4 segments and saves a recent interval as one MP4 without re-encoding the video.
 
+## Preview 0.341.0
+
+The app and taskbar icon now use the Bread Clip mark from the splash screen. The Clips tab uses the supplied video-frame play icon.
+
+## Preview 0.342.0
+
+Capture initialization overlaps the splash, and Home appears with settled recording controls. The splash uses a lower render cadence. Companion dragging avoids repainting its sprite on every pointer event, and a successful save gets a larger pixel thumbs-up reaction. The dock Record switch is taller and Save Clip has its own accent tile.
+
+## Preview 0.340.0
+
+The desktop companion opens and closes on the shared high-refresh motion clock, shows an On/Off recording switch and rolling duration in minutes, and gives a brief pixel-style selfie after a clip saves successfully. Its theme-tinted dock is subtly translucent.
+
 ## Preview 0.336.0
 
 Restoring Bread Clip now explicitly restores the native window and requests foreground activation, keeping it in the expected Alt+Tab order. If Windows blocks focus stealing, the taskbar flashes once.

@@ -16,7 +16,15 @@ internal sealed record IndicatorStylePreset(string Name, IndicatorVisual Visual,
      new("Solid black",IndicatorVisual.Classic,IndicatorShape.EdgeTab,0x000000,0xE2B36F,0x48D17A,100),
      new("Solid light",IndicatorVisual.Minimal,IndicatorShape.Pill,0xF5F1E9,0x27231D,0x27231D,100),
      new("Neon pixels",IndicatorVisual.Pixel,IndicatorShape.Pill,0x140A22,0xE4A1FF,0x68E9FF,100),
-     new("Quiet dot",IndicatorVisual.Minimal,IndicatorShape.Pill,0x000000,0xFFFFFF,0xFFFFFF,100,false)];
+     new("Quiet dot",IndicatorVisual.Minimal,IndicatorShape.Pill,0x000000,0xFFFFFF,0xFFFFFF,100,false),
+     new("Glass whisper",IndicatorVisual.Minimal,IndicatorShape.EdgeTab,0x12151C,0xDCE6F2,0x32C478,50),
+     new("Pure dot",IndicatorVisual.Minimal,IndicatorShape.Pill,0x0E1014,0xFFFFFF,0xFFFFFF,75,false),
+     new("Paper edge",IndicatorVisual.Minimal,IndicatorShape.EdgeTab,0xF6F2EA,0x2B2722,0x1F8A5B,95),
+     new("Emerald pulse",IndicatorVisual.Classic,IndicatorShape.Pill,0x0A1A14,0x4CE29B,0x32C478,88),
+     new("Cyber grid",IndicatorVisual.Pixel,IndicatorShape.EdgeTab,0x0B0F24,0x5CE1E6,0xFF6EC7,100),
+     new("Sunset bar",IndicatorVisual.Classic,IndicatorShape.Pill,0x1E120D,0xFFB86C,0xFF7B54,90),
+     new("Midnight frost",IndicatorVisual.Classic,IndicatorShape.EdgeTab,0x0C1524,0xA8D4FF,0x62E6C5,80),
+     new("Stealth ghost",IndicatorVisual.Minimal,IndicatorShape.EdgeTab,0x090B0E,0xDCE2EA,0xDCE2EA,35,false)];
 }
 
 internal static class IndicatorPreview
@@ -124,6 +132,11 @@ internal class IndicatorPresetButton : Button
         var preview=new Rectangle(12,10,Width-24,Math.Min(34,Height-48));IndicatorPreview.Draw(g,preview,_preview);
         WindowTheme.DrawText(g,label,Font,new(6,preview.Bottom+5,Width-12,24),WindowTheme.Text,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
         if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-5,-5));
+    }
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        if (!Visible) { _raster?.Dispose(); _raster = null; }
+        base.OnVisibleChanged(e);
     }
     protected override void Dispose(bool disposing)
     {

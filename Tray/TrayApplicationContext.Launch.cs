@@ -8,6 +8,7 @@ internal sealed partial class TrayApplicationContext
     private SplashPresentation? _splashPresentation;
     private TaskCompletionSource? _launchPresentation;
     internal Task LaunchPresentation=>_launchPresentation?.Task??Task.CompletedTask;
+    internal bool StartupReady => _startupReady.Task.IsCompleted;
     [DllImport("dwmapi.dll")] private static extern int DwmFlush();
     internal void ShowOnboardingTour()
     {
@@ -40,7 +41,10 @@ internal sealed partial class TrayApplicationContext
             host.Failed+=error=>ReportUiError("launch_animation_failed",error);
             _=CompleteLaunchPresentationAsync(host);
             _window??=new RecorderWindow(this);_window.Opacity=0;
+            _window.WindowState=FormWindowState.Maximized;
             _window.Show();_window.ReloadSettings();
+            if (_window.IsHandleCreated)
+                _window.BeginInvoke(() => StartOnIdle(null, EventArgs.Empty));
             _=PrepareLaunchFrameAsync(host);
         }
         catch(Exception error)
@@ -54,6 +58,9 @@ internal sealed partial class TrayApplicationContext
         try
         {
             await _window!.PrepareLaunchAsync();
+            await _startupReady.Task;
+            await _window.WarmBeforeSplashRevealAsync();
+            await Task.Yield();
             if(_exiting||_window.IsDisposed){host.Cancel();return;}
             var bounds=TransitionSurface.VisibleWindowBounds(_window);
             var frame=UiTransition.Snapshot(_window,includeWindowFrame:true);
@@ -67,7 +74,7 @@ internal sealed partial class TrayApplicationContext
         await host.Completion;
         if(!ReferenceEquals(host,_splashPresentation))return;
         _splashPresentation=null;_launchSplash=null;
-        if(!_exiting&&_window is{IsDisposed:false})_window.Opacity=1;
+        if(!_exiting&&_window is{IsDisposed:false}){_window.Opacity=1;_window.ScheduleEditorPrewarm();}
         _launchPresentation?.TrySetResult();
     }
 }

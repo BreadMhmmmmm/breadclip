@@ -173,7 +173,7 @@ internal static partial class WindowTheme
 
             for (var parent = control.Parent; parent is not null; parent = parent.Parent)
 
-                if (parent is LatestClipView { DeckSurface: true } or EditorToolGroup or RecordingDurationDial or RecordingChoiceSlider or RecordingDisplayTile or RecordingQualityTile or RecordingField { StackGameOnly: true } or RecordingToolbar or FormSection or PreviewEditor or DashboardUtilityBand or NavigationSidebar || parent is AudioDevicesCard card && (!card.Compact || card.Parent is not DashboardUtilityBand)) { owner = parent; break; }
+                if (parent is LatestClipView { DeckSurface: true } or EditorToolGroup or RecordingDurationDial or RecordingChoiceSlider or RecordingDisplayTile or RecordingQualityTile or RecordingField { StackGameOnly: true } or RecordingToolbar or FormSection or InsetBehaviourCard or MascotSpotlightCard or IndicatorPlacementCard or PreviewEditor or DashboardUtilityBand or NavigationSidebar || parent is AudioDevicesCard card && (!card.Compact || card.Parent is not DashboardUtilityBand)) { owner = parent; break; }
 
         if (owner is FormSection { DrawSurface: false } flatSection)
 
@@ -183,6 +183,12 @@ internal static partial class WindowTheme
 
             return;
 
+        }
+
+        if (owner is InsetBehaviourCard or MascotSpotlightCard or IndicatorPlacementCard)
+        {
+            ClearCanvas(graphics, WindowTheme.Surface);
+            return;
         }
 
         if (owner is null || owner.Width < 2 || owner.Height < 2) return;
@@ -389,6 +395,8 @@ internal static partial class WindowTheme
     internal static void DarkTitleBar(Form form)
 
     {
+
+        if (form is RecordingEdgeTab or DesktopCompanion) return;
 
         TaskbarIdentity.Apply(form);
 
@@ -975,9 +983,29 @@ internal sealed class RoundedButton : Button
 
     private void StopShimmer() { _shimmerMotion?.Stop(); _shimmer = -1; Invalidate(); }
 
+    internal void ClearHover()
+    {
+        _saveArrowHoverAt = 0;
+        _shimmerMotion?.Stop();
+        _shimmer = -1;
+        _motion.Stop();
+        if (_hover != 0)
+        {
+            _hover = 0;
+            Invalidate();
+        }
+    }
+
     protected override void OnMouseLeave(EventArgs e) { _saveArrowHoverAt = 0; StopShimmer(); Hover(0); base.OnMouseLeave(e); }
 
-    protected override void OnEnabledChanged(EventArgs e) { if (!Enabled) { _saveArrowHoverAt = 0; _shimmerMotion?.Stop(); } _shimmer = -1; base.OnEnabledChanged(e);
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        if (!Capture && IsHandleCreated && !ClientRectangle.Contains(PointToClient(Cursor.Position)))
+            Hover(0);
+        base.OnMouseCaptureChanged(e);
+    }
+
+    protected override void OnEnabledChanged(EventArgs e) { if (!Enabled) { _saveArrowHoverAt = 0; _shimmerMotion?.Stop(); _motion.Stop(); _hover = 0; } _shimmer = -1; base.OnEnabledChanged(e);
 
         if (EnabledReveal)
         {
@@ -1202,6 +1230,13 @@ internal sealed class RoundedButton : Button
 
             {
 
+                if (_hover > 0 && IsHandleCreated && Visible && !Capture &&
+                    !ClientRectangle.Contains(PointToClient(Cursor.Position)))
+                {
+                    _motion.Stop();
+                    _hover = 0;
+                }
+
                 var hover = sidebar.Moving || sidebar.IsDestination(this)?0:_hover * (1 - sidebar.HighlightAmount(this));
 
                 using var surface = new SolidBrush(Color.FromArgb((int)(180 * hover), WindowTheme.HoverSurface));
@@ -1258,15 +1293,17 @@ internal sealed class RoundedButton : Button
 
                     var compact=Parent?.Name=="CropAspectChoices";
 
-                    var iconSize=compact?18:28;
+                    var iconSize=UiScale.Px(compact?18:28,compact?14:20);
 
-                    var iconTop=Math.Max(0,(Height-(compact?42:54))/2);
+                    var stackH=UiScale.Px(compact?42:54,compact?32:40);
+
+                    var iconTop=Math.Max(0,(Height-stackH)/2);
 
                     var iconBox = new Rectangle((Width-iconSize)/2, iconTop, iconSize, iconSize);
 
                     if(!AppIcons.Draw(e.Graphics, _glyph, iconBox, color))WindowTheme.DrawText(e.Graphics,_glyph,_iconFont,iconBox,color,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
 
-                    WindowTheme.DrawText(e.Graphics, Text, Font, new Rectangle(0, iconTop+iconSize+4, Width, compact?18:22), color, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis,transparentSurface:true);
+                    WindowTheme.DrawText(e.Graphics, Text, Font, new Rectangle(0, iconTop+iconSize+UiScale.Px(4,2), Width, UiScale.Px(compact?18:22,compact?14:16)), color, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis,transparentSurface:true);
 
                 }
 
@@ -1274,7 +1311,14 @@ internal sealed class RoundedButton : Button
 
                 {
 
-                    var contentWidth=Math.Min(Width-8,TextRenderer.MeasureText(Text,Font).Width+28);
+                    var textWidth=TextRenderer.MeasureText(Text,Font).Width;
+                    if(WindowTheme.Light)
+                    {
+                        using var fmt=new StringFormat(StringFormat.GenericTypographic){FormatFlags=StringFormatFlags.NoWrap};
+                        var gdiPlusW=(int)Math.Ceiling(e.Graphics.MeasureString(Text,UiFonts.Present(Font),PointF.Empty,fmt).Width)+2;
+                        textWidth=Math.Max(textWidth,gdiPlusW);
+                    }
+                    var contentWidth=Math.Min(Width-8,textWidth+28);
 
                     var left=(Width-contentWidth)/2;
 
@@ -1690,9 +1734,11 @@ internal sealed class RoundedButton : Button
 
         if (_glyph is null) return base.GetPreferredSize(proposedSize);
 
-        var text = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        var present = UiFonts.Present(Font) ?? Font;
+        var text = TextRenderer.MeasureText(Text, present, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        var extraW = WindowTheme.Light ? Math.Max(text.Width, (int)Math.Ceiling(text.Width * 1.06f) + 6) : text.Width;
 
-        return new Size(Math.Max(MinimumSize.Width, text.Width + 52), Math.Max(MinimumSize.Height, text.Height + 16));
+        return new Size(Math.Max(MinimumSize.Width, extraW + 52), Math.Max(MinimumSize.Height, text.Height + 16));
 
     }
 
@@ -1710,7 +1756,7 @@ internal sealed class GlassLabel : Label
 
 {
 
-    private (string Text, Font Font, int Width, int Dpi, Size Padding)? _measureKey;
+    private (string Text, Font Font, int Width, int Dpi, Size Padding, bool Light)? _measureKey;
 
     private Size _measuredSize;
 
@@ -1759,7 +1805,7 @@ internal sealed class GlassLabel : Label
         width = Math.Max(1, width - Padding.Horizontal);
 
         var layoutFont = UiFonts.Present(Font) ?? Font;
-        var key = (Text, layoutFont, width, DeviceDpi, Padding.Size);
+        var key = (Text, layoutFont, width, DeviceDpi, Padding.Size, WindowTheme.Light);
 
         if (_measureKey == key) return _measuredSize;
 
@@ -1772,6 +1818,13 @@ internal sealed class GlassLabel : Label
         var size = TextRenderer.MeasureText(graphics, Text, layoutFont, new Size(width, 100000),
 
             TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak);
+
+        if (WindowTheme.Light)
+        {
+            using var format = new StringFormat(StringFormat.GenericTypographic);
+            var plus = Size.Ceiling(graphics.MeasureString(Text, layoutFont, width, format));
+            size = new Size(Math.Min(width, Math.Max(size.Width, plus.Width + 4)), Math.Max(size.Height, plus.Height));
+        }
 
         _measureKey = key;
 
@@ -1830,11 +1883,18 @@ internal sealed class ModernCheckBox : CheckBox
 {
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-
     internal bool ToggleStyle {get;set;}
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool SettingRowStyle {get;set;}
 
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal string? IconGlyph {get;set;}
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal string? Description {get;set;}
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal Color? AccentTint {get;set;}
 
     private readonly ControlFace _face;
@@ -1842,6 +1902,7 @@ internal sealed class ModernCheckBox : CheckBox
     private readonly UiMotion _motion = new();
 
     private double _checked;
+    private bool _hovered;
 
     internal ModernCheckBox()
 
@@ -1852,7 +1913,19 @@ internal sealed class ModernCheckBox : CheckBox
         Controls.Add(_face); _face.BringToFront();
 
         _face.Click += (_, _) => { Focus(); OnClick(EventArgs.Empty); };
+        _face.MouseEnter += (_, _) => { _hovered = true; _face.Invalidate(); };
+        _face.MouseLeave += (_, _) => { _hovered = false; _face.Invalidate(); };
 
+    }
+
+    public override Size GetPreferredSize(Size proposedSize)
+    {
+        if (SettingRowStyle)
+        {
+            var h = UiScale.Px(string.IsNullOrWhiteSpace(Description) ? 48 : 62, 42);
+            return new Size(Math.Max(UiScale.Px(260, 200), proposedSize.Width), h);
+        }
+        return base.GetPreferredSize(proposedSize);
     }
 
     protected override void OnCheckedChanged(EventArgs args)
@@ -1879,13 +1952,79 @@ internal sealed class ModernCheckBox : CheckBox
 
         WindowTheme.PaintCanvas(g, this, BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
 
+        if(SettingRowStyle)
+        {
+            var cardRect = new Rectangle(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3));
+            using var cardPath = WindowTheme.Round(cardRect, UiScale.Radius(11));
+            var tintAmount = Checked ? (_hovered ? 0.11 : 0.07) : (_hovered ? 0.05 : 0.0);
+            var cardColor = WindowTheme.Blend(WindowTheme.Raised, WindowTheme.Accent, tintAmount);
+            using var cardBrush = new SolidBrush(cardColor);
+            var edgeColor = Focused && ShowFocusCues ? WindowTheme.Accent
+                : Checked ? WindowTheme.Blend(WindowTheme.Border, WindowTheme.Accent, 0.42)
+                : _hovered ? WindowTheme.BorderHover : WindowTheme.Border;
+            using var cardPen = new Pen(edgeColor, Focused && ShowFocusCues ? 1.6f : 1f);
+            g.FillPath(cardBrush, cardPath);
+            g.DrawPath(cardPen, cardPath);
+
+            var pad = UiScale.Px(12, 8);
+            var textLeft = cardRect.Left + pad;
+            if (!string.IsNullOrEmpty(IconGlyph))
+            {
+                var badgeSide = UiScale.Px(34, 26);
+                var badge = new Rectangle(textLeft, cardRect.Top + (cardRect.Height - badgeSide) / 2, badgeSide, badgeSide);
+                using var badgePath = WindowTheme.Round(badge, UiScale.Radius(9));
+                using var badgeFill = new SolidBrush(WindowTheme.Blend(WindowTheme.Surface, WindowTheme.Accent, Checked ? 0.20 : 0.08));
+                g.FillPath(badgeFill, badgePath);
+                var glyphRect = Rectangle.Inflate(badge, -UiScale.Px(7, 5), -UiScale.Px(7, 5));
+                AppIcons.Draw(g, IconGlyph, glyphRect, Checked ? WindowTheme.Accent : WindowTheme.Text);
+                textLeft = badge.Right + UiScale.Px(12, 8);
+            }
+
+            var trackW = UiScale.Px(44, 34);
+            var trackH = UiScale.Px(24, 18);
+            var track = new RectangleF(cardRect.Right - pad - trackW, cardRect.Top + (cardRect.Height - trackH) / 2f, trackW, trackH);
+            using var trackPath = WindowTheme.Round(track, trackH / 2f);
+            using var trackBg = new SolidBrush(Enabled ? WindowTheme.Blend(WindowTheme.Surface, WindowTheme.Accent, _checked) : WindowTheme.Surface);
+            using var trackBorder = new Pen(Checked ? WindowTheme.Blend(WindowTheme.Accent, Color.White, 0.15) : WindowTheme.BorderHover, 1f);
+            g.FillPath(trackBg, trackPath);
+            g.DrawPath(trackBorder, trackPath);
+
+            var knobSize = trackH - 6;
+            var knobX = track.Left + 3 + (track.Width - knobSize - 6) * (float)_checked;
+            using var knobBrush = new SolidBrush(Enabled ? Color.White : WindowTheme.Muted);
+            g.FillEllipse(knobBrush, knobX, track.Top + 3, knobSize, knobSize);
+
+            var textWidth = Math.Max(40, (int)track.Left - textLeft - UiScale.Px(12, 8));
+            var titleFont = UiScale.Font(9.8f, FontStyle.Bold, minPt: 7.75f);
+            var titleColor = Enabled ? ForeColor : WindowTheme.Muted;
+            if (!string.IsNullOrWhiteSpace(Description))
+            {
+                var topPad = UiScale.Px(8, 5);
+                var titleH = UiScale.Px(20, 15);
+                WindowTheme.DrawText(g, Text, titleFont, new Rectangle(textLeft, cardRect.Top + topPad, textWidth, titleH),
+                    titleColor, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                var descFont = UiScale.Font(8.6f, minPt: 7f);
+                WindowTheme.DrawText(g, Description, descFont,
+                    new Rectangle(textLeft, cardRect.Top + topPad + titleH + 1, textWidth, Math.Max(14, cardRect.Height - topPad * 2 - titleH)),
+                    WindowTheme.Secondary, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            }
+            else
+            {
+                WindowTheme.DrawText(g, Text, titleFont, new Rectangle(textLeft, cardRect.Top, textWidth, cardRect.Height),
+                    titleColor, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            }
+            return;
+        }
+
         if(ToggleStyle)
 
         {
 
-            var track=new RectangleF(1,(Height-24)/2f,Math.Max(24,Width-3),24);
+            var trackH=Math.Min(24f,Math.Max(14f,Height-4f));
 
-            using var outline=WindowTheme.Round(track,12);
+            var track=new RectangleF(1f,(Height-trackH)/2f,Math.Max(trackH+8f,Width-3f),trackH);
+
+            using var outline=WindowTheme.Round(track,trackH/2f);
 
             using var background=new SolidBrush(WindowTheme.Blend(WindowTheme.Raised,AccentTint is {} tint?EditorTrackColors.OnSurface(tint):WindowTheme.Accent,_checked));g.FillPath(background,outline);
 
@@ -1895,7 +2034,9 @@ internal sealed class ModernCheckBox : CheckBox
 
             using var thumb=new SolidBrush(Enabled?WindowTheme.Blend(WindowTheme.Text,WindowTheme.Readable(onTint),_checked):WindowTheme.Muted);
 
-            g.FillEllipse(thumb,track.Left+3+(track.Width-24)*(float)_checked,track.Top+3,18,18);return;
+            var thumbD=Math.Max(8f,trackH-6f);
+
+            g.FillEllipse(thumb,track.Left+3f+(track.Width-thumbD-6f)*(float)_checked,track.Top+3f,thumbD,thumbD);return;
 
         }
 

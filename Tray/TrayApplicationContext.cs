@@ -47,6 +47,8 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
     private bool _recordingRequested = true;
     private readonly System.Windows.Forms.Timer _recordingRetry = new() { Interval = 5000 };
     internal bool RecordingRequested => _recordingRequested;
+    internal string? LastErrorMessage { get; private set; }
+    internal string? LastErrorDetails { get; private set; }
     private Display? _selectedDisplay;
     private int _frameRate;
     private bool _captureMicrophone;
@@ -61,6 +63,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
     internal event Action? AppearanceChanged;
     private Task<bool>? _borderAccess;
     private bool _usingEdgeTab;
+    private double _estimatedSaveMs = 580;
     internal ReplayShortcut Shortcut { get; private set; }
 
     public TrayApplicationContext(string? appDirectory = null, bool enableEdgeTab = true, bool startRecording = true)
@@ -78,6 +81,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         _replayLengthSave.Tick += (_, _) => { _replayLengthSave.Stop(); PersistFrameRate(); };
         _recordingRetry.Tick += async (_, _) => await RetryRecordingAsync();
         Creator = CreatorSettings.Load(appDirectory);
+        CompanionPreferences = DesktopCompanionPreferences.Load(appDirectory);
         _gameTracker.Changed+=UpdateGameMetrics;
         _gameTracker.ForegroundSampled += () => UpdateGamingMode();
         _confirmationSounds = new ConfirmationSounds(appDirectory);
@@ -196,6 +200,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         AppearanceChanged?.Invoke();
         if (libraryViewOnly) return;
         if (themeChanged) WindowTheme.Configure(preferences);
+        UpdateCompanion();
         _edgeTab?.Configure(preferences);
         foreach (var indicator in _additionalIndicators) indicator.Configure(preferences);
     }
@@ -253,6 +258,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
             catch (Exception error)
             {
                 _log.Error("tray_recording_start_failed", error); _status.Text = $"Capture failed: {error.Message}";
+                CompanionReaction(5);
                 Notify("Cannot start recording", error.Message, ToolTipIcon.Error); UpdateMenuState(); return false;
             }
         }
@@ -431,7 +437,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         return ReconfigureAsync(display, frameRate, captureMicrophone, audioMix, quality, selectedDisplays: selectedDisplays, gameFocus:gameFocus, confirmReplayReset: confirmReplayReset);
     }
 
-    internal void ShowWindow()
+    internal void ShowWindow(bool openRecentClip = false)
     {
         if (_exiting) return;
         if(_launchSplash is{IsDisposed:false} splash){splash.CompleteImmediately();return;}
@@ -441,17 +447,22 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         {
             _window.Show();
             _window.ReloadSettings();
-            _ = _window.RefreshClipsAsync();
+            if (!openRecentClip) _ = _window.RefreshClipsAsync();
         }
         _window.Reveal();
+        _window.ScheduleEditorPrewarm();
+        if (openRecentClip) _ = _window.OpenRecentClipAsync();
         UpdateMenuState();
     }
 
+    private bool _startupStarted;
     private void StartOnIdle(object? sender, EventArgs args)
     {
-        // Idle also occurs between animation frames. Do not start native device,
-        // preference or hotkey work in the middle of the first page entrance.
-        if (_window?.IsTransitioning == true || _splashPresentation is not null&&!LaunchPresentation.IsCompleted) return;
+        // The splash runs on its own UI thread. Initialize capture while it plays,
+        // then reveal the home snapshot only after the recording state is settled.
+        if (_startupStarted) { Application.Idle -= StartOnIdle; return; }
+        if (sender is not null && _window?.IsTransitioning == true) return;
+        _startupStarted = true;
         Application.Idle -= StartOnIdle;
         _ = InitializeAsync();
     }
@@ -486,8 +497,9 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         }
         catch (Exception error)
         {
+            RecordError(error);
             _log.Error("tray_start_failed", error);
-            _status.Text = "Stopped — select display";
+            _status.Text = $"Stopped: {LastErrorMessage}";
             Notify("Recorder unavailable", error.Message, ToolTipIcon.Error);
         }
         finally
@@ -662,6 +674,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
                 PersistFrameRate();
             }
             UpdateFrameRateMenu();
+            ClearError();
             _status.Text = RecordingStatus();
             _log.Info("tray_recording_started", new { display.Name, display.Width, display.Height,
                 clips = _clipsDirectory, systemAudio = session.CapturesAudio, microphone = session.CapturesMicrophone,
@@ -677,8 +690,10 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         {
             try { await StopSessionAsync(); }
             catch (Exception cleanup) { _log.Error("tray_display_cleanup_failed", cleanup); }
+            RecordError(error);
             _log.Error("tray_display_start_failed", error);
             _status.Text = $"Capture failed: {error.Message}";
+            CompanionReaction(5);
             if (!retrying) Notify("Recording interrupted", error.Message, ToolTipIcon.Error);
             return false;
         }
@@ -743,7 +758,47 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
             if (item.Tag is int value) { item.Checked = value == _frameRate; item.Enabled = value <= _quality.MaximumFrameRate() && (value == 30 || value - 1 <= refresh); }
     }
 
-    private string RecordingStatus() => _session is null ? (_recordingRequested ? "Recording interrupted — retrying" : "Recording off") : $"Recording {(RecordingSessions.Count > 1 ? $"{RecordingSessions.Count} screens" : _focusedGame?.Title ?? _session.Display.Name)} · {_session.FrameRate} FPS · {_session.Quality}";
+    private string RecordingStatus() => _session is null
+        ? (_recordingRequested
+            ? (string.IsNullOrWhiteSpace(LastErrorMessage) ? "Recording interrupted — retrying" : $"Recording interrupted: {LastErrorMessage}")
+            : "Recording off")
+        : $"Recording {(RecordingSessions.Count > 1 ? $"{RecordingSessions.Count} screens" : _focusedGame?.Title ?? _session.Display.Name)} · {_session.FrameRate} FPS · {_session.Quality}";
+
+    private void RecordError(Exception error)
+    {
+        var baseMsg = error.GetBaseException().Message;
+        LastErrorMessage = string.IsNullOrWhiteSpace(baseMsg) ? error.Message : baseMsg;
+        LastErrorDetails = error.ToString();
+    }
+
+    private void ClearError()
+    {
+        LastErrorMessage = null;
+        LastErrorDetails = null;
+    }
+
+    internal string BuildDiagnosticReport()
+    {
+        var version = BugReportBuilder.CurrentVersion();
+        var logPath = Path.Combine(AppDirectory, "recorder.jsonl");
+        var display = _selectedDisplay?.Name ?? "none";
+        var settingsSummary = $"Display={display}; FPS={_frameRate}; Quality={_quality}; GameOnly={GameFocus}; Mic={_captureMicrophone}; RecordingRequested={_recordingRequested}";
+        return BugReportBuilder.BuildSummary(version, LastErrorMessage, LastErrorDetails, settingsSummary, logPath);
+    }
+
+    internal void OpenBugReport()
+    {
+        var version = BugReportBuilder.CurrentVersion();
+        var summary = BuildDiagnosticReport();
+        var url = BugReportBuilder.BuildGitHubIssueUrl(version, LastErrorMessage, summary);
+        BugReportBuilder.OpenIssueInBrowser(url);
+    }
+
+    internal void OpenLogsFolder()
+    {
+        var logPath = Path.Combine(AppDirectory, "recorder.jsonl");
+        ShellFolders.Open(AppDirectory, File.Exists(logPath) ? logPath : null);
+    }
 
     private async Task WatchMicrophoneAsync(RollingSession session, CancellationToken cancel)
     {
@@ -753,6 +808,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         catch (Exception error)
         {
             if (cancel.IsCancellationRequested || _exiting || !ReferenceEquals(_session, session)) return;
+            RecordError(error);
             _log.Error("tray_microphone_interrupted", error);
             UpdateMenuState();
             Notify("Microphone not recording", "Video is still recording. Check your microphone and apply your recording settings to retry.", ToolTipIcon.Warning);
@@ -765,8 +821,10 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         catch (Exception error)
         {
             if (_exiting || !ReferenceEquals(_session, session)) return;
+            RecordError(error);
             _log.Error("tray_recording_failed", error);
             _status.Text = $"Capture failed: {error.Message}";
+            CompanionReaction(5);
             Notify("Recording interrupted", "Bread Clip will retry automatically. " + error.Message, ToolTipIcon.Warning);
             _stopping = true;
             UpdateMenuState();
@@ -784,7 +842,14 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
     {
         try
         {
+            CompanionBeginSaving();
+            var saveClock = Stopwatch.StartNew();
+            if (_usingEdgeTab) _edgeTab?.BeginSaving(_estimatedSaveMs);
+            foreach (var indicator in _additionalIndicators) indicator.BeginSaving(_estimatedSaveMs);
             var saved = await SaveDisplaysAsync(seconds);
+            ClearError();
+            _estimatedSaveMs = Math.Clamp(_estimatedSaveMs * 0.65 + saveClock.Elapsed.TotalMilliseconds * 0.35, 360, 1200);
+            CompanionSaved();
             _log.Info("tray_replay_saved", new { saved.Path, durationSeconds = saved.Result.Duration.TotalSeconds,
                 saved.Result.Segments, saved.Result.AudioSamples });
             var savedAt = DateTime.Now;
@@ -792,19 +857,20 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
             _icon.Text = $"Bread Clip — clip saved at {savedAt:T}";
             try { if (Appearance.SaveSound) _confirmationSounds.Play(Appearance); }
             catch (Exception soundError) { _log.Error("save_confirmation_sound_failed", soundError); }
-            if (Appearance.SaveNotice)
-            {
-                if (_usingEdgeTab) _edgeTab?.Reveal(saved: true);
-                foreach (var indicator in _additionalIndicators) indicator.Reveal(saved: true);
-                if (UsesSaveBalloon(Appearance, _usingEdgeTab && _edgeTab is not null, _additionalIndicators.Count))
-                    Notify("Clip saved", $"{saved.Result.Duration.TotalSeconds:F1}s saved to Clips.", ToolTipIcon.Info);
-            }
+            if (_usingEdgeTab) _edgeTab?.FinishSavingAndReveal(Appearance.SaveNotice);
+            foreach (var indicator in _additionalIndicators) indicator.FinishSavingAndReveal(Appearance.SaveNotice);
+            if (Appearance.SaveNotice && UsesSaveBalloon(Appearance, _usingEdgeTab && _edgeTab is not null, _additionalIndicators.Count))
+                Notify("Clip saved", $"{saved.Result.Duration.TotalSeconds:F1}s saved to Clips.", ToolTipIcon.Info);
             if (_window?.Visible == true) _window.RefreshAfterReplaySave();
             return saved;
         }
         catch (Exception error)
         {
+            if (_usingEdgeTab) _edgeTab?.EndSaving();
+            foreach (var indicator in _additionalIndicators) indicator.EndSaving();
+            RecordError(error);
             _log.Error("tray_save_failed", error);
+            CompanionReaction(5);
             Notify("Save failed", error.Message, ToolTipIcon.Error);
             return null;
         }
@@ -961,6 +1027,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         foreach (var indicator in _additionalIndicators) indicator.UpdateShortcut(Shortcut.Name);
         _window?.UpdateRecorderState(_status.Text ?? "", _lastSaved.Text ?? "",
             _displays.Enabled, _save.Enabled);
+        UpdateCompanion();
     }
 
     internal static bool UsesSaveBalloon(AppearancePreferences appearance, bool primaryIndicator, int additionalIndicators) =>

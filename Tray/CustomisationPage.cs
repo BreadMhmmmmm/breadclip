@@ -33,7 +33,9 @@ internal sealed class IndicatorPlacement : Control
     }
     protected override void OnPaint(PaintEventArgs e)
     {
-        base.OnPaint(e); var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+        base.OnPaint(e); var g = e.Graphics;
+        WindowTheme.PaintCanvas(g, this, WindowTheme.Surface);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = WindowTheme.Round(DisplayArea, 12); using var fill = new SolidBrush(WindowTheme.Input); using var edge = new Pen(Focused ? WindowTheme.Accent : WindowTheme.BorderHover);
         g.FillPath(fill, path); g.DrawPath(edge, path);
         WindowTheme.DrawText(g, "Your recording display", Font, Rectangle.Inflate(DisplayArea, -12, -40), WindowTheme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);

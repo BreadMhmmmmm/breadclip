@@ -1,5 +1,16 @@
 BREAD CLIP - WINDOWS 11 X64 PORTABLE PROTOTYPE
 
+PREVIEW 0.342.0 (UNSIGNED)
+Capture initialization overlaps the splash and Home appears with settled recording controls. The companion drag reuses its layered surface, the save reaction is a larger pixel thumbs-up, and the dock has a taller Record switch and separate accent Save Clip tile.
+This portable folder includes the .NET 10 runtime; no separate .NET installation is required.
+
+PREVIEW 0.341.0 (UNSIGNED)
+The app and taskbar icon now use the Bread Clip mark from the splash screen. The Clips tab uses the supplied video-frame play icon.
+
+PREVIEW 0.340.0 (UNSIGNED)
+The desktop companion has smoother high-refresh dock motion, a clearer recording switch, a rolling replay duration and a brief pixel-style selfie after a successful save. The dock uses a subtly translucent theme surface.
+This portable folder includes the .NET 10 runtime; no separate .NET installation is required.
+
 PREVIEW 0.336.0 (UNSIGNED)
 Restoring Bread Clip now explicitly requests foreground activation to keep its Alt+Tab position current. If Windows blocks foreground activation, the taskbar flashes once.
 

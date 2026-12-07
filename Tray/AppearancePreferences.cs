@@ -93,7 +93,7 @@ internal sealed record AppearancePreferences
     internal static Color Colour(int rgb) => Color.FromArgb(255, rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255);
     internal static int Rgb(Color colour) => colour.R << 16 | colour.G << 8 | colour.B;
     internal static string WidgetName(HomeWidget widget) => widget switch
-    { HomeWidget.Clips => "Saved clips", HomeWidget.Latest => "Latest clip", HomeWidget.Audio => "Audio devices", HomeWidget.System => "Breadclip stats", _ => "Specs" };
+    { HomeWidget.Clips => "Recent clips", HomeWidget.Latest => "Latest clip", HomeWidget.Audio => "Audio devices", HomeWidget.System => "Breadclip stats", _ => "Specs" };
     internal AppearancePreferences Move(HomeWidget source, HomeWidget target)
     {
         var order = Home.ToList(); var item = order.Single(row => row.Widget == source);

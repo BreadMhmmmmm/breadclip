@@ -42,8 +42,49 @@ internal sealed class AudioDevicesCard : GlassPanel
     internal event Func<int, bool>? MicrophoneGainApplyRequested;
 
     private float _density=1;
+    private int _dividerY;
     private string _fontFamily = UiFonts.StyleFamily;
     private int P(int value)=>(int)Math.Round(value*_density);
+    private static int MeasureLineHeight(Font font, int minScaled) =>
+        Math.Max(Math.Max(1, minScaled), TextRenderer.MeasureText("Ag", font, Size.Empty, TextFormatFlags.NoPadding).Height + 2);
+
+    internal int RequiredInlineHeight()
+    {
+        if (!HomeInline) return P(InlineHeight);
+        ApplyMaterialPalette();
+        var machined = DashboardWidgetSurface.Toaster;
+        var titleH = Math.Max(P(33), MeasureLineHeight(_title.Font, P(24)));
+        var wellTop = Math.Max(P(57), P(14) + titleH + Math.Max(4, P(8)));
+        var outCapH = MeasureLineHeight(_outputCaption.Font, P(18));
+        var outCapY = Math.Max(P(72), wellTop + Math.Max(6, P(12)));
+        var outH = MeasureLineHeight(_output.Font, P(24));
+        var outY = Math.Max(P(92), outCapY + outCapH + Math.Max(1, P(2)));
+        var divY = outY + outH + Math.Max(5, P(9));
+
+        var inCapH = MeasureLineHeight(_inputCaption.Font, P(machined ? 16 : 18));
+        var meterH = Math.Max(10, P(14));
+        var captionRowH = Math.Max(inCapH, meterH);
+        var captionTop = Math.Max(P(155) - captionRowH - Math.Max(2, P(4)), divY + Math.Max(5, P(8)));
+        var inputTop = Math.Max(P(155), captionTop + captionRowH + Math.Max(3, P(4)));
+        var inputH = Math.Max(P(34), _input.PreferredHeight);
+        var wellBottom = inputTop + inputH + Math.Max(6, P(9));
+
+        var switchH = Math.Max(24, P(32));
+        var includeH = Math.Max(switchH, MeasureLineHeight(_includeCaption.Font, P(24)));
+        var includeTop = Math.Max(P(213), wellBottom + Math.Max(8, P(12)));
+
+        var gainLabelH = MeasureLineHeight(_gainCaption.Font, P(22));
+        var gainSliderH = Math.Max(22, P(28));
+        var gainWellPadTop = Math.Max(6, P(8));
+        var gainWellPadBot = Math.Max(5, P(7));
+        var noteH = MeasureLineHeight(_note.Font, P(24));
+        var applyH = Math.Max(P(30), MeasureLineHeight(_apply.Font, P(24)) + 4);
+        var footerH = Math.Max(noteH, applyH);
+
+        var minGainTop = Math.Max(P(264), includeTop + includeH + Math.Max(10, P(16)) + gainWellPadTop);
+        var needed = minGainTop + gainLabelH + Math.Max(2, P(4)) + gainSliderH + gainWellPadBot + Math.Max(8, P(14)) + footerH + Math.Max(8, P(12));
+        return Math.Max(P(InlineHeight), needed);
+    }
     private Font DensityFont(float referencePt, float density, FontStyle style, float minPt)
     {
         Font? preferred = null;
@@ -268,30 +309,65 @@ internal sealed class AudioDevicesCard : GlassPanel
         {
             ApplyMaterialPalette();_apply.Text="Apply";
             var machined = DashboardWidgetSurface.Toaster;
-            _title.SetBounds(P(16),P(14),Math.Max(P(1),Width-P(72)),P(33));_refresh.SetBounds(Width-P(38),P(16),P(30),P(30));
-            _outputCaption.Visible=true;_outputCaption.Text="Playback";
-            _outputCaption.SetBounds(P(54),P(72),Math.Max(P(1),Width-P(70)),P(18));_output.SetBounds(P(54),P(92),Math.Max(P(1),Width-P(70)),P(24));
-            var inputTop = P(155);
-            var captionHeight = P(machined ? 14 : 16);
-            var meterHeight = P(14);
+            var titleH = Math.Max(P(33), MeasureLineHeight(_title.Font, P(24)));
+            var refreshS = Math.Max(24, P(30));
+            _title.SetBounds(P(16), P(14), Math.Max(P(1), Width - refreshS - P(42)), titleH);
+            _refresh.SetBounds(Width - refreshS - P(8), P(16), refreshS, refreshS);
+
+            var wellTop = Math.Max(P(57), _title.Bottom + Math.Max(4, P(8)));
+            _outputCaption.Visible = true;
+            _outputCaption.Text = "Playback";
+            var outCapH = MeasureLineHeight(_outputCaption.Font, P(18));
+            var outCapY = Math.Max(P(72), wellTop + Math.Max(6, P(12)));
+            var outH = MeasureLineHeight(_output.Font, P(24));
+            var outY = Math.Max(P(92), outCapY + outCapH + Math.Max(1, P(2)));
+            _outputCaption.SetBounds(P(54), outCapY, Math.Max(P(1), Width - P(70)), outCapH);
+            _output.SetBounds(P(54), outY, Math.Max(P(1), Width - P(70)), outH);
+            _dividerY = _output.Bottom + Math.Max(5, P(9));
+
+            var inputCaptionH = MeasureLineHeight(_inputCaption.Font, P(machined ? 16 : 18));
+            var meterHeight = Math.Max(10, P(14));
+            var captionRowH = Math.Max(inputCaptionH, meterHeight);
+            var captionTop = Math.Max(P(155) - captionRowH - Math.Max(2, P(4)), _dividerY + Math.Max(5, P(8)));
             var meterLeft = Math.Max(P(54), Width - P(138));
-            _meter.SetBounds(meterLeft, inputTop - meterHeight, P(120), meterHeight);
-            _inputCaption.SetBounds(P(54), inputTop - captionHeight,
-                Math.Max(P(1), meterLeft - P(54) - P(6)), captionHeight);
-            _input.SetBounds(P(44), inputTop, Math.Max(P(1), Width - P(65)), P(34));
+            _meter.SetBounds(meterLeft, captionTop + (captionRowH - meterHeight) / 2, P(120), meterHeight);
+            _inputCaption.SetBounds(P(54), captionTop + (captionRowH - inputCaptionH) / 2,
+                Math.Max(P(1), meterLeft - P(54) - P(6)), inputCaptionH);
+
+            var inputTop = Math.Max(P(155), captionTop + captionRowH + Math.Max(3, P(4)));
+            var inputH = Math.Max(P(34), _input.PreferredHeight);
+            _input.SetBounds(P(44), inputTop, Math.Max(P(1), Width - P(65)), inputH);
+            var wellBottom = _input.Bottom + Math.Max(6, P(9));
+
             var switchLeft = Width - P(machined ? 105 : 98);
             var includeLeft = P(machined ? 31 : 24);
-            var includeTop = P(213);
-            _includeCaption.SetBounds(includeLeft,includeTop,Math.Max(P(1),switchLeft-includeLeft-P(16)),P(32));
-            _includeMicrophone.SetBounds(switchLeft,includeTop,P(74),P(32));
-            var extra = Math.Max(0, Height - P(InlineHeight));
-            var gainLabelY = P(264) + extra / 2;
-            var gainLabelHeight = P(22);
-            _gainCaption.SetBounds(P(44), gainLabelY, Math.Max(P(1), Width - P(142)), gainLabelHeight);
-            _gainValue.SetBounds(Width - P(82), gainLabelY, P(66), gainLabelHeight);
-            _gain.SetBounds(P(16),gainLabelY + P(26),Math.Max(P(1),Width-P(32)),P(28));
+            var switchH = Math.Max(24, P(32));
+            var includeH = Math.Max(switchH, MeasureLineHeight(_includeCaption.Font, P(24)));
+            var includeTop = Math.Max(P(213), wellBottom + Math.Max(8, P(12)));
+            _includeCaption.SetBounds(includeLeft, includeTop, Math.Max(P(1), switchLeft - includeLeft - P(16)), includeH);
+            _includeMicrophone.SetBounds(switchLeft, includeTop + (includeH - switchH) / 2, P(74), switchH);
+
+            var gainLabelH = MeasureLineHeight(_gainCaption.Font, P(22));
+            var gainSliderH = Math.Max(22, P(28));
+            var gainWellPadTop = Math.Max(6, P(8));
+            var gainWellPadBot = Math.Max(5, P(7));
+            var noteH = MeasureLineHeight(_note.Font, P(24));
+            var applyH = Math.Max(P(30), MeasureLineHeight(_apply.Font, P(24)) + 4);
+            var footerH = Math.Max(noteH, applyH);
+            var minGainTop = Math.Max(P(264), includeTop + includeH + Math.Max(10, P(16)) + gainWellPadTop);
+            var minBottom = minGainTop + gainLabelH + Math.Max(2, P(4)) + gainSliderH + gainWellPadBot + Math.Max(8, P(14)) + footerH + Math.Max(8, P(12));
+            var extra = Math.Max(0, Height - minBottom);
+            var gainLabelY = minGainTop + extra / 2;
+            _gainCaption.SetBounds(P(44), gainLabelY, Math.Max(P(1), Width - P(142)), gainLabelH);
+            _gainValue.SetBounds(Width - P(82), gainLabelY, P(66), gainLabelH);
+            _gain.SetBounds(P(16), gainLabelY + gainLabelH + Math.Max(2, P(4)), Math.Max(P(1), Width - P(32)), gainSliderH);
+
             _note.TextAlign = _apply.Visible ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleCenter;
-            _note.SetBounds(P(16),P(344) + extra,Math.Max(P(1),Width-(_apply.Visible?P(120):P(32))),P(24));_apply.SetBounds(Width-P(96),P(341) + extra,P(80),P(30));
+            var preferredNoteTop = P(344) + Math.Max(0, Height - P(InlineHeight));
+            var noteTop = Math.Max(preferredNoteTop, _gain.Bottom + gainWellPadBot + Math.Max(8, P(14)));
+            noteTop = Math.Min(noteTop, Math.Max(_gain.Bottom + gainWellPadBot + 4, Height - footerH - Math.Max(6, P(8))));
+            _note.SetBounds(P(16), noteTop, Math.Max(P(1), Width - (_apply.Visible ? P(120) : P(32))), noteH);
+            _apply.SetBounds(Width - P(96), Math.Max(0, noteTop - Math.Max(0, (applyH - noteH) / 2)), P(80), applyH);
             return;
         }
         _note.TextAlign = ContentAlignment.TopLeft;
@@ -332,14 +408,19 @@ internal sealed class AudioDevicesCard : GlassPanel
             WindowTheme.ClearCanvas(graphics,WindowTheme.Background);
             DashboardWidgetSurface.PaintShell(graphics, Width, Height, _density);
             var wellWidth = Math.Max(1, Width - P(24));
-            DashboardWidgetSurface.PaintWell(graphics, new Rectangle(P(12), P(57), wellWidth,
-                Math.Max(1, _input.Bottom + P(9) - P(57))), P(12), _density);
-            DashboardWidgetSurface.PaintWidgetRule(graphics, P(24), Width - P(24), _output.Bottom + P(9));
-            var gainTop = _gainCaption.Top - P(8);
+            var wellTop = Math.Max(P(57), _title.Bottom + Math.Max(4, P(8)));
+            DashboardWidgetSurface.PaintWell(graphics, new Rectangle(P(12), wellTop, wellWidth,
+                Math.Max(1, _input.Bottom + Math.Max(6, P(9)) - wellTop)), P(12), _density);
+            var ruleY = _dividerY > 0 ? _dividerY : _output.Bottom + P(9);
+            DashboardWidgetSurface.PaintWidgetRule(graphics, P(24), Width - P(24), ruleY);
+            var gainTop = _gainCaption.Top - Math.Max(6, P(8));
             DashboardWidgetSurface.PaintWell(graphics, new Rectangle(P(12), gainTop, wellWidth,
-                Math.Max(1, _gain.Bottom + P(7) - gainTop)), P(12), _density);
-            AppIcons.Draw(graphics, "\uE767", new Rectangle(P(19), P(82), P(23), P(23)), WindowTheme.Secondary);
-            AppIcons.Draw(graphics, "\uE1D6", new Rectangle(P(19), P(151), P(23), P(23)), WindowTheme.Secondary);
+                Math.Max(1, _gain.Bottom + Math.Max(5, P(7)) - gainTop)), P(12), _density);
+            var iconSize = P(23);
+            var playbackIconY = (_outputCaption.Top + _output.Bottom - iconSize) / 2;
+            var micIconY = (_inputCaption.Top + _input.Bottom - iconSize) / 2;
+            AppIcons.Draw(graphics, "\uE767", new Rectangle(P(19), playbackIconY, iconSize, iconSize), WindowTheme.Secondary);
+            AppIcons.Draw(graphics, "\uE1D6", new Rectangle(P(19), micIconY, iconSize, iconSize), WindowTheme.Secondary);
             AppIcons.Draw(graphics,"\uE767",new Rectangle(P(20), _gainCaption.Top, P(22), _gainCaption.Height),WindowTheme.Secondary);
             return;
         }

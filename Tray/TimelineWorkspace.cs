@@ -250,9 +250,28 @@ internal sealed class TimelineControlsBar:GlassPanel
     private readonly Control _tags;
     internal TimelineControlsBar(Control tags)
     {Name="TimelineControls";Dock=DockStyle.Top;Height=46;_tags=tags;BackColor=WindowTheme.TimelineSurface;Controls.Add(tags);}
+    internal void ApplyUiScale()
+    {
+        Height=UiScale.Px(46,34);
+        var pillH=UiScale.Px(34,26);
+        var pillFont=UiScale.Font(9.5f,minPt:7.5f);
+        var margin=new Padding(0,UiScale.Px(2,1),UiScale.Px(4,3),0);
+        foreach(var button in _tags.Controls.OfType<RoundedButton>())
+        {
+            button.Font=pillFont;
+            var baseW=button.Name=="ShowSoundEffectsTracks"?156:100;
+            var minW=button.Name=="ShowSoundEffectsTracks"?138:90;
+            var measured=TextRenderer.MeasureText(button.Text,pillFont).Width+UiScale.Px(44,38);
+            var targetW=UiScale.Scale>=0.99f?UiScale.Px(baseW,minW):Math.Max(UiScale.Px(baseW,minW),measured);
+            button.Size=new(targetW,pillH);
+            button.Margin=margin;
+            button.Invalidate();
+        }
+        PerformLayout();
+    }
     protected override void OnPaintBackground(PaintEventArgs e)=>WindowTheme.ClearCanvas(e.Graphics,WindowTheme.TimelineSurface);
     protected override void OnLayout(LayoutEventArgs e)
     {
-        base.OnLayout(e);if(_tags is not null)_tags.SetBounds(0,0,Math.Max(1,Width),40);
+        base.OnLayout(e);if(_tags is not null)_tags.SetBounds(0,0,Math.Max(1,Width),UiScale.Px(40,30));
     }
 }

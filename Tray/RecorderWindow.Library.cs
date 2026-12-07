@@ -182,7 +182,7 @@ internal sealed partial class RecorderWindow
     private HighlightReelDialog? _reelDialog;
     private async Task CreateReelAsync()
     {
-        if (_deletingClips || _editor.Busy || _reelDialog is not null) return;
+        if (_deletingClips || EditorBusy || _reelDialog is not null) return;
         var clips = _gallery.MarkedClips.OrderBy(c => c.SavedAt).ToArray();
         if (clips.Length is < 2 or > 30) { MessageBox.Show(this, "Select 2–30 clips for a reel.", "Highlight reel"); return; }
         _hoverPreview.Stop();
@@ -280,7 +280,7 @@ internal sealed partial class RecorderWindow
 
     private async Task DeleteMarkedClipsAsync()
     {
-        if (_deletingClips || _editor.Busy) return;
+        if (_deletingClips || EditorBusy) return;
         var clips = _gallery.MarkedClips.ToArray();
         if (clips.Length == 0) return;
         var edited = clips.Count(clip => clip.IsEdited);

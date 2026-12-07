@@ -162,7 +162,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
             _pendingTrim = (start, end);
             preview.SetTrimRange(start, end);
         };
-        foreach (var zoom in new[] { 1, 2, 4, 8, 16 }) ZoomControl.Items.Add(zoom);
+        foreach (var zoom in new[] { 1, 2, 4, 8, 16, 32, 64 }) ZoomControl.Items.Add(zoom);
         ZoomControl.Format += (_, args) => args.Value = $"{args.ListItem}×";
         ZoomControl.FormattingEnabled = true; ZoomControl.SelectedIndex = 0;
         ZoomControl.SelectedIndexChanged += (_, _) => { if (!_syncing && ZoomControl.SelectedItem is int zoom) Timeline.Zoom = zoom; };

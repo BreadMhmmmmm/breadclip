@@ -19,6 +19,7 @@ internal static class AppIcons
     internal const string RecordingFilm="\uF105",RecordingHistory="\uF106",SaveReplay="\uF107";
     internal const string Typeface = "\uF109";
     internal const string BreadSlice = "\uF108";
+    internal const string ClipsVideo = "\uF10B";
     internal const string ShareBox="\uF104";
     internal const string LandscapeFrame="\uF101",PortraitFrame="\uF102",SquareFrame="\uF103";
     internal static void DrawFrameStep(Graphics graphics,Rectangle bounds,Color color,bool forward)
@@ -78,7 +79,7 @@ internal static class AppIcons
     }
     internal static bool Draw(Graphics g, string? glyph, Rectangle box, Color color, double? animationPhase = null)
     {
-        if (glyph is not { Length: 1 } || !(Known(glyph[0]) || glyph[0] is '\uF101' or '\uF102' or '\uF103' or '\uF104' or '\uF105' or '\uF106' or '\uF107' or '\uF108' or '\uF109' or '\uF10A' or '\uE762' or '\uE7C3' or '\uE892' or '\uE893' or '\uE787' or '\uE80A' or '\uE990' or '\uE95E' or '\uE950' or '\uE964' or '\uE945')) return false;
+        if (glyph is not { Length: 1 } || !(Known(glyph[0]) || glyph[0] is '\uF101' or '\uF102' or '\uF103' or '\uF104' or '\uF105' or '\uF106' or '\uF107' or '\uF108' or '\uF109' or '\uF10A' or '\uF10B' or '\uE762' or '\uE7C3' or '\uE892' or '\uE893' or '\uE787' or '\uE80A' or '\uE990' or '\uE95E' or '\uE950' or '\uE964' or '\uE945')) return false;
         var state = g.Save();
         try
         {
@@ -172,7 +173,31 @@ internal static class AppIcons
                         g.RotateTransform(wave * 4); g.ScaleTransform(1 - squeeze * .045f, 1 + squeeze * .025f);
                         g.TranslateTransform(-12,-12);
                     }
-                    AppBrand.DrawClip(g, new Rectangle(2,2,20,20), color);
+                    var frameRect = new RectangleF(2.5f, 4f, 19f, 16f);
+                    using var frame = WindowTheme.Round(frameRect, 2.6f);
+                    using (var tint = new SolidBrush(Color.FromArgb(20, color)))
+                        g.FillPath(tint, frame);
+
+                    var barClip = g.Save();
+                    g.SetClip(frame, CombineMode.Intersect);
+                    using (var bar = new GraphicsPath(FillMode.Alternate))
+                    {
+                        bar.AddRectangle(new RectangleF(2.2f, 15.0f, 19.6f, 5.4f));
+                        using var pill = WindowTheme.Round(new RectangleF(4.8f, 16.75f, 5.4f, 1.55f), 0.77f);
+                        bar.AddPath(pill, false);
+                        using var solid = new SolidBrush(color);
+                        g.FillPath(solid, bar);
+                    }
+                    g.Restore(barClip);
+
+                    var playState = g.Save();
+                    g.TranslateTransform(9.35f, 6.2f);
+                    g.ScaleTransform(0.36f, 0.36f);
+                    FillPlayTriangle(g, new RectangleF(0, 0, 16, 18), color);
+                    g.Restore(playState);
+
+                    using var framePen = new Pen(color, 1.75f) { LineJoin = LineJoin.Round };
+                    g.DrawPath(framePen, frame);
                     break;
                 }
                 case '\uE713':
@@ -195,6 +220,15 @@ internal static class AppIcons
                 case '\uE8F2': Rect(2,5,20,14,3); g.DrawArc(pen,5,8,5,8,50,260); g.DrawArc(pen,13,8,5,8,50,260); break;
                 case '\uE897': Circle(3,3,18); g.DrawArc(pen,9,6,6,7,180,220); Line(12,13,12,14); Circle(11.6f,17,.8f); break;
                 case '\uF10A': Rect(2,5,20,14); Line(2,13,22,13); Line(17,16,19,16); break;
+                case '\uF10B':
+                {
+                    Rect(2,4,20,16,4);
+                    using var play = new GraphicsPath();
+                    play.AddPolygon(new PointF[] { new(9,8), new(9,16), new(16,12) });
+                    using var fill = new SolidBrush(color);
+                    g.FillPath(fill, play);
+                    break;
+                }
                 case '\uE7F4': case '\uE7FC': Rect(3,4,18,13); Line(12,17,12,21,7,21,17,21); break;
                 case '\uE9E9': Line(3,6,21,6); Line(3,12,21,12); Line(3,18,21,18); Circle(6,4,4); Circle(14,10,4); Circle(8,16,4); break;
                 case '\uE917': Circle(3,3,18); Line(12,6,12,12,16,14); break;

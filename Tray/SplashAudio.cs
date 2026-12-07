@@ -57,7 +57,6 @@ internal sealed class SplashAudio : IDisposable
         {
             var sounds=new Dictionary<SplashCue,float[]>();
             foreach(var point in SplashTimeline.Cues)sounds[point.Cue]=Read(point.File);
-            sounds[SplashCue.Reveal]=Read("reveal");
             if(_disposed){_ready.TrySetResult();return;}
             var mixer=new MixingSampleProvider(WaveFormat.CreateIeeeFloatWaveFormat(48000,2)){ReadFully=true};
             output=new WasapiOut(AudioClientShareMode.Shared,true,25);

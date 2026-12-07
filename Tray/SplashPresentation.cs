@@ -4,7 +4,7 @@ namespace InstantReplay.Tray;
 
 internal readonly record struct SplashFrameSample(double Time,double Interval,bool Revealing);
 
-internal sealed record LaunchRevealRegions(Rectangle TitleBar, Rectangle Sidebar, Rectangle ReplayControls, Rectangle SavedClips, Rectangle Widgets, Rectangle StatusBar);
+internal sealed record LaunchRevealRegions(Rectangle TitleBar, Rectangle Sidebar, Rectangle ReplayControls, Rectangle SavedClips, Rectangle Widgets, Rectangle StatusBar, RectangleF BrandClipTarget = default);
 
 internal sealed record PreparedLaunch(Rectangle Bounds,Rectangle Source,nint Owner,TransitionSurface? Image,LaunchRevealRegions? Regions=null);
 

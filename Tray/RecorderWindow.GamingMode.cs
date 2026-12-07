@@ -10,27 +10,46 @@ internal sealed partial class RecorderWindow
     {
         base.OnActivated(args);
         _context.RefreshGamingFocus();
+        SyncCaptureBarHeight();
     }
 
     private FormSection BuildGamingModeSettings()
     {
-        var section = new FormSection("Gaming Mode");
-        var mode = new ModernComboBox { Name = "GamingMode", AccessibleName = "Gaming Mode", Dock = DockStyle.Fill };
+        var section = new FormSection("Gaming Mode", "\ue990");
+        var mode = new ModernComboBox { Name = "GamingMode", AccessibleName = "Gaming Mode", Visible = false };
         mode.Items.AddRange(["Off", "Automatic", "On"]);
         mode.SelectedIndex = (int)_context.Creator.GamingMode;
+
+        var modeTiles = new TactileTileGroup("GamingModeTiles", "Gaming Mode")
+        {
+            PreferredMaxColumns = 3,
+            TileHeight = 56
+        };
+        modeTiles.Controls.Add(mode);
+        modeTiles.BindToComboBox(mode, item => item?.ToString() switch
+        {
+            "Off" => ("Off", "Always animate", "\ue711"),
+            "On" => ("Always On", "Max FPS priority", "\ue945"),
+            _ => ("Automatic", "Detect games", "\ue990")
+        });
+
         var exclusions = new TextBox
         {
             Name = "GamingExclusions", AccessibleName = "Excluded games", Dock = DockStyle.Fill,
             Text = string.Join(", ", _context.Creator.GamingExclusions ?? []), MaxLength = 3296,
             BackColor = WindowTheme.Input, ForeColor = WindowTheme.Text
         };
-        var save = new RoundedButton("Save exclusions") { Name = "SaveGamingExclusions" };
-        _gamingModeStatus = new GlassLabel { Name = "GamingModeStatus", AutoSize = true, ForeColor = WindowTheme.Secondary };
+        var save = new RoundedButton("Save exclusions") { Name = "SaveGamingExclusions" }.WithIcon("\ue74e");
+        _gamingModeStatus = new GlassLabel { Name = "GamingModeStatus", AutoSize = true, ForeColor = WindowTheme.Secondary, Anchor = AnchorStyles.Left };
         var syncing = false;
         mode.SelectedIndexChanged += (_, _) =>
         {
             if (syncing || mode.SelectedIndex < 0) return;
-            if (SaveGamingSettings(_context.Creator with { GamingMode = (GamingModePreference)mode.SelectedIndex })) return;
+            if (SaveGamingSettings(_context.Creator with { GamingMode = (GamingModePreference)mode.SelectedIndex }))
+            {
+                UpdateLiveProfileSummary();
+                return;
+            }
             syncing = true;
             mode.SelectedIndex = (int)_context.Creator.GamingMode;
             syncing = false;
@@ -41,11 +60,11 @@ internal sealed partial class RecorderWindow
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             SaveGamingSettings(_context.Creator with { GamingExclusions = entries });
         };
-        section.Add("Mode", mode);
-        section.Full(_gamingModeStatus);
-        section.Add("Excluded games", exclusions);
-        section.Full(save);
-        section.Note("Automatic follows the game in the foreground. Separate excluded game titles or executable names with commas.");
+        section.Full(modeTiles);
+        section.Add("Status", _gamingModeStatus, "\ue946");
+        section.Add("Excluded games", exclusions, "\ue8f2");
+        section.Add("", save);
+        section.Note("Automatic follows the foreground game. Separate excluded titles or executables with commas.");
         UpdateGamingModeStatus();
         return section;
     }
@@ -71,6 +90,7 @@ internal sealed partial class RecorderWindow
         if (_gamingModeStatus is not null)
             _gamingModeStatus.Text = _context.GamingModeActive ? "Active" :
                 _context.Creator.GamingMode == GamingModePreference.Auto ? "Waiting for a game" : "Off";
+        UpdateLiveProfileSummary();
     }
 
     internal void ApplyGamingMode()

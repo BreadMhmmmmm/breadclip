@@ -61,7 +61,10 @@ internal static class UiScale
         // Proportional density relative to the 2560x1400 master reference.
         // Using Min(wRatio, hRatio) preserves proportions on 16:9 and prevents vertical overflow on ultrawides.
         var raw = Math.Min(logicalW / ReferenceWidth, logicalH / ReferenceHeight);
-        var autoScale = Math.Clamp(raw, 0.68f, 1.35f);
+        var boosted = raw < 0.985f && logicalW >= 1500f && logicalH >= 900f
+            ? Math.Min(0.95f, raw * 1.25f)
+            : raw;
+        var autoScale = Math.Clamp(boosted, 0.68f, 1.35f);
         // Snap within 1.5% of 1.00f so the 2560x1440 master reference stays pixel-identical.
         if (Math.Abs(autoScale - 1.0f) < 0.015f) autoScale = 1.0f;
 
@@ -76,6 +79,10 @@ internal static class UiScale
         // Keep typography closely aligned with container scaling so text never overwhelms smaller containers,
         // while applying a gentle accessibility floor and keeping 1440p exact (1.00).
         var fontScale = Math.Clamp(1.0f + (finalScale - 1.0f) * 0.82f, 0.74f, 1.28f);
+        if (mode == UiDensityMode.Automatic && logicalW >= 1500f && logicalH is >= 900f and < 1200f)
+            fontScale = Math.Max(fontScale, Math.Min(0.98f, finalScale * 1.04f));
+        else if (mode == UiDensityMode.Automatic && clientSize.Height is >= 960 and < 1200 && clientSize.Width >= clientSize.Height * 1.5f)
+            fontScale = Math.Max(fontScale, 0.85f / (dpi / 96f));
         if (Math.Abs(finalScale - 1.0f) < 0.005f) fontScale = 1.0f;
 
         return (finalScale, fontScale, new Size((int)Math.Round(logicalW), (int)Math.Round(logicalH)));

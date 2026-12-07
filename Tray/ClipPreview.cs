@@ -17,35 +17,24 @@ namespace InstantReplay.Tray;
 internal sealed partial class ClipPreview : GlassUserControl
 {
     private readonly GlassLayout _transport;
-    private readonly ElementHost _host = new() { Name = "VideoSurface", Dock = DockStyle.Fill, BackColor = Color.Black };
-    private readonly MediaElement _media = new()
-    {
-        LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Manual,
-        Stretch = Stretch.Uniform, ScrubbingEnabled = true
-    };
-    private readonly System.Windows.Controls.Image _loadingPoster = new() { Stretch=Stretch.Uniform,IsHitTestVisible=false,Visibility=System.Windows.Visibility.Collapsed };
-    private readonly CropOverlay _crop = new();
-    private readonly System.Windows.Controls.Grid _videoLayers = new() { ClipToBounds = true, Background = WpfMedia.Brushes.Black };
+    private readonly Panel _videoContainer = new GlassPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+    private ElementHost? _host;
+    private MediaElement? _media;
+    private System.Windows.Controls.Image? _loadingPoster;
+    private CropOverlay? _crop;
+    private System.Windows.Controls.Grid? _videoLayers;
     // MediaElement measures to the video's aspect ratio. Transform its full-viewport
     // parent so framing/clip coordinates also include any letterbox margins.
-    private readonly System.Windows.Controls.Grid _videoPlane = new();
-    private readonly System.Windows.Controls.TextBlock _captionText = new()
-    {
-        Foreground = WpfMedia.Brushes.White, FontFamily = new WpfMedia.FontFamily("Segoe UI"), FontWeight = System.Windows.FontWeights.SemiBold,
-        TextWrapping = System.Windows.TextWrapping.Wrap, TextAlignment = System.Windows.TextAlignment.Center
-    };
-    private readonly System.Windows.Controls.Border _captionBadge = new()
-    {
-        Background = new WpfMedia.SolidColorBrush(WpfMedia.Color.FromArgb(205, 5, 5, 7)), CornerRadius = new System.Windows.CornerRadius(8),
-        Padding = new System.Windows.Thickness(12, 8, 12, 8), VerticalAlignment = System.Windows.VerticalAlignment.Bottom,
-        HorizontalAlignment = System.Windows.HorizontalAlignment.Center, IsHitTestVisible = false, Visibility = System.Windows.Visibility.Collapsed
-    };
+    private System.Windows.Controls.Grid? _videoPlane;
+    private System.Windows.Controls.TextBlock? _captionText;
+    private System.Windows.Controls.Border? _captionBadge;
     private IReadOnlyList<CaptionCue> _captions = [];
     private bool _showCaptionSpeakers;
     internal void SetCaptions(IReadOnlyList<CaptionCue> cues, bool speakers)
     { _captions = cues; _showCaptionSpeakers = speakers; UpdateCaption(); }
     private void UpdateCaption()
     {
+        if (_captionText is null || _captionBadge is null) return;
         var position = Position.TotalSeconds; var lo = 0; var hi = _captions.Count - 1; var found = -1;
         while (lo <= hi) { var middle = lo + (hi - lo) / 2; if (_captions[middle].Start <= position) { found = middle; lo = middle + 1; } else hi = middle - 1; }
         var cue = found >= 0 && position < _captions[found].End ? _captions[found] : null;
@@ -53,17 +42,20 @@ internal sealed partial class ClipPreview : GlassUserControl
         if (_captionText.Text != text) _captionText.Text = text;
         _captionBadge.Visibility = text.Length == 0 ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
     }
-    private readonly WpfMedia.ScaleTransform _viewScale = new(1, 1);
-    private readonly WpfMedia.TranslateTransform _viewOffset = new();
-    private readonly WpfMedia.RectangleGeometry _viewClip = new();
+    private WpfMedia.ScaleTransform? _viewScale;
+    private WpfMedia.TranslateTransform? _viewOffset;
+    private WpfMedia.RectangleGeometry? _viewClip;
+    private double? _pendingCropAspect;
+    private bool _wpfReady;
+    internal bool HasWpfHost => _wpfReady;
     private bool _animateFraming;
     private bool _framingEnabled = true;
-    internal VideoCrop Crop => _crop.Selection;
+    internal VideoCrop Crop => _crop?.Selection ?? new VideoCrop();
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool CropMode
     {
-        get => _crop.Editing;
-        set { if (_crop.Editing == value) return; if (!value && _crop.Selecting) { _crop.CancelDraw(); return; } _crop.Editing = value; ApplyFraming(false); }
+        get => _crop?.Editing ?? false;
+        set { if (_crop is null || _crop.Editing == value) return; if (!value && _crop.Selecting) { _crop.CancelDraw(); return; } _crop.Editing = value; ApplyFraming(false); }
     }
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool FramingEnabled
@@ -83,16 +75,20 @@ internal sealed partial class ClipPreview : GlassUserControl
     {
         get
         {
-            if(_viewClip.Rect.IsEmpty||_videoLayers.ActualWidth<=0||_videoLayers.ActualHeight<=0)return _host.ClientRectangle;
+            if(_host is null||_viewClip is null||_videoLayers is null||_videoPlane is null||_viewClip.Rect.IsEmpty||_videoLayers.ActualWidth<=0||_videoLayers.ActualHeight<=0)return _host?.ClientRectangle??_videoContainer.ClientRectangle;
             var box=_videoPlane.TransformToAncestor(_videoLayers).TransformBounds(_viewClip.Rect);
             return Rectangle.Intersect(_host.ClientRectangle,Rectangle.Round(new RectangleF((float)(box.X*_host.Width/_videoLayers.ActualWidth),(float)(box.Y*_host.Height/_videoLayers.ActualHeight),(float)(box.Width*_host.Width/_videoLayers.ActualWidth),(float)(box.Height*_host.Height/_videoLayers.ActualHeight))));
         }
     }
     internal double Magnification => VideoFraming.Zoom(Crop);
-    internal double MaximumMagnification => Math.Clamp(Math.Min(_crop.VideoWidth, _crop.VideoHeight) / 16.0, 1, 4);
-    internal Size SourceSize => new(_crop.VideoWidth, _crop.VideoHeight);
+    internal double MaximumMagnification => _crop is null ? 1 : Math.Clamp(Math.Min(_crop.VideoWidth, _crop.VideoHeight) / 16.0, 1, 4);
+    internal Size SourceSize => _crop is null ? Size.Empty : new(_crop.VideoWidth, _crop.VideoHeight);
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    internal double? CropAspect { get => _crop.AspectRatio; set => _crop.AspectRatio = value; }
+    internal double? CropAspect
+    {
+        get => _crop is not null ? _crop.AspectRatio : _pendingCropAspect;
+        set { _pendingCropAspect = value; if (_crop is not null) _crop.AspectRatio = value; }
+    }
     internal event Action? MediaLoaded;
     internal event Action? MediaReleased;
     internal event Action<TimeSpan>? PositionChanged;
@@ -104,11 +100,11 @@ internal sealed partial class ClipPreview : GlassUserControl
         _fullscreen.Text=fullscreen?"Exit fullscreen (Esc)":"Fullscreen video (F11)";
         _fullscreen.UpdateIcon(fullscreen?"\uE73F":"\uE740");
     }
-    internal void ResetCrop() { CropMode = false; _crop.Reset(); }
-    internal void BeginCropDraw() { if (!_ready || !FramingEnabled) return; Pause(); CropMode = true; _crop.BeginDraw(); }
-    internal void BeginCropAdjust() { if (!_ready || !FramingEnabled) return; Pause(); CropMode = true; _crop.BeginAdjust(); }
-    internal void CancelCropDraw() { if (CropMode) _crop.CancelDraw(); }
-    internal void SetCrop(VideoCrop crop) { _crop.Set(crop); }
+    internal void ResetCrop() { CropMode = false; _crop?.Reset(); }
+    internal void BeginCropDraw() { if (!_ready || !FramingEnabled || _crop is null) return; Pause(); CropMode = true; _crop.BeginDraw(); }
+    internal void BeginCropAdjust() { if (!_ready || !FramingEnabled || _crop is null) return; Pause(); CropMode = true; _crop.BeginAdjust(); }
+    internal void CancelCropDraw() { if (CropMode) _crop?.CancelDraw(); }
+    internal void SetCrop(VideoCrop crop) { EnsureWpfHost(); _crop?.Set(crop); }
     internal void SetMagnification(double zoom)
     {
         if (!_ready || !FramingEnabled) return;
@@ -116,7 +112,7 @@ internal sealed partial class ClipPreview : GlassUserControl
     }
     internal void SetMagnificationAt(double zoom, System.Windows.Point pointer)
     {
-        if (!_ready || !FramingEnabled || _viewClip.Rect.IsEmpty) return;
+        if (!_ready || !FramingEnabled || _viewClip is null || _videoLayers is null || _videoPlane is null || _crop is null || _viewClip.Rect.IsEmpty) return;
         var video = VideoFraming.Fit(_videoLayers.ActualWidth, _videoLayers.ActualHeight, _crop.VideoWidth, _crop.VideoHeight);
         var inverse = _videoPlane.TransformToAncestor(_videoLayers).Inverse;
         if (video.IsEmpty || inverse is null) return;
@@ -129,6 +125,7 @@ internal sealed partial class ClipPreview : GlassUserControl
     }
     private void SetFraming(VideoCrop crop)
     {
+        if (_crop is null) return;
         _ = crop.Pixels(_crop.VideoWidth, _crop.VideoHeight);
         CancelCropDraw();
         _crop.Editing = false;
@@ -171,23 +168,45 @@ internal sealed partial class ClipPreview : GlassUserControl
     private IReadOnlyList<ZoomKeyframe> _zoomKeys = [];
     private IReadOnlyList<SpeedSection> _speedSections = [];
     private AudioProcessing _processing = new();
+    private bool HasCustomSpeed => _speedSections.Count > 0 || Math.Abs(IslandSpeeds[_islandSpeedIndex] - 1.0) > .0001;
+    private IReadOnlyList<SpeedSection> EffectiveSpeeds()
+    {
+        var island = IslandSpeeds[_islandSpeedIndex];
+        if (Math.Abs(island - 1.0) <= .0001) return _speedSections;
+        var total = Math.Max(0.1, _duration.TotalSeconds);
+        var defaultRate = Math.Clamp(island, 0.25, 2.0);
+        if (_speedSections.Count == 0) return [new SpeedSection(0, total, defaultRate)];
+        var combined = new List<SpeedSection>(_speedSections.Count * 2 + 1);
+        var cursor = 0d;
+        foreach (var s in _speedSections)
+        {
+            if (s.Start - cursor >= 0.1) combined.Add(new SpeedSection(cursor, s.Start, defaultRate));
+            combined.Add(new SpeedSection(Math.Max(cursor, s.Start), s.End, Math.Clamp(s.Rate * island, 0.25, 2.0)));
+            cursor = s.End;
+        }
+        if (total - cursor >= 0.1) combined.Add(new SpeedSection(cursor, total, defaultRate));
+        return combined;
+    }
     internal void ConfigureEdits(IReadOnlyList<ZoomKeyframe> zoom, IReadOnlyList<SpeedSection> speeds, AudioProcessing processing)
     {
         if(_zoomKeys.SequenceEqual(zoom)&&_speedSections.SequenceEqual(speeds)&&_processing==processing)return;
         var position = Position; var resume = _playing; if (resume) Pause();
         _zoomKeys = zoom; _speedSections = speeds; _processing = processing; _motionPosition = position;
-        _media.Position = position;
-        if (_audio is not null) { _audio.Speeds = speeds; _audio.Processing = processing; }
+        if (_media is not null) _media.Position = position;
+        if (_audio is not null) { _audio.Speeds = EffectiveSpeeds(); _audio.Processing = processing; }
         UpdateMotion(); if (resume) Play();
     }
     private void UpdateMotion()
     {
-        if (!_ready) return;
-        var edit = new VideoEdit(TimeSpan.Zero, _duration, Crop, Zooms: _zoomKeys, Speeds: _speedSections,ZoomRanges:_zoomRanges);
-        var speed = edit.SpeedAt(Position.TotalSeconds) * IslandSpeeds[_islandSpeedIndex];
+        if (!_ready || _media is null) return;
+        var effective = EffectiveSpeeds();
+        var edit = new VideoEdit(TimeSpan.Zero, _duration, Crop, Zooms: _zoomKeys, Speeds: effective, ZoomRanges: _zoomRanges);
+        var speed = edit.SpeedAt(Position.TotalSeconds);
+        if (_speedSections.Count == 0 || !edit.Speeds!.Any(s => Position.TotalSeconds >= s.Start && Position.TotalSeconds <= s.End))
+            speed = IslandSpeeds[_islandSpeedIndex];
         if (Math.Abs(_media.SpeedRatio - speed) > .0001)
-        { var position = Position; _media.SpeedRatio = speed; if (_speedSections.Count > 0) _media.Position = position; }
-        if (_playing && _speedSections.Count > 0 && Math.Abs((_media.Position - Position).TotalSeconds) > .12 && Stopwatch.GetElapsedTime(_lastClockCorrection).TotalMilliseconds > 200)
+        { var position = Position; _media.SpeedRatio = speed; if (HasCustomSpeed) _media.Position = position; }
+        if (_playing && HasCustomSpeed && Math.Abs((_media.Position - Position).TotalSeconds) > .12 && Stopwatch.GetElapsedTime(_lastClockCorrection).TotalMilliseconds > 200)
         { _media.Position = Position; _lastClockCorrection = Stopwatch.GetTimestamp(); }
         if (_zoomKeys.Count > 0||_zoomRanges.Count>0) ApplyFraming(false);
         UpdateFilter();
@@ -213,8 +232,8 @@ internal sealed partial class ClipPreview : GlassUserControl
         get
         {
             if (!_playing) return _motionPosition;
-            if (_speedSections.Count == 0)
-                return TimeSpan.FromTicks(Math.Clamp(_media.Position.Ticks, _motionPosition.Ticks, _trimEnd.Ticks));
+            if (!HasCustomSpeed)
+                return _media is null ? _motionPosition : TimeSpan.FromTicks(Math.Clamp(_media.Position.Ticks, _motionPosition.Ticks, _trimEnd.Ticks));
             if (!_playing || _playTiming is null) return _motionPosition;
             var seconds = Stopwatch.GetElapsedTime(_playStarted).TotalSeconds;
             if (_audioOutput is { } output)
@@ -238,8 +257,7 @@ internal sealed partial class ClipPreview : GlassUserControl
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var video = new GlassPanel { Dock = DockStyle.Fill, Margin = new Padding(0,0,0,0) };
-        video.Controls.Add(_host);
+        var video = _videoContainer;
         video.Controls.Add(_message);
         _message.BringToFront();
         var transport=_transport=new GlassLayout{Name="PreviewTransport",Dock=DockStyle.Fill,Height=44,ColumnCount=5,RowCount=1,Margin=Padding.Empty};
@@ -279,20 +297,75 @@ internal sealed partial class ClipPreview : GlassUserControl
             if (control is Label) control.BackColor = WindowTheme.Surface;
         _message.BackColor = WindowTheme.MediaBackground;
         _message.ForeColor = Color.WhiteSmoke;
+        _toggle.Enabled = false;
+        _toggle.IconPainter=(graphics,bounds,color)=>AppIcons.DrawPlayback(graphics,bounds,color,_playing);
+        _toggle.Click += (_, _) => { if (_playing) Pause(); else Play(); };
+        _seek.ValueChanged += (_, _) =>
+        {
+            if (_updatingSeek || !_ready) return;
+            Seek(TimeSpan.FromMilliseconds(_duration.TotalMilliseconds * _seek.Value / _seek.Maximum));
+            UpdateTime();
+        };
+        _volume.ValueChanged += (_, _) => UpdateVolume();
+        _timer.Tick += (_, _) => UpdatePosition();
+    }
+
+    internal void WarmLayout()
+    {
+        EnsureWpfHost();
+        if (_host?.Child is System.Windows.UIElement root && !root.IsMeasureValid)
+        {
+            root.Measure(new System.Windows.Size(640, 360));
+            root.Arrange(new System.Windows.Rect(0, 0, 640, 360));
+        }
+    }
+
+    internal void EnsureWpfHost()
+    {
+        if (_wpfReady || _disposed) return;
+        _wpfReady = true;
+        _host = new ElementHost { Name = "VideoSurface", Dock = DockStyle.Fill, BackColor = WindowTheme.Surface };
+        _media = new MediaElement
+        {
+            LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Manual,
+            Stretch = Stretch.Uniform, ScrubbingEnabled = true
+        };
+        _loadingPoster = new System.Windows.Controls.Image { Stretch = Stretch.Uniform, IsHitTestVisible = false, Visibility = System.Windows.Visibility.Collapsed };
+        _crop = new CropOverlay { AspectRatio = _pendingCropAspect };
+        _videoLayers = new System.Windows.Controls.Grid { ClipToBounds = true, Background = WpfMedia.Brushes.Black };
+        _videoPlane = new System.Windows.Controls.Grid();
+        _captionText = new System.Windows.Controls.TextBlock
+        {
+            Foreground = WpfMedia.Brushes.White, FontFamily = new WpfMedia.FontFamily("Segoe UI"), FontWeight = System.Windows.FontWeights.SemiBold,
+            TextWrapping = System.Windows.TextWrapping.Wrap, TextAlignment = System.Windows.TextAlignment.Center
+        };
+        _captionBadge = new System.Windows.Controls.Border
+        {
+            Background = new WpfMedia.SolidColorBrush(WpfMedia.Color.FromArgb(205, 5, 5, 7)), CornerRadius = new System.Windows.CornerRadius(8),
+            Padding = new System.Windows.Thickness(12, 8, 12, 8), VerticalAlignment = System.Windows.VerticalAlignment.Bottom,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center, IsHitTestVisible = false, Visibility = System.Windows.Visibility.Collapsed
+        };
+        _viewScale = new WpfMedia.ScaleTransform(1, 1);
+        _viewOffset = new WpfMedia.TranslateTransform();
+        _viewClip = new WpfMedia.RectangleGeometry();
+        if (_editorHoverTransport) _viewClip.RadiusX = _viewClip.RadiusY = 9;
+
+        _videoContainer.Controls.Add(_host);
+        _message.BringToFront();
+
         var view = new WpfMedia.TransformGroup(); view.Children.Add(_viewScale); view.Children.Add(_viewOffset);
         _videoPlane.RenderTransform = view; _videoPlane.Clip = _viewClip;
         _videoPlane.Children.Add(_media);
         _videoLayers.Children.Add(_videoPlane); _videoLayers.Children.Add(_loadingPoster); _videoLayers.Children.Add(_crop);
         _captionBadge.Child = _captionText; _videoLayers.Children.Add(_captionBadge);
-        _host.BackColor=WindowTheme.Surface;
-        var videoBackdrop=new System.Windows.Controls.Grid{Background=new WpfMedia.SolidColorBrush(WpfMedia.Color.FromRgb(WindowTheme.Surface.R,WindowTheme.Surface.G,WindowTheme.Surface.B))};
-        videoBackdrop.Children.Add(_videoLayers);_host.Child=videoBackdrop;
-        _host.BackColorChanged+=(_,_)=>videoBackdrop.Background=new WpfMedia.SolidColorBrush(WpfMedia.Color.FromRgb(_host.BackColor.R,_host.BackColor.G,_host.BackColor.B));
+        var videoBackdrop = new System.Windows.Controls.Grid { Background = new WpfMedia.SolidColorBrush(WpfMedia.Color.FromRgb(WindowTheme.Surface.R, WindowTheme.Surface.G, WindowTheme.Surface.B)) };
+        videoBackdrop.Children.Add(_videoLayers); _host.Child = videoBackdrop;
+        _host.BackColorChanged += (_, _) => videoBackdrop.Background = new WpfMedia.SolidColorBrush(WpfMedia.Color.FromRgb(_host.BackColor.R, _host.BackColor.G, _host.BackColor.B));
         InitializeVideoEffects();
         _videoLayers.SizeChanged += (_, _) =>
         {
             ApplyFraming(false);
-            _videoLayers.Clip=new WpfMedia.RectangleGeometry(new WpfRect(0,0,_videoLayers.ActualWidth,_videoLayers.ActualHeight),12,12);
+            _videoLayers.Clip = new WpfMedia.RectangleGeometry(new WpfRect(0, 0, _videoLayers.ActualWidth, _videoLayers.ActualHeight), 12, 12);
             _captionText.FontSize = Math.Max(14, _videoLayers.ActualHeight * .036);
             _captionBadge.MaxWidth = Math.Max(40, _videoLayers.ActualWidth * .86);
             _captionBadge.Margin = new System.Windows.Thickness(0, 0, 0, Math.Max(12, _videoLayers.ActualHeight * .04));
@@ -321,7 +394,7 @@ internal sealed partial class ClipPreview : GlassUserControl
         };
         _crop.Changed += crop => { ApplyFraming(_animateFraming); CropChanged?.Invoke(crop); };
         _crop.SelectionFinished += () => { CropMode = false; CropChanged?.Invoke(Crop); };
-        _media.Volume = .6;
+        _media.Volume = Math.Clamp(_volume.Value / 100.0 * _editVolume, 0, 1);
         _media.MediaOpened += (_, _) =>
         {
             // MediaElement can round NaturalDuration down to whole seconds.
@@ -346,17 +419,6 @@ internal sealed partial class ClipPreview : GlassUserControl
         };
         _media.MediaEnded += (_, _) => { if (_playing) PauseAt(_trimEnd); };
         _media.MediaFailed += (_, args) => Fail(args.ErrorException);
-        _toggle.Enabled = false;
-        _toggle.IconPainter=(graphics,bounds,color)=>AppIcons.DrawPlayback(graphics,bounds,color,_playing);
-        _toggle.Click += (_, _) => { if (_playing) Pause(); else Play(); };
-        _seek.ValueChanged += (_, _) =>
-        {
-            if (_updatingSeek || !_ready) return;
-            Seek(TimeSpan.FromMilliseconds(_duration.TotalMilliseconds * _seek.Value / _seek.Maximum));
-            UpdateTime();
-        };
-        _volume.ValueChanged += (_, _) => UpdateVolume();
-        _timer.Tick += (_, _) => UpdatePosition();
     }
 
     private bool _editorHoverTransport;
@@ -652,9 +714,14 @@ internal sealed partial class ClipPreview : GlassUserControl
         speedBtn.MouseLeave += (_, _) => speedBorder.Background = speedBg;
         speedBtn.Click += (_, _) =>
         {
+            var position = Position;
+            var resume = _playing;
+            if (resume) Pause();
             _islandSpeedIndex = (_islandSpeedIndex + 1) % IslandSpeeds.Length;
-            var targetSpeed = IslandSpeeds[_islandSpeedIndex];
-            _media.SpeedRatio = targetSpeed;
+            _motionPosition = position;
+            if (_audio is not null) _audio.Speeds = EffectiveSpeeds();
+            UpdateMotion();
+            if (resume) Play();
             if (_islandSpeedText is not null && _islandSpeedShift is not null)
             {
                 _islandSpeedText.Text = IslandSpeedLabels[_islandSpeedIndex];
@@ -761,7 +828,7 @@ internal sealed partial class ClipPreview : GlassUserControl
         };
         _dynamicIsland.MouseEnter += (_, _) => SetEditorTransportVisible(true);
         _dynamicIsland.MouseLeave += (_, _) => ScheduleEditorTransportHide();
-        _videoLayers.Children.Add(_dynamicIsland);
+        _videoLayers?.Children.Add(_dynamicIsland);
 
         _time.TextChanged += (_, _) =>
         {
@@ -790,8 +857,9 @@ internal sealed partial class ClipPreview : GlassUserControl
 
     internal void UseEditorLayout()
     {
+        EnsureWpfHost();
         MinimumSize = new Size(0,100);
-        _viewClip.RadiusX=_viewClip.RadiusY=9;
+        if (_viewClip is not null) _viewClip.RadiusX = _viewClip.RadiusY = 9;
         _transport.ColumnStyles[1].Width=56;_transport.ColumnStyles[2].Width=64;_transport.ColumnStyles[3].Width=56;
         _volume.Width=150;
         _time.Margin=new Padding(4,0,0,0);
@@ -813,9 +881,12 @@ internal sealed partial class ClipPreview : GlassUserControl
             if (_dynamicIsland is { IsMouseOver: true }) return;
             SetEditorTransportVisible(false);
         };
-        _videoLayers.MouseEnter += (_, _) => SetEditorTransportVisible(true);
-        _videoLayers.MouseMove += (_, _) => SetEditorTransportVisible(true);
-        _videoLayers.MouseLeave += (_, _) => ScheduleEditorTransportHide();
+        if (_videoLayers is not null)
+        {
+            _videoLayers.MouseEnter += (_, _) => SetEditorTransportVisible(true);
+            _videoLayers.MouseMove += (_, _) => SetEditorTransportVisible(true);
+            _videoLayers.MouseLeave += (_, _) => ScheduleEditorTransportHide();
+        }
     }
 
     internal void ApplyThemePalette()
@@ -828,8 +899,9 @@ internal sealed partial class ClipPreview : GlassUserControl
                 if (child != _host) Recolour(child);
         }
         Recolour(this);
-        _host.BackColor = WindowTheme.Surface;
-        _videoLayers.Background = new WpfMedia.SolidColorBrush(WpfMedia.Color.FromRgb(WindowTheme.Surface.R,WindowTheme.Surface.G,WindowTheme.Surface.B));
+        if (_host is not null) _host.BackColor = WindowTheme.Surface;
+        if (_videoLayers is not null)
+            _videoLayers.Background = new WpfMedia.SolidColorBrush(WpfMedia.Color.FromRgb(WindowTheme.Surface.R,WindowTheme.Surface.G,WindowTheme.Surface.B));
         Invalidate(true);
     }
 
@@ -858,6 +930,7 @@ internal sealed partial class ClipPreview : GlassUserControl
 
     internal void ConfigureCompactControls()
     {
+        EnsureWpfHost();
         _compactMinimal = true;
         MinimumSize = new Size(200, 120);
         _title.Visible = false;
@@ -927,7 +1000,7 @@ internal sealed partial class ClipPreview : GlassUserControl
             Visibility = System.Windows.Visibility.Collapsed,
             Child = playGlyph
         };
-        _videoLayers.Children.Add(_playOrb);
+        _videoLayers!.Children.Add(_playOrb);
         _videoLayers.Cursor = System.Windows.Input.Cursors.Hand;
         _videoLayers.PreviewMouseLeftButtonDown += (_, args) =>
         {
@@ -939,6 +1012,7 @@ internal sealed partial class ClipPreview : GlassUserControl
 
     private void ApplyFraming(bool animate)
     {
+        if (_videoLayers is null || _crop is null || _viewScale is null || _viewOffset is null || _viewClip is null) return;
         var video = VideoFraming.Fit(_videoLayers.ActualWidth, _videoLayers.ActualHeight, _crop.VideoWidth, _crop.VideoHeight);
         var framed = _ready && !CropMode && VideoFraming.Valid(Crop);
         var effective = CropMode ? Crop : new VideoEdit(TimeSpan.Zero,_duration,Crop,Zooms:_zoomKeys,ZoomRanges:_zoomRanges).CropAt(Position.TotalSeconds);
@@ -967,23 +1041,26 @@ internal sealed partial class ClipPreview : GlassUserControl
 
     private void RevealDecodedPreview()
     {
-        if(_loadingPoster.Source is not{} poster||!UiMotion.Enabled){ClearLoadingPoster();return;}
+        if(_loadingPoster?.Source is not{} poster||!UiMotion.Enabled){ClearLoadingPoster();return;}
         var fade=new WpfAnimation.DoubleAnimation(1,0,TimeSpan.FromMilliseconds(MotionTokens.DisclosureMs))
         {
             BeginTime=TimeSpan.FromMilliseconds(80),
             EasingFunction=new WpfAnimation.CubicEase{EasingMode=WpfAnimation.EasingMode.EaseInOut}
         };
-        fade.Completed+=(_,_)=>{if(ReferenceEquals(_loadingPoster.Source,poster))ClearLoadingPoster();};
+        fade.Completed+=(_,_)=>{if(ReferenceEquals(_loadingPoster?.Source,poster))ClearLoadingPoster();};
         _loadingPoster.BeginAnimation(System.Windows.UIElement.OpacityProperty,fade);
     }
     private void ClearLoadingPoster()
     {
+        if (_loadingPoster is null) return;
         _loadingPoster.Visibility=System.Windows.Visibility.Collapsed;
         _loadingPoster.BeginAnimation(System.Windows.UIElement.OpacityProperty,null);
         _loadingPoster.Opacity=1;_loadingPoster.Source=null;
     }
     private void SetLoadingPoster(Bitmap image)
     {
+        EnsureWpfHost();
+        if (_loadingPoster is null) return;
         var stride=checked(image.Width*4);var bytes=new byte[checked(stride*image.Height)];
         var data=image.LockBits(new Rectangle(Point.Empty,image.Size),System.Drawing.Imaging.ImageLockMode.ReadOnly,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         try { for(var y=0;y<image.Height;y++)System.Runtime.InteropServices.Marshal.Copy(data.Scan0+y*data.Stride,bytes,y*stride,stride); }
@@ -1001,6 +1078,7 @@ internal sealed partial class ClipPreview : GlassUserControl
     }
     internal Task OpenAsync(string path, bool autoPlay = true, Bitmap? poster = null, Task? presentation = null, CancellationToken cancellation = default, TimeSpan initialPosition = default, bool deferPresentation = false)
     {
+        EnsureWpfHost();
         if (string.Equals(LoadedPath, path, StringComparison.OrdinalIgnoreCase) && _opened is not null)
         {
             _playOnOpen = autoPlay;
@@ -1026,12 +1104,14 @@ internal sealed partial class ClipPreview : GlassUserControl
         {
             // First-use codec initialization can block the UI thread. Keep it
             // outside the expansion; its cached poster remains visible meanwhile.
+            var metadataTask = Task.Run(() => InstantReplay.Poc.Diagnostics.ClipMediaAnalysis.ReadMetadata(path, cancellation), cancellation);
             await presentation;
-            var metadata = await Task.Run(() => InstantReplay.Poc.Diagnostics.ClipMediaAnalysis.ReadMetadata(path, cancellation), cancellation);
+            var metadata = await metadataTask;
             if (cancellation.IsCancellationRequested) { if(ReferenceEquals(_opened,opened))opened.TrySetCanceled(cancellation); return; }
             if (_disposed || !ReferenceEquals(_opened,opened) || LoadedPath != path) return;
             _duration = metadata.Duration;
             PreviewFrameRate = metadata.FrameRate;
+            if (_media is null) return;
             _media.Source = new Uri(path, UriKind.Absolute);
             _media.Position = _initialPosition;
             _playing = false;
@@ -1046,7 +1126,7 @@ internal sealed partial class ClipPreview : GlassUserControl
 
     internal void Play()
     {
-        if (!_ready || !_validTrim) return;
+        if (!_ready || !_validTrim || _media is null) return;
         // Play sets the authoritative start below. Discard any queued paused seek.
         CancelDecoderSeek();
         var position = Position;
@@ -1054,8 +1134,10 @@ internal sealed partial class ClipPreview : GlassUserControl
         _motionPosition = position; _media.Position = position;
         try
         {
+            var effective = EffectiveSpeeds();
+            if (_audio is not null) _audio.Speeds = effective;
             UpdateMotion(); PrepareAudio();
-            _playTiming = new(position, _trimEnd, Crop, Speeds: _speedSections);
+            _playTiming = new(position, _trimEnd, Crop, Speeds: effective);
             _audioClockOrigin = _audioOutput?.GetPosition() ?? 0;
             _media.Play(); _audioOutput?.Play(); _playStarted = _lastClockCorrection = Stopwatch.GetTimestamp();
         }
@@ -1073,10 +1155,10 @@ internal sealed partial class ClipPreview : GlassUserControl
 
     private void PauseAt(TimeSpan position)
     {
-        _media.Pause();
+        _media?.Pause();
         StopAudio();
         _playing = false; _motionPosition = position;
-        if (_speedSections.Count > 0) _media.Position = position;
+        if (_media is not null && HasCustomSpeed) _media.Position = position;
         _toggle.Text = "Play";
         _toggle.UpdateIcon("\uE768");
         SyncIslandPlayState();
@@ -1130,18 +1212,18 @@ internal sealed partial class ClipPreview : GlassUserControl
             StopAudio();_audio?.Dispose();
             _audio = prepared; prepared = null;
             if (_audio.Tracks.Count == 0&&_soundEffects.Count==0) { _audio.Dispose(); _audio = null; }
-            if (_audio is not null) { _audio.Speeds = _speedSections; _audio.Processing = _processing;_audio.SoundEffects=_soundEffects; }
-            _media.IsMuted = _audio is not null; UpdateVolume();
+            if (_audio is not null) { _audio.Speeds = EffectiveSpeeds(); _audio.Processing = _processing;_audio.SoundEffects=_soundEffects; }
+            if (_media is not null) _media.IsMuted = _audio is not null; UpdateVolume();
             if (resume&&_playing)
             {
                 _motionPosition=position;PrepareAudio();
-                _playTiming=new(position,_trimEnd,Crop,Speeds:_speedSections);
+                _playTiming=new(position,_trimEnd,Crop,Speeds:EffectiveSpeeds());
                 _audioClockOrigin=_audioOutput?.GetPosition()??0;
                 _playStarted=_lastClockCorrection=Stopwatch.GetTimestamp();
                 _audioOutput?.Play();
             }
         }
-        catch { _media.IsMuted = _audio is not null; throw; }
+        catch { if (_media is not null) _media.IsMuted = _audio is not null; throw; }
         finally { prepared?.Dispose(); }
     }
     internal void SetTrackGain(int stream, double gain) => _audio?.SetGain(stream, gain);
@@ -1149,7 +1231,7 @@ internal sealed partial class ClipPreview : GlassUserControl
     {
         var gain = _volume.Value / 100.0 * _editVolume;
         if (_audio is not null) _audio.MasterGain = gain;
-        _media.Volume = Math.Clamp(gain, 0, 1);
+        if (_media is not null) _media.Volume = Math.Clamp(gain, 0, 1);
     }
     private void PrepareAudio()
     {
@@ -1183,16 +1265,19 @@ internal sealed partial class ClipPreview : GlassUserControl
     {
         CancelDecoderSeek(); ClearLoadingPoster();
         SetCaptions([], false);
-        _zoomKeys = []; _zoomRanges=[]; _filterRanges=[]; _media.Effect=null; PickFocus=false; _speedSections = []; _processing = new(); _media.SpeedRatio = 1; _playTiming = null; _motionPosition = TimeSpan.Zero;
+        _zoomKeys = []; _zoomRanges=[]; _filterRanges=[]; if (_media is not null) _media.Effect=null; PickFocus=false; _speedSections = []; _processing = new(); if (_media is not null) _media.SpeedRatio = 1; _playTiming = null; _motionPosition = TimeSpan.Zero;
         _timer.Stop();
-        StopAudio(); _audio?.Dispose(); _audio = null; _soundEffects=[];_media.IsMuted = false;
+        StopAudio(); _audio?.Dispose(); _audio = null; _soundEffects=[]; if (_media is not null) _media.IsMuted = false;
         _opened?.TrySetCanceled();
         _opened = null;
         _ready = _playing = false;
         _validTrim = false;
-        _crop.Editing = false; _crop.Reset();
-        _media.Close();
-        _media.Source = null;
+        if (_crop is not null) { _crop.Editing = false; _crop.Reset(); }
+        if (_media is not null)
+        {
+            _media.Close();
+            _media.Source = null;
+        }
         LoadedPath = null;
         _duration = TimeSpan.Zero;
         _trimStart = _trimEnd = TimeSpan.Zero;
@@ -1243,7 +1328,7 @@ internal sealed partial class ClipPreview : GlassUserControl
         {
             Release();
             _timer.Dispose();
-            _host.Child = null;
+            if (_host is not null) _host.Child = null;
             _disposed = true;
         }
         base.Dispose(disposing);

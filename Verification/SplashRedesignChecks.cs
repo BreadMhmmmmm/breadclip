@@ -51,7 +51,7 @@ internal static class SplashRedesignChecks
         };
         await completion.WaitAsync(TimeSpan.FromSeconds(15));
         Check(window.Opacity==1&&window.Bounds==bounds,"Native app handoff did not restore its saved geometry.");
-        if(sound&&splash.AudioOutputOpened)Check(splash.AudioCueCount==7,"Sound cues were duplicated or missed.");
+        if(sound&&splash.AudioOutputOpened)Check(splash.AudioCueCount==3,"Sound cues were duplicated or missed.");
         Check(sound||splash.AudioCueCount==0,"Muted startup played sound cues.");
         Check(reveal.Count>20,"Reveal did not present enough frames.");
         File.WriteAllText(Path.Combine(evidence,name+".json"),JsonSerializer.Serialize(new{elapsed=clock.Elapsed.TotalMilliseconds,all=Metrics(intervals),reveal=Metrics(reveal),stalls,sound,cues=splash.AudioCueCount,output=splash.AudioOutputOpened},new JsonSerializerOptions{WriteIndented=true}));

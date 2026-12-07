@@ -31,11 +31,11 @@ internal static class FrameRateChecks
     public static void FramePoolHeadroom()
     {
         foreach (var fps in new[] { 1, 30, 60 })
-            if (WgcDisplayCapture.FramePoolBufferCount(fps) != 4)
-                throw new InvalidOperationException($"Expected 4 WGC pool buffers at {fps} FPS.");
+            if (WgcDisplayCapture.FramePoolBufferCount(fps) != 6)
+                throw new InvalidOperationException($"Expected 6 WGC pool buffers at {fps} FPS.");
         foreach (var fps in new[] { 61, 120, 144, 240 })
-            if (WgcDisplayCapture.FramePoolBufferCount(fps) != 5)
-                throw new InvalidOperationException($"Expected 5 WGC pool buffers at {fps} FPS.");
+            if (WgcDisplayCapture.FramePoolBufferCount(fps) != 8)
+                throw new InvalidOperationException($"Expected 8 WGC pool buffers at {fps} FPS.");
     }
 
     public static void JitterTolerantPacing()

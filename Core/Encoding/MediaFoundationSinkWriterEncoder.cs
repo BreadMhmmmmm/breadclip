@@ -205,13 +205,24 @@ internal sealed class MediaFoundationSinkWriterEncoder(CaptureDevice device, Rec
                     using var current = transform.GetOutputCurrentType(0);
                     if (current.GetGUID(MediaTypeAttributeKeys.Subtype) != VideoFormatGuids.H264) continue;
                     using var attributes = transform.Attributes;
-                    var name = attributes.GetString(TransformAttributeKeys.MftFriendlyNameAttribute);
-                    if (!string.IsNullOrWhiteSpace(name)) return name;
+                    var name = TryReadAttributeString(attributes, TransformAttributeKeys.MftFriendlyNameAttribute)
+                        ?? TryReadAttributeString(attributes, TransformAttributeKeys.MftEnumHardwareUrlAttribute);
+                    if (name is not null) return name;
                 }
                 catch (SharpGen.Runtime.SharpGenException) { /* This transform may not expose a negotiated type or name. */ }
             }
         }
         return "Media Foundation H.264 (transform name unavailable)";
+    }
+
+    private static string? TryReadAttributeString(IMFAttributes attributes, Guid key)
+    {
+        try
+        {
+            var value = attributes.GetString(key);
+            return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+        catch (SharpGen.Runtime.SharpGenException) { return null; }
     }
 
     internal static void RequireHardwareWhenAvailable(string selected) =>
@@ -229,19 +240,17 @@ internal sealed class MediaFoundationSinkWriterEncoder(CaptureDevice device, Rec
         var output = new RegisterTypeInfo { GuidMajorType = MediaTypeGuids.Video, GuidSubtype = VideoFormatGuids.H264 };
         using var hardware = MediaFactory.MFTEnumEx(TransformCategoryGuids.VideoEncoder,
             (uint)(EnumFlag.EnumFlagHardware | EnumFlag.EnumFlagAsyncmft | EnumFlag.EnumFlagSortandfilter), null, output);
-        var names = new List<string>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var encoder in hardware)
         {
             using (encoder)
             {
-                try
-                {
-                    var name = encoder.GetString(TransformAttributeKeys.MftFriendlyNameAttribute);
-                    if (!string.IsNullOrWhiteSpace(name)) names.Add(name);
-                }
-                catch (SharpGen.Runtime.SharpGenException) { /* Keep checking the remaining registered encoders. */ }
+                if (TryReadAttributeString(encoder, TransformAttributeKeys.MftFriendlyNameAttribute) is { } friendly)
+                    names.Add(friendly);
+                if (TryReadAttributeString(encoder, TransformAttributeKeys.MftEnumHardwareUrlAttribute) is { } hardwareUrl)
+                    names.Add(hardwareUrl);
             }
         }
-        return names.ToArray();
+        return [.. names];
     }
 }

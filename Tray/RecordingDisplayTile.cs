@@ -117,15 +117,17 @@ internal sealed class RecordingDisplayTile : GlassPanel
                 };
                 btn.WithIcon("\uE7F4", true).IconPainter = (graphics, rect, color) =>
                 {
-                    var iconSize = Math.Clamp(Math.Min(rect.Width, rect.Height) - 10, 18, 30);
+                    var innerMin = Math.Max(8, Math.Min(rect.Width, rect.Height) - 4);
+                    var iconSize = Math.Min(innerMin, Math.Clamp(Math.Min(rect.Width, rect.Height) - 8, 12, 30));
                     var center = new Rectangle(rect.Left + (rect.Width - iconSize) / 2, rect.Top + (rect.Height - iconSize) / 2, iconSize, iconSize);
                     AppIcons.Draw(graphics, "\uE7F4", center, color);
                     if (btn.Emphasized)
                     {
-                        var checkSize = Math.Clamp(iconSize / 2, 11, 15);
-                        AppIcons.Draw(graphics, "\uE73E", new Rectangle(rect.Right - checkSize - 4, rect.Bottom - checkSize - 4, checkSize, checkSize), color);
+                        var checkSize = Math.Min(Math.Max(6, iconSize / 2), Math.Clamp(iconSize / 2, 10, 15));
+                        AppIcons.Draw(graphics, "\uE73E", new Rectangle(rect.Right - checkSize - 3, rect.Bottom - checkSize - 3, checkSize, checkSize), color);
                     }
                 };
+                btn.MinimumSize = Size.Empty;
                 btn.Click += (_, _) =>
                 {
                     if (!_choices.Enabled) return;
@@ -161,24 +163,53 @@ internal sealed class RecordingDisplayTile : GlassPanel
         if (_monitors.Count == 0 || _map.Width < 8 || _map.Height < 8) return;
         var union = _monitors.Select(m => m.Bounds).Aggregate(Rectangle.Empty, (a, b) => a.IsEmpty ? b : Rectangle.Union(a, b));
         if (union.Width <= 0 || union.Height <= 0) return;
-        var pad = UiScale.Px(10, 6);
-        var scale = Math.Min((_map.Width - pad * 2d) / union.Width, (_map.Height - pad * 2d - UiScale.Px(6, 4)) / union.Height);
-        var totalW = union.Width * scale;
-        var totalH = union.Height * scale;
-        var ox = (_map.Width - totalW) / 2d;
-        var oy = (_map.Height - totalH - UiScale.Px(4, 2)) / 2d;
-        var btnMin = UiScale.Px(24, 18);
+
+        var pad = UiScale.Px(8, 5);
+        var standReserve = UiScale.Px(8, 5);
+        var availW = Math.Max(1, _map.Width - pad * 2);
+        var availH = Math.Max(1, _map.Height - pad * 2 - standReserve);
+        var scale = Math.Min(availW / (double)union.Width, availH / (double)union.Height);
         var btnInset = UiScale.Px(2, 1);
         var btnRadius = (int)Math.Round(UiScale.Radius(9));
         var btnFont = UiScale.Font(8.5f, FontStyle.Bold, minPt: 6.75f);
-        foreach (var (_, btn, rect) in _monitors)
+
+        var rects = new RectangleF[_monitors.Count];
+        for (var i = 0; i < _monitors.Count; i++)
         {
+            var r = _monitors[i].Bounds;
+            var x = (r.X - union.X) * (float)scale + btnInset;
+            var y = (r.Y - union.Y) * (float)scale + btnInset;
+            var w = Math.Max(12f, r.Width * (float)scale - btnInset * 2);
+            var h = Math.Max(12f, r.Height * (float)scale - btnInset * 2);
+            rects[i] = new RectangleF(x, y, w, h);
+        }
+
+        var minX = rects.Min(r => r.Left);
+        var minY = rects.Min(r => r.Top);
+        var maxR = rects.Max(r => r.Right);
+        var maxB = rects.Max(r => r.Bottom);
+        var actualW = Math.Max(1f, maxR - minX);
+        var actualH = Math.Max(1f, maxB - minY);
+        var fit = Math.Min(1f, Math.Min(availW / actualW, availH / actualH));
+
+        var finalW = actualW * fit;
+        var finalH = actualH * fit;
+        var ox = (_map.Width - finalW) / 2f;
+        var oy = (_map.Height - standReserve - finalH) / 2f;
+        var mapRightBound = Math.Max(2, _map.Width - 1);
+        var mapBottomBound = Math.Max(2, _map.Height - standReserve - 1);
+
+        for (var i = 0; i < _monitors.Count; i++)
+        {
+            var btn = _monitors[i].Button;
+            var r = rects[i];
+            btn.MinimumSize = Size.Empty;
             btn.CornerRadius = btnRadius;
             btn.Font = btnFont;
-            var x = (int)Math.Round(ox + (rect.X - union.X) * scale) + btnInset;
-            var y = (int)Math.Round(oy + (rect.Y - union.Y) * scale) + btnInset;
-            var w = Math.Max(btnMin, (int)Math.Round(rect.Width * scale) - btnInset * 2);
-            var h = Math.Max(btnMin, (int)Math.Round(rect.Height * scale) - btnInset * 2);
+            var x = Math.Clamp((int)Math.Round(ox + (r.X - minX) * fit), 1, Math.Max(1, mapRightBound - 12));
+            var y = Math.Clamp((int)Math.Round(oy + (r.Y - minY) * fit), 1, Math.Max(1, mapBottomBound - 12));
+            var w = Math.Clamp((int)Math.Round(r.Width * fit), 12, Math.Max(12, mapRightBound - x));
+            var h = Math.Clamp((int)Math.Round(r.Height * fit), 12, Math.Max(12, mapBottomBound - y));
             btn.SetBounds(x, y, w, h);
         }
     }

@@ -33,7 +33,7 @@ internal sealed class RecordingDurationDial : GlassPanel
         return true;
     }
     private bool Compact => Parent?.Parent is RecordingToolbar {Compact:true} || Width < UiScale.Px(155, 118);
-    private int ButtonSize => Compact ? UiScale.Px(22, 18) : UiScale.Px(34, 24);
+    private int ButtonSize => Compact ? UiScale.Px(24, 24) : UiScale.Px(34, 24);
     private int ButtonGap => Compact ? UiScale.Px(8, 5) : UiScale.Px(20, 9);
     internal RectangleF RingBounds
     {
@@ -106,6 +106,7 @@ internal sealed class RecordingDurationDial : GlassPanel
     private void ShowCustom()
     {
         _value.SetValue("Custom", "");
+        FitValueTypography();
         AccessibleDescription="Custom replay length. Enter opens the duration picker.";
     }
     private int SecondsAt(int index)=>index>=0&&index<_durations.Count?_durations[index].Seconds:_configuredSeconds();
@@ -114,6 +115,7 @@ internal sealed class RecordingDurationDial : GlassPanel
         if(seconds!=_displaySeconds)_value.SlideDirection=seconds>_displaySeconds?1:-1;_displaySeconds=seconds;
         var unit = seconds < 60 ? (Compact ? "sec" : "seconds") : seconds >= 3600 ? "hours" : Compact ? "mins" : "minutes";
         _value.SetValue(ReplayDuration.Clock(TimeSpan.FromSeconds(seconds)), unit);
+        FitValueTypography();
         AccessibleDescription=$"{_value.Text} {unit}. Stops: 30 seconds, 1, 2, 3, 4, 5 minutes, then Custom. Arrow keys adjust; Enter opens Custom.";
     }
     private bool IsCustomPrompt => _customPending || (_choices.SelectedIndex >= 0 && _choices.SelectedIndex == _choices.Items.Count - 1);
@@ -223,6 +225,50 @@ internal sealed class RecordingDurationDial : GlassPanel
     {base.OnMouseWheel(e);if(e is HandledMouseEventArgs handled)handled.Handled=true;Step(Math.Sign(e.Delta));}
     protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
     protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
+    private Font CreateFittedValueFont(float targetPixels, float maxTextWidth)
+    {
+        var px = Math.Max(9f, targetPixels);
+        var font = UiScale.PixelFont(px, FontStyle.Bold, familyOverride: "Segoe UI");
+        var probeText = string.IsNullOrEmpty(_value.Text) || _value.Text == "5:00" ? "5:00" : _value.Text;
+        var samples = probeText == "5:00" ? new[] { "5:00" } : new[] { "5:00", probeText };
+        var flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+        var widest = 0;
+        foreach (var sample in samples)
+        {
+            widest = Math.Max(widest, TextRenderer.MeasureText(sample, font, new Size(int.MaxValue, int.MaxValue), flags | TextFormatFlags.NoPadding).Width + 6);
+            widest = Math.Max(widest, TextRenderer.MeasureText(sample, font, new Size(int.MaxValue, int.MaxValue), flags).Width + 2);
+            if (UiFonts.Present(font) is { } alt && !ReferenceEquals(alt, font))
+            {
+                widest = Math.Max(widest, TextRenderer.MeasureText(sample, alt, new Size(int.MaxValue, int.MaxValue), flags | TextFormatFlags.NoPadding).Width + 6);
+                widest = Math.Max(widest, TextRenderer.MeasureText(sample, alt, new Size(int.MaxValue, int.MaxValue), flags).Width + 2);
+            }
+        }
+        if (widest > maxTextWidth && maxTextWidth > 10f)
+        {
+            var shrunkPx = Math.Max(9f, px * (maxTextWidth / widest) * 0.96f);
+            if (Math.Abs(shrunkPx - px) > 0.25f)
+                font = UiScale.PixelFont(shrunkPx, FontStyle.Bold, familyOverride: "Segoe UI");
+        }
+        return font;
+    }
+
+    private void FitValueTypography(float? availableTextWidth = null)
+    {
+        if (_value is null || Width < 2 || Height < 2) return;
+        var ring = RingBounds;
+        if (!float.IsFinite(ring.Width) || ring.Width < 12f) return;
+        var compactText = Compact || ring.Width < 105f * Math.Max(1f, UiScale.DpiScale) * 0.85f;
+        var dialScale = Math.Clamp(ring.Width / 108f, 0.62f, 1.45f);
+        var puckDiameter = Math.Max(24f, ring.Width - 14f * dialScale - 2f);
+        // Fit wide stops like "5:00" inside the circular puck's chord at the text band so '5' and '0' never clip.
+        var avail = availableTextWidth ?? (_value.Width > 20 ? _value.Width : puckDiameter * 0.78f);
+        var maxTextWidth = Math.Max(14f, avail - 8f);
+        var targetPx = UiFonts.PixelsAt100Percent((compactText ? 15f : 23f) * Math.Max(0.70f, dialScale));
+        var nextFont = CreateFittedValueFont(targetPx, maxTextWidth);
+        if (!ReferenceEquals(_value.Font, nextFont))
+            _value.Font = nextFont;
+    }
+
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);if(_value is null)return;var ring=RingBounds;var center=ring.Top+ring.Height/2;
@@ -233,14 +279,19 @@ internal sealed class RecordingDurationDial : GlassPanel
         _plus.SetBounds(Math.Min(Math.Max(0,Width-size),(int)ring.Right+gap),buttonY,size,size);
         var compactText = Compact || ring.Width < 105f * Math.Max(1f, UiScale.DpiScale) * 0.85f;
         var dialScale = Math.Clamp(ring.Width / 108f, 0.62f, 1.45f);
-        _value.Font = UiScale.PixelFont(UiFonts.PixelsAt100Percent((compactText ? 15f : 23f) * Math.Max(0.70f, dialScale)), FontStyle.Bold, familyOverride: "Segoe UI");
         var subFont = UiScale.PixelFont(UiFonts.PixelsAt100Percent((compactText ? 7.5f : 8.5f) * Math.Max(0.75f, dialScale)), FontStyle.Regular);
-        var subH = Math.Max(12, (int)Math.Round((compactText ? 14 : 18) * dialScale));
+        var subH = Math.Max(11, (int)Math.Round((compactText ? 12 : 16) * dialScale));
         _value.ConfigureSubtitle(subFont, subH);
-        var labelWidth = Math.Max(20, (int)(ring.Width * .72f));
-        var valueHeight = Math.Max(18, (int)Math.Round((compactText ? 22 : 34) * dialScale));
-        var valueTop = (int)Math.Round(center - (valueHeight + subH) / 2f);
-        _value.SetBounds((Width - labelWidth) / 2, valueTop, labelWidth, valueHeight + subH);
+        var puckRadius = Math.Max(12f, (ring.Width - 14f * dialScale - 2f) / 2f);
+        var valueHeight = Math.Max(20, (int)Math.Round((compactText ? 22 : 30) * dialScale));
+        var totalHeight = Math.Min(valueHeight + subH, Math.Max(22, (int)Math.Floor(puckRadius * 1.24f)));
+        // Keep all four corners of _value strictly inside the circular puck so it can never paint over the green arc.
+        var halfH = totalHeight / 2f;
+        var inscribedWidth = 2f * (float)Math.Sqrt(Math.Max(16f, (puckRadius - 1f) * (puckRadius - 1f) - halfH * halfH));
+        var labelWidth = Math.Max(20, (int)Math.Floor(inscribedWidth));
+        FitValueTypography(labelWidth);
+        var valueTop = (int)Math.Round(center - totalHeight / 2f);
+        _value.SetBounds((int)Math.Round(ring.Left + ring.Width / 2f - labelWidth / 2f), valueTop, labelWidth, totalHeight);
         // The value has its own native paint surface. Keep that surface inside
         // the puck so it cannot cover the live arc or thumb during a resize.
         var clip = RectangleF.Inflate(ring, -7f * dialScale - 1, -7f * dialScale - 1);

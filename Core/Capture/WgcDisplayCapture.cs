@@ -48,7 +48,7 @@ internal sealed class WgcDisplayCapture : ICaptureSource
 
     public ChannelReader<CapturedFrame> Frames => _frames.Reader;
 
-    internal static int FramePoolBufferCount(int frameRate) => VideoFrameRate.Validate(frameRate) > 60 ? 5 : 4;
+    internal static int FramePoolBufferCount(int frameRate) => VideoFrameRate.Validate(frameRate) > 60 ? 8 : 6;
 
     public WgcDisplayCapture(IDirect3DDevice device, Display display, RecorderStats stats, JsonLog log,
         int frameRate = VideoFrameRate.Default, bool borderlessCapture = false, nint window = default)
@@ -84,14 +84,12 @@ internal sealed class WgcDisplayCapture : ICaptureSource
             if (borderlessCapture) session.IsBorderRequired = false;
             _originalUpdateInterval = CaptureSessionInterop.GetUpdateInterval(session);
             _effectiveUpdateInterval = _originalUpdateInterval;
-            if (_originalUpdateInterval is { } interval && interval.Ticks > TimeSpan.TicksPerSecond / (_frameRate * 2L))
+            if (_originalUpdateInterval is { } interval && interval.Ticks > TimeSpan.TicksPerSecond / (_frameRate * 3L))
             {
-                // Leave two source opportunities per output slot. A native 16 ms
-                // throttle competes with the 60 FPS software gate: refresh alignment
-                // and timestamp jitter can otherwise discard whole output slots.
-                // Low-rate capture can retain the OS throttle to avoid extra work.
+                // Leave three source opportunities per output slot so 240 Hz / mixed-refresh alignment
+                // never rounds up past the 60 FPS pacing gate.
                 _effectiveUpdateInterval = CaptureSessionInterop.SetUpdateInterval(session,
-                    TimeSpan.FromTicks(TimeSpan.TicksPerSecond / (_frameRate * 2L)));
+                    TimeSpan.FromTicks(Math.Max(TimeSpan.TicksPerMillisecond, TimeSpan.TicksPerSecond / (_frameRate * 3L))));
             }
             item.Closed += OnClosed;
             pool.FrameArrived += OnFrameArrived;

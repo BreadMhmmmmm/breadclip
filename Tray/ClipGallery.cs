@@ -62,6 +62,7 @@ internal sealed partial class ClipGallery : ScrollableControl
             var width=(int)(Image.Width*scale); var height=(int)(Image.Height*scale);
             graphics.DrawImage(Image,new Rectangle((size.Width-width)/2,cover?0:(size.Height-height)/2,width,height)); return _raster;
         }
+        internal void ReleaseDerived() { _card?.Dispose(); _card = null; _altCard?.Dispose(); _altCard = null; _posterSurface?.Dispose(); _posterSurface = null; _raster?.Dispose(); _raster = null; }
         public void Dispose() { _card?.Dispose(); _altCard?.Dispose(); _posterSurface?.Dispose(); _raster?.Dispose(); Image.Dispose(); AppIcon?.Dispose(); }
     }
     private readonly Dictionary<string, Thumbnail> _thumbnails = new();
@@ -398,7 +399,9 @@ internal sealed partial class ClipGallery : ScrollableControl
         get
         {
             var first = PosterBounds(new Rectangle(Inset, 0, CardWidth, CardHeight));
-            var lastColumn = Math.Max(0, Math.Min(Columns, _clips.Count) - 1);
+            var lastColumn = _compact
+                ? Math.Max(0, Columns - 1)
+                : Math.Max(0, Math.Min(Columns, _clips.Count) - 1);
             return (first.Left, first.Right + lastColumn * (CardWidth + Gap));
         }
     }
@@ -721,6 +724,7 @@ internal sealed partial class ClipGallery : ScrollableControl
         // Reordering paths can cross. The destination layout is ordered by
         // row, but intermediate card positions cannot be binary-searched.
         var (first, last) = Reflowing ? (0, _cardLayout.Length) : VisibleRange(args.ClipRectangle);
+        var scrollRasterBudget = _scrollMotion.Running ? 4 : int.MaxValue;
         for (var index = first; index < last; index++)
         {
             var card = CardBounds(index);
@@ -729,7 +733,7 @@ internal sealed partial class ClipGallery : ScrollableControl
             card.Offset(0, scrollOffset);
             if (!card.IntersectsWith(args.ClipRectangle)) continue;
             if (ReflowMorphingMode && _thumbnails.TryGetValue(Key(_clips[index]), out var morphThumb)) PaintMorphCard(args.Graphics, card, index, morphThumb);
-            else if (!ReflowMorphingMode && _thumbnails.TryGetValue(Key(_clips[index]), out var cached)) PaintCachedCard(args.Graphics, card, index, cached);
+            else if (!ReflowMorphingMode && _thumbnails.TryGetValue(Key(_clips[index]), out var cached)) PaintCachedCard(args.Graphics, card, index, cached, ref scrollRasterBudget);
             else PaintCard(args.Graphics, card, index, false);
         }
         if (_compact)
@@ -739,11 +743,12 @@ internal sealed partial class ClipGallery : ScrollableControl
             var height = CardHeight;
             for (var slot = _clips.Count; slot < DashboardCapacity; slot++)
             {
-                var placeholder = new Rectangle(Inset + slot % columns * (width + Gap),
+                var slotCard = new Rectangle(Inset + slot % columns * (width + Gap),
                     Inset + slot / columns * (height + Gap), width, height);
-                placeholder.Offset(0, scrollOffset);
+                slotCard.Offset(0, scrollOffset);
+                var placeholder = PosterBounds(slotCard);
                 if (!placeholder.IntersectsWith(args.ClipRectangle)) continue;
-                using var outline = WindowTheme.Round(placeholder, CardRadius);
+                using var outline = WindowTheme.Round(placeholder, MediaRadius);
                 using var border = new Pen(Color.FromArgb(170, WindowTheme.BorderHover), Math.Max(1f, DeviceDpi / 96f));
                 args.Graphics.DrawPath(border, outline);
             }
@@ -1092,12 +1097,18 @@ internal sealed partial class ClipGallery : ScrollableControl
         }
     }
 
-    private void PaintCachedCard(Graphics graphics,Rectangle card,int index,Thumbnail image)
+    private void PaintCachedCard(Graphics graphics,Rectangle card,int index,Thumbnail image,ref int rasterBudget)
     {
         var clip=_clips[index]; var key=Key(clip); _lru.Remove(key);_lru.AddLast(key);
         var asList = RenderAsList(card);
         var palette = CardPaletteKey(asList);
-        var raster=image.Card(card.Size,DeviceDpi,palette,g=>PaintCard(g,new Rectangle(Point.Empty,card.Size),index,true,forceList:asList));
+        var raster = image.TryCard(card.Size, palette);
+        if (raster is null)
+        {
+            if (rasterBudget <= 0) { PaintCard(graphics, card, index, false, forceList: asList); return; }
+            rasterBudget--;
+            raster = image.Card(card.Size, DeviceDpi, palette, g => PaintCard(g, new Rectangle(Point.Empty, card.Size), index, true, forceList: asList));
+        }
         var scale = (!_compact || !_scrollMotion.Running) && UiMotion.Enabled
             ? HoverScale(index) * (index == _pressed ? (float)(1 - (1 - MotionTokens.PressScale) * _press) : 1)
             : 1f;
@@ -1290,7 +1301,7 @@ internal sealed partial class ClipGallery : ScrollableControl
     {
         if (!_thumbnailPresentation.IsCompleted) return;
         if (_scrollMotion.Running) return;
-        while (_workers < 2 && _queue.Count > 0 && !ThumbnailWorkPaused && Visible && !IsDisposed && !_loading.IsCancellationRequested)
+        while (_workers < 3 && _queue.Count > 0 && !ThumbnailWorkPaused && Visible && !IsDisposed && !_loading.IsCancellationRequested)
         {
             _workers++;
             var job = WorkAsync(_loading.Token); _jobs.Add(job); _ = TrackAsync(job);
@@ -1366,7 +1377,9 @@ internal sealed partial class ClipGallery : ScrollableControl
             if (IsDisposed || token.IsCancellationRequested) return;
             if (_thumbnails.Remove(key, out var old)) old.Dispose();
             _lru.Remove(key); _lru.AddLast(key); _thumbnails[key] = prepared; prepared = null;
-            while (_thumbnails.Count > 1 && (_thumbnails.Count > 128 || _thumbnails.Values.Sum(image=>image.RasterBytes)>192L*1024*1024))
+            var maxItems = _compact ? 32 : 64;
+            var maxBytes = _compact ? 64L * 1024 * 1024 : 112L * 1024 * 1024;
+            while (_thumbnails.Count > 1 && (_thumbnails.Count > maxItems || _thumbnails.Values.Sum(image => image.RasterBytes) > maxBytes))
             {
                 var oldest = _lru.First!.Value; _lru.RemoveFirst();
                 if (_thumbnails.Remove(oldest, out var entry)) entry.Dispose();
@@ -1617,7 +1630,12 @@ internal sealed partial class ClipGallery : ScrollableControl
     protected override void OnVisibleChanged(EventArgs args)
     {
         base.OnVisibleChanged(args);
-        if (!Visible) { StopReflow(); _hoverPreview?.Stop(this); ResetPress(); _scrollMotion.Stop(); _hoverMotion.Stop(); _hoverLevels.Clear(); _hover = -1; _suspended = true; CancelQueuedThumbnails(); }
+        if (!Visible)
+        {
+            StopReflow(); _hoverPreview?.Stop(this); ResetPress(); _scrollMotion.Stop(); _hoverMotion.Stop(); _hoverLevels.Clear(); _hover = -1; _suspended = true; CancelQueuedThumbnails();
+            _edgeSource?.Dispose(); _edgeSource = null; _edgeBlur?.Dispose(); _edgeBlur = null; _edgePixels = null;
+            foreach (var item in _thumbnails.Values) item.ReleaseDerived();
+        }
         else { _suspended = false; if (_loading.IsCancellationRequested) { _loading.Dispose(); _loading = new CancellationTokenSource(); } QueueNearbyThumbnails(); Invalidate(); }
     }
     protected override void Dispose(bool disposing)

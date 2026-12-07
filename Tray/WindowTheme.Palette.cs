@@ -143,7 +143,7 @@ internal static partial class WindowTheme
         for (var i = 0; i < before.Length; i++) replacements.TryAdd(before[i].ToArgb(), after[i]);
         void Recolour(Control control)
         {
-            if (control is RecordingEdgeTab || control.Name is "VideoSurface" or "MediaMessage") return;
+            if (control is RecordingEdgeTab or DesktopCompanion || control.Name is "VideoSurface" or "MediaMessage") return;
             if (replacements.TryGetValue(control.BackColor.ToArgb(), out var back)) control.BackColor = back;
             if (replacements.TryGetValue(control.ForeColor.ToArgb(), out var fore)) control.ForeColor = fore;
             if (control is RoundedButton button && button.CanvasColor is { } canvas && replacements.TryGetValue(canvas.ToArgb(), out var mapped)) button.CanvasColor = mapped;
@@ -168,7 +168,7 @@ internal static partial class WindowTheme
             control.Invalidate();
         }
         foreach (var form in Application.OpenForms.Cast<Form>().ToArray())
-        { Recolour(form); if (form.IsHandleCreated && form is not RecordingEdgeTab) DarkTitleBar(form); }
+        { Recolour(form); if (form.IsHandleCreated && form is not RecordingEdgeTab and not DesktopCompanion) DarkTitleBar(form); if (form is RecorderWindow window) window.RefreshScaledThemeLayout(); }
         ToolStripManager.Renderer = new PaletteMenuRenderer();
     }
     private sealed class PaletteMenuRenderer : ToolStripProfessionalRenderer

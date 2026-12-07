@@ -9,27 +9,55 @@ internal static class PixelWelcomeChecks
     private static void Require(bool ok,string message){if(!ok)throw new InvalidDataException(message);}
     internal static void PetArtwork()
     {
-        using var source=typeof(LaunchArtwork).Assembly.GetManifestResourceStream("InstantReplay.Tray.Assets.codex-pet-spritesheet-source.png");
-        Require(source is not null&&Convert.ToHexString(SHA256.HashData(source))=="F97CB44B805786583EF6E4D4788C3BA2EB7108242F768B61B84026F103A8C169","Splash pet source differs from the authenticated current Codex pet download");
-        using var atlasStream=typeof(LaunchArtwork).Assembly.GetManifestResourceStream("InstantReplay.Tray.Assets.Splash.bread-intro.png");
-        Require(atlasStream is not null,"Authored Pixelbolt atlas is missing");
-        using var atlas=new Bitmap(atlasStream!);
-        Require(atlas.Size==new Size(512,216),"Authored pose/FX atlas dimensions changed");
-        Require(LaunchArtwork.MascotFrame(1.6)!=LaunchArtwork.MascotFrame(1.8),"First brushing contact has no authored pose");
-        Require(LaunchArtwork.MascotFrame(2.03)!=LaunchArtwork.MascotFrame(2.15),"Second brushing contact has no authored pose");
+        LaunchArtwork.Preload();
+        var wordBounds = SignatureLogoVector.WordmarkPath.GetBounds();
+        var clipBounds = SignatureLogoVector.ClipPath.GetBounds();
+        Require(SignatureLogoVector.WordmarkPath.PointCount > 200 && wordBounds.Width > 400f && wordBounds.Height > 110f,
+            "Signature wordmark vector path is invalid or missing contours.");
+        Require(SignatureLogoVector.ClipPath.PointCount > 50 && clipBounds.Width > 120f && clipBounds.Height > 100f,
+            "Signature bread clip vector path is invalid or missing.");
+        // Verify independent non-overlapping placement between wordmark ("bread") and clip symbol.
+        Require(SignatureLogoVector.WordmarkRight < SignatureLogoVector.ClipEndX,
+            "Wordmark and clip resting coordinates overlap.");
     }
     internal static void Timing()
     {
-        Require(LaunchSplash.IntroMilliseconds+LaunchSplash.GrowthMilliseconds==3500,"Intro exceeds its intended duration");
-        Require(LaunchArtwork.BreadTop(.69)>LaunchArtwork.BreadTop(.88),"Bread did not spring out");
-        Require(LaunchArtwork.BreadTop(.88)<LaunchArtwork.BreadTop(1.1),"Pop lost its controlled overshoot");
-        Require(LaunchArtwork.BreadTop(1.1)==LaunchArtwork.FrontLip-108,"Bread does not settle into its slot");
-        Require(LaunchArtwork.SootAmount(1.71)==1&&LaunchArtwork.SootAmount(1.72)==.5&&LaunchArtwork.SootAmount(2.12)==0,
-            "Soot is not removed at the two authored brush contacts");
-        Require(SplashTimeline.Cues.Single(c=>c.Cue==SplashCue.BrushLeft).Seconds==SplashTimeline.LeftContact&&
-            SplashTimeline.Cues.Single(c=>c.Cue==SplashCue.BrushRight).Seconds==SplashTimeline.RightContact,"Audio and brush contact diverged");
-        Require(LaunchArtwork.TypedTitle(1.1)==""&&LaunchArtwork.TypedTitle(1.5).Length>0&&LaunchArtwork.TypedTitle(2)=="A Bread Project",
-            "Pixel title did not type once and hold");
+        Require(LaunchSplash.IntroMilliseconds == 1340 && LaunchSplash.GrowthMilliseconds == 600,
+            "Signature reveal duration drifted from 1340 ms + 600 ms Clip-Led Stagger.");
+        Require(SplashTimeline.ClipOpacity(0) == 0f && SplashTimeline.ClipOpacity(0.15) > 0.5f && SplashTimeline.ClipOpacity(0.30) == 1f,
+            "Phase 1 symbol opacity introduction is incorrect.");
+        Require(SplashTimeline.ClipScale(0) < 1f && SplashTimeline.ClipScale(0.30) == 1f,
+            "Phase 1 symbol scale introduction is incorrect.");
+        Require(SplashTimeline.RevealMaskRight(0.20) == 0f,
+            "Wordmark appeared before Phase 2 horizontal reveal.");
+        // Phase 2 horizontal motion must advance monotonically across 300-1100 ms with synchronized reveal boundary.
+        var prevX = SplashTimeline.ClipX(0.30);
+        Require(Math.Abs(prevX - SignatureLogoVector.ClipStartX) < 0.01f, "Phase 2 did not start at ClipStartX.");
+        for (var ms = 320; ms <= 1100; ms += 20)
+        {
+            var x = SplashTimeline.ClipX(ms / 1000.0);
+            Require(x >= prevX, $"Phase 2 clip moved backwards at {ms} ms.");
+            prevX = x;
+        }
+        Require(Math.Abs(prevX - SignatureLogoVector.ClipEndX) < 0.5f, "Phase 2 did not reach ClipEndX at 1100 ms.");
+        // Phase 3 controlled mechanical settle (<= 2 logical px overshoot) locking precisely to ClipEndX by 1320 ms.
+        var maxOvershoot = Enumerable.Range(1100, 220)
+            .Select(ms => SplashTimeline.ClipX(ms / 1000.0) - SignatureLogoVector.ClipEndX)
+            .Max();
+        Require(maxOvershoot is > 0.1f and <= 2.0f, $"Phase 3 overshoot out of bounds: {maxOvershoot:F2}");
+        Require(SplashTimeline.ClipX(1.32) == SignatureLogoVector.ClipEndX && SplashTimeline.ClipX(2.15) == SignatureLogoVector.ClipEndX,
+            "Clip did not lock to its exact resting logo position during hold.");
+        Require(SplashTimeline.ClipAngle(0.15) > 10f && SplashTimeline.ClipAngle(0.70) > 10f &&
+                SplashTimeline.ClipAngle(1.13) > 0f && SplashTimeline.ClipAngle(1.13) < 15f &&
+                Math.Abs(SplashTimeline.ClipAngle(1.32)) < 0.01f && SplashTimeline.ClipAngle(1.80) == 0f,
+            "Clip diagonal angle did not snap upright on the 1.10s ding.");
+        Require(SplashTimeline.RevealMaskRight(1.10) is null && SplashTimeline.RevealMaskRight(1.80) is null,
+            "Wordmark reveal mask stayed active after horizontal reveal completed.");
+        Require(SplashTimeline.Cues.Length == 3 &&
+                SplashTimeline.Cues.Single(c => c.Cue == SplashCue.Intro).File == "signature-intro" &&
+                SplashTimeline.Cues.Single(c => c.Cue == SplashCue.Swoosh).File == "signature-swoosh" &&
+                SplashTimeline.Cues.Single(c => c.Cue == SplashCue.Lock).File == "signature-lock",
+            "Signature splash audio cue definitions are incomplete.");
         var previous=0d;
         for(var frame=0;frame<=100;frame++)
         {
@@ -105,8 +133,8 @@ internal static class PixelWelcomeChecks
             {
                 times.Add(capture.ElapsedMilliseconds);
                 using var frame=preview.RenderFrame();
-                var visiblePixels=0;for(var y=0;y<frame.Height;y+=6)for(var x=0;x<frame.Width;x+=6){var pixel=frame.GetPixel(x,y);if(pixel.A>128&&Math.Max(pixel.R,Math.Max(pixel.G,pixel.B))>100)visiblePixels++;}
-                Require(visiblePixels>100,"Splash handoff erased both mascot and app content");
+                var opaquePixels=0;for(var y=0;y<frame.Height;y+=6)for(var x=0;x<frame.Width;x+=6){var pixel=frame.GetPixel(x,y);if(pixel.A>128)opaquePixels++;}
+                Require(opaquePixels>100,"Splash handoff erased opaque splash surface");
                 var height=(int)Math.Round(816d*frame.Height/frame.Width);using var small=new Bitmap(816,height);using(var g=Graphics.FromImage(small)){g.Clear(WindowTheme.Background);g.DrawImage(frame,new Rectangle(0,0,small.Width,small.Height));}
                 small.Save(Path.Combine(frames,$"{n++:000}.png"));await Task.Delay(38);
             }

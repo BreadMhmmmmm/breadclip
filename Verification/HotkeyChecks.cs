@@ -40,6 +40,32 @@ internal static class HotkeyChecks
                 }
             }
         }
+        VerifyPriorityRecovery();
+    }
+
+    private static void VerifyPriorityRecovery()
+    {
+        using var events = new StringWriter();
+        using var hotkeys = new GlobalHotkeys(new JsonLog(events));
+        _ = hotkeys.RegisteredDurations;
+
+        // 1. Simulate a missed Ctrl key-up across an elevated window boundary, plus a missed Alt key-down.
+        hotkeys.HandlePriorityEvent(0xA2, 0x00, down: true, up: false, static _ => false);
+        // Now hardware Alt+S arrives (LLKHF_ALTDOWN = 0x20, Ctrl physically released).
+        var consumed = hotkeys.HandlePriorityEvent(0x53, 0x20, down: true, up: false, static vk => vk == 0xA4);
+        if (!consumed)
+            throw new InvalidOperationException("Stale modifier blocked hardware Alt+S recovery.");
+        var req1 = hotkeys.ReadRequestAsync().WaitAsync(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
+        if (req1 is null || req1.Value.Seconds != 30)
+            throw new InvalidOperationException("Recovered Alt+S did not queue a replay save.");
+
+        // 2. Simulate a missed S key-up leaving _priorityHeldKey stuck, then press hardware Alt+S again.
+        var recoveredSecond = hotkeys.HandlePriorityEvent(0x53, 0x20, down: true, up: false, static vk => vk == 0xA4);
+        if (!recoveredSecond)
+            throw new InvalidOperationException("Stuck _priorityHeldKey did not clear when key was physically released.");
+        var req2 = hotkeys.ReadRequestAsync().WaitAsync(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
+        if (req2 is null || req2.Value.Seconds != 30)
+            throw new InvalidOperationException("Second Alt+S after missed key-up did not queue a replay save.");
     }
 
     [DllImport("user32.dll", SetLastError = true)]

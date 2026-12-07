@@ -1,0 +1,95 @@
+:root {
+  /* Core Canvas & Surfaces */
+  --bg-canvas: #080808;
+  --bg-shell: #0b0b0b;
+  --bg-surface: #111112;
+  --bg-surface-elevated: #19191b;
+  --bg-inset: #060606;
+  --bg-subtle: rgba(255, 255, 255, 0.05);
+  --bg-glass: rgba(255, 255, 255, 0.07);
+  --bg-glass-hover: rgba(255, 255, 255, 0.11);
+
+  /* Borders */
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-hover: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.22);
+
+  /* Typography Colors */
+  --text-primary: #f7efe5;
+  --text-secondary: #c4bbb0;
+  --text-muted: #aa9f92;
+  --text-pure: #ffffff;
+
+  /* Bread Clip Authentic Brand Accents */
+  --accent-bread: #e2b36f;
+  --accent-toast-light: #f8d499;
+  --accent-toast-crust: #cf974e;
+  --accent-bread-hover: #f1c98b;
+  --accent-bread-surface: rgba(226, 179, 111, 0.12);
+  --accent-bread-border: rgba(226, 179, 111, 0.3);
+
+  /* Semantic Status Tokens (from WindowTheme.cs) */
+  --status-green: #48d17a;
+  --status-green-soft: rgba(72, 209, 122, 0.14);
+  --status-red: #ef706e;
+  --status-red-soft: rgba(239, 112, 110, 0.14);
+  --status-blue: #79a9f5;
+  --status-blue-soft: rgba(121, 169, 245, 0.14);
+  --status-purple: #9d7bf5;
+  --status-purple-soft: rgba(157, 123, 245, 0.14);
+  --status-blurple: #5865f2;
+
+  /* Typography Families */
+  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Type Scale */
+  --h1-size: 56px;
+  --h2-size: 44px;
+  --h4-size: 19px;
+  --lead-size: 16px;
+  --body-size: 14px;
+  --small-size: 13px;
+  --meta-size: 12.5px;
+
+  /* Radii */
+  --radius-pill: 999px;
+  --radius-bezel: 16px;
+  --radius-card: 14px;
+  --radius-inner: 10px;
+  --radius-input: 14px;
+  --radius-keycap: 10px;
+  --radius-sm: 8px;
+
+  /* Layout Widths */
+  --max-width: 1240px;
+  --max-preview: 1040px;
+  --max-narrow: 820px;
+  --max-copy: 560px;
+
+  /* Shadows */
+  --shadow-window: 0 40px 80px -30px rgba(0, 0, 0, 0.65);
+  --shadow-inner: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 28px -14px rgba(0, 0, 0, 0.7);
+  --shadow-keycap: inset 0 -2px 0 rgba(0, 0, 0, 0.28);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 0.16s;
+  --duration-med: 0.32s;
+  --duration-reveal: 0.55s;
+}
+
+@media (max-width: 1199px) {
+  :root {
+    --h1-size: 46px;
+    --h2-size: 38px;
+  }
+}
+
+@media (max-width: 809px) {
+  :root {
+    --h1-size: 36px;
+    --h2-size: 32px;
+  }
+}

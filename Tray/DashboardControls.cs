@@ -493,13 +493,20 @@ internal sealed class RecordingToolbar : GlassPanel
     private bool _recording;
     internal double PowerLevel { get; private set; }
     internal bool Recording=>_recording;
-    internal void SetRecording(bool recording)
+    internal void SetRecording(bool recording, bool animate = true)
     {
         if (_recording == recording) return;
         _recording = recording;
         UpdateQualityClock();
         var start = PowerLevel;
         var target = recording ? 1d : 0d;
+        if (!animate)
+        {
+            _powerMotion.Stop();
+            PowerLevel = target;
+            InvalidateDecorations();
+            return;
+        }
         _powerMotion.Start(recording ? 420 : 480, progress =>
         {
             PowerLevel = start + (target - start) * progress;
@@ -556,10 +563,12 @@ internal sealed class RecordingToolbar : GlassPanel
     internal bool Compact { get => _compact; set { if (_compact == value) return; _compact = value; PerformLayout(); Invalidate(true); } }
     private bool Dense=>(FindForm()?.ClientSize.Width??Width)<1600;
     private int SidebarAllowance => FindForm() is RecorderWindow owner
-        ? Math.Max(0, UiScale.SidebarExpandedWidth - owner.SidebarLayoutWidth) : 0;
+        ? Math.Max(0, UiScale.SidebarExpandedWidth - Math.Max(UiScale.SidebarCollapsedWidth, owner.SidebarLayoutWidth)) : 0;
     private bool StackSave(int width)
     {
-        return Compact || width - Padding.Right - SidebarAllowance < UiScale.Px(900, 680);
+        if (Compact) return true;
+        if (width <= 1 || FindForm()?.WindowState == FormWindowState.Minimized) return false;
+        return width - Padding.Right - SidebarAllowance < UiScale.Px(900, 680);
     }
     internal Rectangle SettingsBounds => new(0,0,
         Math.Max(1,StackSave(Width)?Width-Padding.Right:_saveActions.Left-UiScale.Px(ActionGap, 10)),
@@ -647,7 +656,7 @@ internal sealed class RecordingToolbar : GlassPanel
         // Let the Save Clip surround absorb the resize while its lettering moves at native size.
         var saveFace = SidebarSaveFace(shell);
         AddBand(rowTop, estimate.Top, saveFace.IsEmpty ? outside : [.. outside, saveFace.Left, saveFace.Right]);
-        AddBand(estimate.Top,deck.Top+DeckHeight,outside.Concat([estimate.Left,estimate.Right]).ToArray());
+        AddBand(estimate.Top, Math.Max(estimate.Bottom, deck.Bottom), outside.Concat([estimate.Left, estimate.Right]).ToArray());
         return strips.ToArray();
     }
 
@@ -931,8 +940,12 @@ internal sealed class RecordingToolbar : GlassPanel
     }
     public override Size GetPreferredSize(Size proposedSize)
     {
-        var width = Math.Max(Padding.Horizontal + 1, Parent?.ClientSize.Width ?? Width);
-        if (proposedSize.Width > Padding.Horizontal) width = Math.Min(width, proposedSize.Width);
+        var hostWidth = Parent?.ClientSize.Width ?? Width;
+        if (Parent?.Parent is TableLayoutPanel table && table.ClientSize.Width > hostWidth)
+            hostWidth = Math.Max(hostWidth, table.ClientSize.Width - Parent.Margin.Horizontal);
+        var width = Math.Max(Padding.Horizontal + 1, hostWidth);
+        if (proposedSize.Width > Padding.Horizontal && proposedSize.Width > 1)
+            width = Math.Min(width, proposedSize.Width);
         return Arrange(width, false);
     }
     internal Rectangle DeckBounds()
@@ -1238,6 +1251,13 @@ internal sealed class RecordingSwitch : CheckBox
     {
         base.OnCheckedChanged(e);
         if (!_dragging) AnimatePosition(Checked ? 1d : 0d);
+    }
+    internal void SetCheckedImmediately(bool value)
+    {
+        if (Checked != value) Checked = value;
+        _motion.Stop();
+        _position = Checked ? 1d : 0d;
+        _face.Invalidate();
     }
     protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); _face?.Invalidate(); }
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); _face?.Invalidate(); }
@@ -1753,7 +1773,9 @@ internal sealed class RecorderStatusBar : GlassPanel
     internal string DetectedGame { get; set; } = "";
     internal string ShortcutHint => $"{ShortcutName} saves replay";
     internal event Action? SettingsRequested;
+    internal event Action? DiagnosticsRequested;
     internal Rectangle SettingsButtonBounds => _settings.Bounds;
+    private bool HasError => _state.StartsWith("Capture failed:", StringComparison.Ordinal) || _state.StartsWith("Recording interrupted", StringComparison.Ordinal);
     internal RecorderStatusBar()
     {
         Name = "RecorderStatusBar"; Dock = DockStyle.Fill; Margin = Padding.Empty;
@@ -1762,6 +1784,7 @@ internal sealed class RecorderStatusBar : GlassPanel
         _settings.AutoSize = false;
         _settings.MinimumSize = Size.Empty;
         Controls.Add(_settings); _settings.Click += (_, _) => SettingsRequested?.Invoke();
+        Click += (_, _) => { if (HasError) DiagnosticsRequested?.Invoke(); };
     }
     internal void UpdateState(string status, string lastSaved, bool recording, string profile)
     {
@@ -1775,6 +1798,7 @@ internal sealed class RecorderStatusBar : GlassPanel
                 _statusMotion.Start(290, progress => { _statusProgress = progress; Invalidate(new Rectangle(38, 0, 175, Height)); },
                     easing: MotionTokens.InspectorEase);
         }
+        Cursor = HasError ? Cursors.Hand : Cursors.Default;
         _detail = status + "\n" + lastSaved; _profile = profile;
         AccessibleName = $"{_state}. {status}. {lastSaved}. {profile}. {ShortcutHint}. Recordings stay on this PC.";
         AccessibleDescription = _detail; Invalidate();
@@ -1799,9 +1823,9 @@ internal sealed class RecorderStatusBar : GlassPanel
         g.FillEllipse(status, dotX, (Height - dotSide) / 2, dotSide, dotSide);
         var stateLeft = dotX + dotSide + UiScale.Px(10, 8);
         var stateWidth = UiScale.Px(170, 126);
-        if(_state.StartsWith("Capture failed:",StringComparison.Ordinal))
+        if(HasError)
         {
-            WindowTheme.DrawText(g,_state,Font,new Rectangle(stateLeft,0,Math.Max(1,Width-UiScale.Px(100, 72)),Height),WindowTheme.Accent,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);return;
+            WindowTheme.DrawText(g,$"{_state} · Click to report",Font,new Rectangle(stateLeft,0,Math.Max(1,Width-stateLeft-UiScale.Px(58, 48)),Height),WindowTheme.Accent,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis, transparentSurface: true);return;
         }
         var state = g.Save();
         var statusBounds = new Rectangle(stateLeft, 0, stateWidth, Height);

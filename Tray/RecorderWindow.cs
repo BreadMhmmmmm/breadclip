@@ -29,7 +29,7 @@ internal sealed partial class RecorderWindow : Form
 	internal const string WindowTitle = "Bread Clip";
 
 
-	private const string HomeTitle = "Bread Clip";
+	private const string HomeTitle = "Home";
 
 
 	internal const int ShowWindowMessage = 32842;
@@ -68,7 +68,9 @@ internal sealed partial class RecorderWindow : Form
 	private readonly ClipPreview _preview = new ClipPreview();
 
 
-	private readonly PreviewEditor _editor;
+	private PreviewEditor? _editor;
+	private bool EditorBusy => _editor?.Busy == true;
+	private bool EditorHasChanges => _editor?.HasChanges == true;
 
 
 	private readonly Panel _libraryPage = new GlassPanel
@@ -139,6 +141,8 @@ internal sealed partial class RecorderWindow : Form
 		Margin = Padding.Empty
 	};
 
+	private bool _syncingCaptureBarHeight;
+
 
 	private readonly TableLayoutPanel _root;
 
@@ -182,7 +186,14 @@ internal sealed partial class RecorderWindow : Form
 	private readonly CheckBox _microphone = new ModernCheckBox
 	{
 		Text = "Include microphone in clips",
-		AutoSize = true,
+		SettingRowStyle = true,
+		IconGlyph = "\ue720",
+		Description = "Capture your voice alongside system and game audio.",
+		AutoSize = false,
+		Width = 340,
+		Height = 64,
+		Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top,
+		Margin = new Padding(0, 4, 0, 8),
 		AccessibleName = "Record microphone",
 		Name = "MicrophoneEnabled"
 	};
@@ -211,6 +222,12 @@ internal sealed partial class RecorderWindow : Form
 
 
 	private readonly ComboBox _quality = QualityControl();
+
+	private TactileTileGroup? _qualityTiles;
+
+	private TactileTileGroup? _fpsTiles;
+
+	private GlassLabel? _captureProfileSummary;
 
 
 	private readonly ComboBox _quickQuality = QualityControl();
@@ -373,7 +390,7 @@ internal sealed partial class RecorderWindow : Form
 	{
 		get
 		{
-			if (!_editor.Busy && !_editor.HasChanges && !_deletingClips && _compressionDialog == null)
+			if (!EditorBusy && !EditorHasChanges && !_deletingClips && _compressionDialog == null)
 			{
 				return _reelDialog == null;
 			}
@@ -388,7 +405,30 @@ internal sealed partial class RecorderWindow : Form
 	internal ClipPreview Preview => _preview;
 
 
-	internal PreviewEditor Editor => _editor;
+	internal PreviewEditor Editor => EnsureEditor();
+
+	private PreviewEditor EnsureEditor()
+	{
+		if (_editor is not null) return _editor;
+		var editor = _editor = new PreviewEditor(_context, _preview);
+		_preview.UseEditorLayout();
+		editor.BusyChanged += UpdateClipActions;
+		editor.Edited += async () =>
+		{
+			await RefreshClipsAsync();
+		};
+		editor.ChangesStateChanged += UpdateSaveEditedGlow;
+		if (_titleRow is not null)
+		{
+			_titleRow.Controls.Add(editor.CompactVideoDetails);
+			_titleRow.Controls.SetChildIndex(editor.CompactVideoDetails, 3);
+		}
+		BuildEditor();
+		WindowTheme.Apply(_editorPage);
+		editor.ApplyStudioPalette();
+		ApplyPageUiScale();
+		return editor;
+	}
 
 
 	internal ClipGallery Gallery => _gallery;
@@ -434,20 +474,14 @@ internal sealed partial class RecorderWindow : Form
 		Stopwatch startupClock = Stopwatch.StartNew();
 		_context = context;
 		_library = new ClipLibrary(context.ClipsDirectory);
-		_customisationPage = new CustomisationPage(context);
 		StartupStage("customisation");
 		_hoverPreview = new ClipHoverPreview(context.ReportUiError);
 		_dashboard = new DashboardView(context.ReportUiError, _hoverPreview, _thumbnailCache);
 		_dashboard.ConfigureMicrophoneMeter(() => context.MicrophoneLevel, () => context.MicrophoneLive);
+		StartupStage("dashboard view");
 		_gallery = new ClipGallery(context.ReportUiError, _hoverPreview, _thumbnailCache);
-		_editor = new PreviewEditor(context, _preview);
-		_preview.UseEditorLayout();
+		StartupStage("gallery view");
 		StartupStage("editor tools");
-		_editor.BusyChanged += UpdateClipActions;
-		_editor.Edited += async () =>
-		{
-			await recorderWindow.RefreshClipsAsync();
-		};
 		_gallery.ClipOpened += (SavedClip clip) =>
 		{
 			recorderWindow.OpenClip(clip, recorderWindow._gallery.VisibleClipBounds(clip));
@@ -507,6 +541,10 @@ internal sealed partial class RecorderWindow : Form
 		{
 			int num2 = (int)Math.Ceiling((double)(18 * recorderWindow._sidebar.DeviceDpi) / 96.0);
 			WindowTheme.DrawFadingDivider(args.Graphics, recorderWindow._sidebar.Width - 1, num2, Math.Max(0, recorderWindow._sidebar.Height - num2), recorderWindow._sidebar.DeviceDpi);
+			if (recorderWindow._homeNav.CompactNavigation)
+				LaunchArtwork.DrawClipInBounds(args.Graphics, recorderWindow.CollapsedBrandClipBounds());
+			else if (recorderWindow.SidebarBrandBounds() is { Width: > 8f } brandRect)
+				LaunchArtwork.DrawBrandLockup(args.Graphics, brandRect);
 		};
 		TableLayoutPanel root = (_root = new ContentSurfaceLayout
 		{
@@ -542,7 +580,7 @@ internal sealed partial class RecorderWindow : Form
 			AutoSize = true,
 			Margin = Padding.Empty
 		};
-        FlowLayoutPanel titleRow = (_titleRow = Row(_back, _pageTitle, _clipNavigation, _editor.CompactVideoDetails, _recordingPill));
+        FlowLayoutPanel titleRow = (_titleRow = Row(_back, _pageTitle, _clipNavigation, _recordingPill));
 		titleRow.MinimumSize = new Size(0, 44);
 		heading.Controls.Add(titleRow);
 		heading.Controls.Add(_pageSubtitle);
@@ -568,7 +606,6 @@ internal sealed partial class RecorderWindow : Form
 		header.Controls.Add(editorActions, 1, 0);
         _saveEditedHeader.IconPainter = PaintEditedSaveIcon;
         _saveEditedHeader.Click += async (_, _) => await SaveEditedWithFeedbackAsync();
-        _editor.ChangesStateChanged += UpdateSaveEditedGlow;
         _compressHeader.Click += async (_, _) => await CompressSelectedAsync();
 		_quickShare.Click += async (object? _, EventArgs _) =>
 		{
@@ -578,14 +615,18 @@ internal sealed partial class RecorderWindow : Form
 		{
             var available = header.GetColumnWidths().FirstOrDefault();
             recorderWindow._pageSubtitle.MaximumSize = new Size(Math.Clamp(available - 8, 180, 740), 0);
-            if (!recorderWindow._editor.CompactVideoDetails.Visible) return;
+            if (recorderWindow._editor?.CompactVideoDetails.Visible != true) return;
             var details = recorderWindow._editor.CompactVideoDetails;
             var requiredWidth = _back.Width + _back.Margin.Horizontal + _pageTitle.Width + _pageTitle.Margin.Horizontal
                 + _clipNavigation.Width + _clipNavigation.Margin.Horizontal + details.Width + details.Margin.Horizontal;
             var host = available >= requiredWidth ? (Control)titleRow : heading;
             if (details.Parent != host) host.Controls.Add(details);
 		};
-		header.Controls.Add(Row(_capturePopoutButton), 2, 0);
+		_arrangeHome.AutoSize = false;
+		_arrangeHome.MinimumSize = Size.Empty;
+		_arrangeHome.Size = new Size(UiScale.Px(34, 28), UiScale.Px(34, 28));
+		_arrangeHome.Margin = new Padding(0, 2, 6, 0);
+		header.Controls.Add(Row(_arrangeHome, _capturePopoutButton), 2, 0);
 		root.Controls.Add(header, 0, 0);
 		ReloadDuration();
 		_quickQuality.Name = "QuickQuality";
@@ -663,6 +704,8 @@ internal sealed partial class RecorderWindow : Form
 		{
 			AlignCaptureAction();
 		};
+		capture.SizeChanged += (_, _) => recorderWindow.SyncCaptureBarHeight();
+		_captureBar.SizeChanged += (_, _) => recorderWindow.SyncCaptureBarHeight();
 		_dashboard.Layout += (object? _, LayoutEventArgs _) =>
 		{
 			AlignCaptureAction();
@@ -702,35 +745,30 @@ internal sealed partial class RecorderWindow : Form
 		_contentLayout.Controls.Add(_pages, 0, 1);
 		_contentHost.Controls.Add(_contentLayout);
 		root.Controls.Add(_contentHost, 0, 1);
-		_pages.Controls.AddRange(_dashboard, _libraryPage, _editorPage, _settingsPage, _customisationPage, _storagePage, _helpPage);
+		_pages.Controls.AddRange(_dashboard, _libraryPage, _editorPage, _settingsPage, _storagePage, _helpPage);
 		BuildGallery();
 		StartupStage("gallery");
-		BuildEditor();
 		StartupStage("editor layout");
 		BuildSettings(_settingsPage);
 		StartupStage("settings");
 		BuildDashboard();
 		StartupStage("dashboard");
-		BuildHelp();
 		StartupStage("help");
 		_dashboard.Configure(context.Appearance);
 		_dashboard.LayoutChanged += ApplyHomeLayout;
+		_mainSurface.Controls.Add(root);
 		BuildHomeEditor();
 		_customisationNav.Click += (object? _, EventArgs _) =>
 		{
-			recorderWindow.Navigate(recorderWindow._customisationPage);
+			recorderWindow.Navigate(recorderWindow.EnsureCustomisationPage());
 		};
 		_arrangeHome.Click += async (object? _, EventArgs _) =>
 		{
 			await recorderWindow.ArrangeHomeAsync();
 		};
-		_customisationPage.ArrangeRequested += async () =>
-		{
-			await recorderWindow.ArrangeHomeAsync();
-		};
 		_context.AppearanceChanged += AppearanceChanged;
 		SystemEvents.UserPreferenceChanged += WindowsAppearanceChanged;
-		shell.Controls.Add(root, 1, 0);
+		shell.Controls.Add(_mainSurface, 1, 0);
 		Controls.Add(shell);
 		StartupStage("shell");
 		WindowTheme.Apply(this);
@@ -742,9 +780,9 @@ internal sealed partial class RecorderWindow : Form
 		_libraryStatus.ForeColor = (_microphoneState.ForeColor = WindowTheme.Secondary);
 		_pageSubtitle.Click += (object? _, EventArgs _) =>
 		{
-			if (recorderWindow._activePage == recorderWindow._editorPage)
+			if (recorderWindow._editorPage.Visible && recorderWindow._editor is { } activeEditor)
 			{
-				recorderWindow._editor.ChangeGameTag();
+				activeEditor.ChangeGameTag();
 				recorderWindow._pageSubtitle.Text = recorderWindow.EditorGameCaption();
 			}
 		};
@@ -768,8 +806,14 @@ internal sealed partial class RecorderWindow : Form
 		{
 			recorderWindow.ShowPage(settings: true);
 		};
+		_shellStatus.DiagnosticsRequested += () =>
+		{
+			recorderWindow.EnsureHelpBuilt();
+			recorderWindow.Navigate(recorderWindow._helpPage);
+		};
 		_helpNav.Click += (object? _, EventArgs _) =>
 		{
+			recorderWindow.EnsureHelpBuilt();
 			recorderWindow.Navigate(recorderWindow._helpPage);
 		};
 		_inspectorToggle.Click += (object? _, EventArgs _) =>
@@ -780,6 +824,14 @@ internal sealed partial class RecorderWindow : Form
 		_quality.SelectedIndexChanged += (object? _, EventArgs _) =>
 		{
 			UpdateFpsChoices(recorderWindow._quality, recorderWindow._fps);
+			recorderWindow._qualityTiles?.RefreshFromSource();
+			recorderWindow._fpsTiles?.RefreshFromSource();
+			recorderWindow.UpdateLiveProfileSummary();
+		};
+		_fps.SelectedIndexChanged += (object? _, EventArgs _) =>
+		{
+			recorderWindow._fpsTiles?.RefreshFromSource();
+			recorderWindow.UpdateLiveProfileSummary();
 		};
 		_quickQuality.SelectedIndexChanged += (object? _, EventArgs _) =>
 		{
@@ -892,7 +944,7 @@ internal sealed partial class RecorderWindow : Form
 						handled = (args.SuppressKeyPress = true);
 						args.Handled = handled;
 					}
-					else if (args.KeyCode == Keys.Escape && !recorderWindow._editor.Busy && (!recorderWindow._editor.Timeline.Focused || !recorderWindow._editor.Timeline.HasMotionSelection))
+					else if (args.KeyCode == Keys.Escape && !recorderWindow.EditorBusy && (recorderWindow._editor is null || !recorderWindow._editor.Timeline.Focused || !recorderWindow._editor.Timeline.HasMotionSelection))
 					{
 						_ = recorderWindow.Navigate(recorderWindow._clipReturnPage ?? recorderWindow._libraryPage);
 						handled = (args.SuppressKeyPress = true);
@@ -913,6 +965,14 @@ internal sealed partial class RecorderWindow : Form
 	}
 
 
+	private GlassLayout? _libraryToolbar;
+	private RoundedButton? _openClipsFolder;
+	private GlassFlow? _libraryViewRow;
+	private PreferencePages? _settingsPages;
+	private GlassPanel? _settingsApplyBar;
+	private GlassLabel? _settingsApplyNote;
+	private TimelineControlsBar? _editorControlsBar;
+
 	private void BuildGallery()
 	{
 		GlassLayout layout = new GlassLayout
@@ -927,12 +987,12 @@ internal sealed partial class RecorderWindow : Form
 		layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 		_sort.Items.AddRange("Newest first", "Oldest first", "Edited first", "Largest first", "Smallest first");
 		_sort.SelectedIndex = 0;
-		RoundedButton folder = new RoundedButton("Open folder") { HoverGrow = true }.WithIcon("\ue8b7");
+		RoundedButton folder = (_openClipsFolder = new RoundedButton("Open folder") { HoverGrow = true }.WithIcon("\ue8b7"));
 		folder.Click += (object? _, EventArgs _) =>
 		{
 			_context.OpenClipsFolder((_gallery.SelectedClip ?? _gallery.Clips.FirstOrDefault())?.Path);
 		};
-		GlassLayout tools = new GlassLayout
+		GlassLayout tools = (_libraryToolbar = new GlassLayout
 		{
 			Name = "LibraryToolbar",
 			Dock = DockStyle.Fill,
@@ -940,7 +1000,7 @@ internal sealed partial class RecorderWindow : Form
 			ColumnCount = 4,
 			RowCount = 3,
 			Margin = Padding.Empty
-		};
+		});
 		tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 		tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 190f));
 		tools.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 48f));
@@ -964,13 +1024,13 @@ internal sealed partial class RecorderWindow : Form
 		_selectClips.AutoSize = false;
 		_selectClips.MinimumSize = Size.Empty;
 		_selectClips.Margin = new Padding(8, 0, 0, 0);
-		GlassFlow viewRow = new GlassFlow
+		GlassFlow viewRow = (_libraryViewRow = new GlassFlow
 		{
 			AutoSize = true,
 			WrapContents = false,
 			Margin = new Padding(0, 6, 0, 8),
 			Dock = DockStyle.Fill
-		};
+		});
 		viewRow.Controls.Add(_libraryStatus);
         _libraryStatus.Margin = new Padding(0, 8, 2, 0);
         _libraryStatus.Font = _libraryMarkSeen.Font = Font;
@@ -979,6 +1039,7 @@ internal sealed partial class RecorderWindow : Form
 		tools.Controls.Add(viewRow, 0, 1);
         tools.SetColumnSpan(viewRow, 2);
         _refresh.Margin = new Padding(0, 0, 8, 0);
+        _refresh.MinimumSize = Size.Empty;
         _refresh.Dock = folder.Dock = DockStyle.Fill;
         _selectClips.Dock = DockStyle.None;
         _selectClips.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
@@ -1029,10 +1090,11 @@ internal sealed partial class RecorderWindow : Form
 		};
 		TableLayoutPanel tableLayoutPanel = glassLayout;
 		_editorBody = glassLayout;
+		var editor = _editor!;
 		TableLayoutPanel body = tableLayoutPanel;
 		body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 320f));
 		body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-		TimelineControlsBar controls = new TimelineControlsBar(_editor.TimelineOptions());
+		TimelineControlsBar controls = (_editorControlsBar = new TimelineControlsBar(editor.TimelineOptions()));
 		GlassPanel timeline = new GlassPanel
 		{
 			Dock = DockStyle.Fill,
@@ -1042,16 +1104,16 @@ internal sealed partial class RecorderWindow : Form
 		{
 			Dock = DockStyle.Fill
 		};
-		_editor.Timeline.Dock = DockStyle.Top;
-		_editor.Timeline.Height = _editor.Timeline.ContentHeight;
-		_editor.Timeline.VerticalScrollRequested += lanes.ScrollWheel;
-		lanes.Controls.Add(_editor.Timeline);
+		editor.Timeline.Dock = DockStyle.Top;
+		editor.Timeline.Height = editor.Timeline.ContentHeight;
+		editor.Timeline.VerticalScrollRequested += lanes.ScrollWheel;
+		lanes.Controls.Add(editor.Timeline);
 		timeline.Controls.Add(lanes);
-		timeline.Controls.Add(_editor.TimelineScroll);
+		timeline.Controls.Add(editor.TimelineScroll);
 		GlassPanel deck = new GlassPanel();
 		deck.Controls.Add(timeline);
 		deck.Controls.Add(controls);
-		TimelineWorkspace timelineWorkspace = new TimelineWorkspace(_previewHost, deck, _editor.Timeline)
+		TimelineWorkspace timelineWorkspace = new TimelineWorkspace(_previewHost, deck, editor.Timeline)
 		{
 			Margin = new Padding(14, 0, 0, 0)
 		};
@@ -1068,32 +1130,32 @@ internal sealed partial class RecorderWindow : Form
 		{
 			RefreshTimelineSize();
 		};
-		_editor.Timeline.TracksChanging += workspace.PrepareTrackChange;
-		_editor.Timeline.TracksChanged += () =>
+		editor.Timeline.TracksChanging += workspace.PrepareTrackChange;
+		editor.Timeline.TracksChanged += () =>
 		{
 			RefreshTimelineSize();
 			workspace.FinishTrackChange();
 		};
-		_editor.Timeline.ViewChanged += RefreshTimelineSize;
+		editor.Timeline.ViewChanged += RefreshTimelineSize;
 		RefreshTimelineSize();
-		_editor.ConfigureActions(_compress, _rename, _delete, _clipDetails);
+		editor.ConfigureActions(_compress, _rename, _delete, _clipDetails);
 		_compress.Font = _primaryButtonFont;
-		_editor.UseCompactPane();
-		_editor.ConfigurePaneToggle(_inspectorToggle, async (Action? prepare) =>
+		editor.UseCompactPane();
+		editor.ConfigurePaneToggle(_inspectorToggle, async (Action? prepare) =>
 		{
 			if (!_inspectorExpanded)
 			{
 				await ToggleInspectorAsync(prepare);
 			}
 		}, () => MoveInspectorAsync());
-		_editor.Dock = DockStyle.None;
-		_editor.Width = 320;
-		_editor.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
+		editor.Dock = DockStyle.None;
+		editor.Width = 320;
+		editor.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
 		_inspectorHost.Margin = Padding.Empty;
-		_inspectorHost.Controls.Add(_editor);
+		_inspectorHost.Controls.Add(editor);
 		_inspectorHost.Resize += (object? _, EventArgs _) =>
 		{
-			_editor.SetBounds(0, 0, _inspectorHost.Width, _inspectorHost.Height);
+			editor.SetBounds(0, 0, _inspectorHost.Width, _inspectorHost.Height);
 		};
 		body.Controls.Add(workspace, 0, 0);
 		body.SetColumnSpan(workspace, 2);
@@ -1130,9 +1192,9 @@ internal sealed partial class RecorderWindow : Form
 			sizingTimeline = true;
 			try
 			{
-				workspace.SetAutomaticHeight(controls.Height + Math.Min(220, _editor.Timeline.PreferredHeight + (_editor.TimelineScroll.Visible ? _editor.TimelineScroll.Height : 0) + 8));
-				_editor.Timeline.Height = Math.Max(_editor.Timeline.ContentHeight, lanes.ClientSize.Height);
-				lanes.AutoScrollMinSize = new Size(0, _editor.Timeline.Height);
+				workspace.SetAutomaticHeight(controls.Height + Math.Min(220, editor.Timeline.PreferredHeight + (editor.TimelineScroll.Visible ? editor.TimelineScroll.Height : 0) + 8));
+				editor.Timeline.Height = Math.Max(editor.Timeline.ContentHeight, lanes.ClientSize.Height);
+				lanes.AutoScrollMinSize = new Size(0, editor.Timeline.Height);
 			}
 			finally
 			{
@@ -1144,7 +1206,7 @@ internal sealed partial class RecorderWindow : Form
 
 	private void BuildSettings(Control parent)
 	{
-		PreferencePages layout = new PreferencePages("Settings");
+		PreferencePages layout = (_settingsPages = new PreferencePages("Settings"));
 		FormSection recording = new FormSection("Capture setup", "\ue714");
 		FormSection launch = new FormSection("Windows startup", "\ue7f4");
 		FormSection shortcuts = new FormSection("Replay & highlights", "\ue765");
@@ -1157,7 +1219,14 @@ internal sealed partial class RecorderWindow : Form
 		ModernCheckBox windowsStartup = new ModernCheckBox
 		{
 			Text = "Start Bread Clip when I sign in",
-			AutoSize = true,
+			SettingRowStyle = true,
+			IconGlyph = "\ue7f4",
+			Description = "Launch quietly in the system tray when Windows starts.",
+			AutoSize = false,
+			Width = 340,
+			Height = 64,
+			Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top,
+			Margin = new Padding(0, 4, 0, 8),
 			Name = "StartWithWindows"
 		};
 		bool syncingWindowsStartup = false;
@@ -1200,7 +1269,14 @@ internal sealed partial class RecorderWindow : Form
 		ModernCheckBox startup = new ModernCheckBox
 		{
 			Text = "Start recording when I open Bread Clip",
-			AutoSize = true,
+			SettingRowStyle = true,
+			IconGlyph = "\ue714",
+			Description = "Begin buffering instant replay automatically on launch.",
+			AutoSize = false,
+			Width = 340,
+			Height = 64,
+			Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top,
+			Margin = new Padding(0, 6, 0, 8),
 			Checked = _context.RecordOnLaunch,
 			Name = "RecordOnLaunch"
 		};
@@ -1236,57 +1312,96 @@ internal sealed partial class RecorderWindow : Form
 			Dock = DockStyle.Fill,
 			Height = 44,
 			ColumnCount = 2,
+			RowCount = 1,
 			Margin = Padding.Empty
 		};
 		displayRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 		displayRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 44f));
+		displayRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 		_display.Dock = DockStyle.Fill;
 		_rescan.Dock = DockStyle.Fill;
 		_rescan.AutoSize = false;
-		_rescan.MinimumSize = Size.Empty;
 		if (_rescan is RoundedButton refreshDisplay)
 		{
 			refreshDisplay.WithIcon("\ue72c", only: true);
 		}
+		_rescan.MinimumSize = Size.Empty;
+		_rescan.Margin = new Padding(UiScale.Px(6, 4), 0, 0, 0);
 		displayRow.Controls.Add(_display, 0, 0);
 		displayRow.Controls.Add(_rescan, 1, 0);
-		recording.Add("Primary display", displayRow);
+		recording.Add("Primary display", displayRow, "\ue7f4");
 		RoundedButton screens = new RoundedButton("Choose recording screens…")
 		{
-			Name = "SelectRecordingScreens"
-		};
+			Name = "SelectRecordingScreens",
+			RaisedSurface = true
+		}.WithIcon("\ue7fc");
 		screens.Click += async (object? _, EventArgs _) =>
 		{
 			await ChooseRecordingScreensAsync();
 		};
-		recording.Add("Multiple screens", screens);
-		recording.Add("Quality", _quality);
-		recording.Add("Frame rate", _fps);
-		recording.Note("Ultra · 1440p supports up to 144 FPS. Max Quality · 4K supports up to 60 FPS. Other quality profiles support up to 240 FPS.");
+		recording.Add("Multiple screens", screens, "\ue7fc");
+		_quality.Visible = false;
+		_qualityTiles = new TactileTileGroup("QualityTiles", "Recording quality")
+		{
+			PreferredMaxColumns = 2,
+			TileHeight = 52
+		};
+		_qualityTiles.Controls.Add(_quality);
+		_qualityTiles.BindToComboBox(_quality, DescribeQualityTile);
+		recording.Add("Quality", _qualityTiles, "\uf105");
+		_fps.Visible = false;
+		_fpsTiles = new TactileTileGroup("FpsTiles", "Frame rate")
+		{
+			PreferredMaxColumns = 3,
+			TileHeight = 48
+		};
+		_fpsTiles.Controls.Add(_fps);
+		_fpsTiles.BindToComboBox(_fps, DescribeFpsTile);
+		recording.Add("Frame rate", _fpsTiles, "\ue945");
+		recording.Note("Ultra · 1440p supports up to 144 FPS. Max Quality · 4K supports up to 60 FPS.");
+
+		FormSection captureProfile = new FormSection("Capture profile & live status", "\ue9d2");
+		_captureProfileSummary = new GlassLabel
+		{
+			Name = "CaptureProfileSummary",
+			AutoSize = true,
+			MaximumSize = new Size(900, 0),
+			ForeColor = WindowTheme.Text,
+			Margin = new Padding(0, 4, 0, 6)
+		};
+		captureProfile.Full(_captureProfileSummary);
+		captureProfile.Note("Capture setup and Gaming Mode sit side-by-side on wide screens and stack cleanly in condensed windows.");
+		UpdateLiveProfileSummary();
+
 		FormSection audio = new FormSection("Sources & levels", "\ue767");
-		audio.Add("Include microphone", _microphone);
-		audio.Add("Gameplay / other apps", Level(_gameVolume));
-		audio.Add("My microphone", Level(_micVolume));
-		audio.Add("Discord", Level(_discordVolume));
-		audio.Add("Discord connection", _discordState);
+		audio.Full(_microphone);
+		audio.Add("Gameplay / other apps", Level(_gameVolume), "\ue767");
+		audio.Add("My microphone", Level(_micVolume), "\ue720");
+		audio.Add("Discord", Level(_discordVolume), "\ue95e");
+		audio.Add("Discord connection", _discordState, "\ue95e");
 		audio.Note("Levels apply to new saves. Adjust individual Discord voices in Discord.");
 		FormSection storage = new FormSection("Clip storage", "\ue8b7");
 		_clipsFolderPath.Text = _context.ClipsDirectory;
-		storage.Add("Clips folder", _clipsFolderPath);
-		RoundedButton openFolder = new RoundedButton("Open clips folder").WithIcon("\ue8b7");
+		storage.Add("Clips folder", _clipsFolderPath, "\ue8b7");
+		RoundedButton openFolder = new RoundedButton("Open clips folder") { RaisedSurface = true }.WithIcon("\ue8b7");
 		openFolder.Click += (object? _, EventArgs _) =>
 		{
 			_context.OpenClipsFolder();
 		};
 		_changeClipsFolder.Name = "ChangeClipsFolder";
+		if (_changeClipsFolder is RoundedButton changeFolderBtn)
+		{
+			changeFolderBtn.RaisedSurface = true;
+			changeFolderBtn.WithIcon("\ue70f");
+		}
 		_changeClipsFolder.Click += async (object? _, EventArgs _) =>
 		{
 			await ChangeClipsFolderAsync();
 		};
 		storage.Add("", Row(_changeClipsFolder, openFolder));
 		storage.Note("New clips go here. Existing clips and replay history stay put.");
-		shortcuts.Add("Save replay", _shortcutNote);
-		RoundedButton changeShortcut = new RoundedButton("Change save shortcut").WithIcon("\ue70f");
+		shortcuts.Add("Save replay", _shortcutNote, "\ue765");
+		RoundedButton changeShortcut = new RoundedButton("Change save shortcut") { RaisedSurface = true }.WithIcon("\ue70f");
 		changeShortcut.Click += (object? _, EventArgs _) =>
 		{
 			using ShortcutDialog shortcutDialog = new ShortcutDialog(_context);
@@ -1295,27 +1410,27 @@ internal sealed partial class RecorderWindow : Form
 		shortcuts.Add("", changeShortcut);
 		BuildHighlightSettings(shortcuts);
 		shortcuts.Note("The save shortcut uses your selected duration. Ctrl+Alt+F2–F6 saves 1–5 minutes.");
-		layout.AddPage("Recording", "\ue714", recording, BuildGamingModeSettings());
-        var audioRouting = new FormSection("Separate microphone and game audio", "\ue767");
-        audioRouting.Note("With SteelSeries Sonar, set your game to Sonar Gaming and choose Sonar Microphone as the Bread Clip input. Route mic monitoring to a playback device outside the captured mix, or turn off monitoring in Sonar. Game Only records audio from the selected game instead of the playback mix.");
-        layout.AddPage("Audio", "\ue767", audio, audioRouting);
+		layout.AddPage("Recording", "\ue714", new SectionPair("RecordingTopPair", recording, BuildGamingModeSettings()), captureProfile);
+		var audioRouting = new FormSection("Separate microphone and game audio", "\ue767");
+		audioRouting.Note("With SteelSeries Sonar, set your game to Sonar Gaming and choose Sonar Microphone as the Bread Clip input. Route mic monitoring to a playback device outside the captured mix, or turn off monitoring in Sonar. Game Only records audio from the selected game instead of the playback mix.");
+		layout.AddPage("Audio", "\ue767", new SectionPair("AudioTopPair", audio, audioRouting));
 		layout.AddPage("Storage", "\ue8b7", storage);
-		layout.AddPage("App & keys", "\ue713", launch, shortcuts, BuildUpdates());
-		GlassPanel applyBar = new GlassPanel
+		layout.AddPage("App & keys", "\ue713", new SectionPair("AppKeysTopPair", launch, shortcuts), BuildUpdates());
+		GlassPanel applyBar = (_settingsApplyBar = new GlassPanel
 		{
 			Name = "SettingsApplyBar",
 			Dock = DockStyle.Bottom,
 			Height = 76,
 			Padding = new Padding(0, 12, 8, 4)
-		};
-		GlassLabel note = new GlassLabel
+		});
+		GlassLabel note = (_settingsApplyNote = new GlassLabel
 		{
 			Text = "Apply capture changes when ready. Display, quality, FPS or microphone changes clear unsaved replay history.",
 			Dock = DockStyle.Fill,
 			ForeColor = WindowTheme.Secondary,
 			TextAlign = ContentAlignment.MiddleLeft,
 			Padding = new Padding(8, 0, 18, 0)
-		};
+		});
 		_apply.Text = "Apply changes";
 		_apply.AccessibleName = "Apply recording settings";
 		_apply.Dock = DockStyle.Right;
@@ -1386,7 +1501,7 @@ internal sealed partial class RecorderWindow : Form
 				Minimum = 0,
 				Maximum = 400,
 				Value = (int)number.Value,
-				Width = 140,
+				Width = UiScale.Px(220, 160),
 				AccessibleName = number.AccessibleName
 			};
 			bool syncing = false;
@@ -1530,6 +1645,47 @@ internal sealed partial class RecorderWindow : Form
 		return combo;
 	}
 
+	private static (string Title, string Subtitle, string Glyph) DescribeQualityTile(object item)
+	{
+		if (item is not RecordingQuality quality) return (item?.ToString() ?? "", "", "\uf105");
+		var profile = quality.Profile();
+		var labelParts = quality.Label().Split('·');
+		var title = labelParts[0].Trim();
+		var subtitle = $"{profile.Height}p · {profile.Bitrate / 1_000_000} Mb/s";
+		var glyph = quality switch
+		{
+			RecordingQuality.Compact => "\ue714",
+			RecordingQuality.Balanced => "\uf105",
+			RecordingQuality.Qhd => "\ue945",
+			_ => "\ue9d2"
+		};
+		return (title, subtitle, glyph);
+	}
+
+	private static (string Title, string Subtitle, string Glyph) DescribeFpsTile(object item)
+	{
+		if (item is not int fps) return (item?.ToString() ?? "", "", "\ue945");
+		var subtitle = fps <= 30 ? "Light CPU" : fps <= 60 ? "Balanced" : "High refresh";
+		var glyph = fps <= 30 ? "\ue917" : fps <= 60 ? "\ue945" : "\ue9d2";
+		return ($"{fps} FPS", subtitle, glyph);
+	}
+
+	internal void UpdateLiveProfileSummary()
+	{
+		if (_captureProfileSummary is null || IsDisposed) return;
+		var screens = ScreenTargets(_display.SelectedItem).Length;
+		var screenText = screens > 1 ? $"{screens} displays" : "Primary display";
+		var quality = _quality.SelectedItem is RecordingQuality selectedQ ? selectedQ.Label() : _context.Quality.Label();
+		var fps = _fps.SelectedItem is int selectedFps ? selectedFps : _context.FrameRate;
+		var gaming = _context.Creator.GamingMode switch
+		{
+			GamingModePreference.Off => "Gaming Mode Off",
+			GamingModePreference.On => "Gaming Mode On",
+			_ => _context.GamingModeActive ? "Gaming Mode Active" : "Gaming Mode Auto"
+		};
+		_captureProfileSummary.Text = $"{screenText}  ·  {quality}  ·  {fps} FPS  ·  {gaming}";
+	}
+
 
     private bool _togglingRecording;
     internal void UpdateRecorderState(string status, string lastSaved, bool canConfigure, bool canSave)
@@ -1568,8 +1724,9 @@ internal sealed partial class RecorderWindow : Form
 		_gameFocus.Enabled = canConfigure;
 		_dashboard.UpdateAudioState(canConfigure, _context.MicrophoneDeviceId, _context.CaptureMicrophone, _context.MicrophoneStatus);
 		_dashboard.UpdateMicrophoneGain(_context.AudioMix.Microphone);
-		_recordingToolbar?.SetRecording(_context.IsRecording);
-		_recordingSwitch.Checked = _context.RecordingRequested;
+		_recordingToolbar?.SetRecording(_context.IsRecording, animate: _context.StartupReady);
+		if (_context.StartupReady) _recordingSwitch.Checked = _context.RecordingRequested;
+		else _recordingSwitch.SetCheckedImmediately(_context.RecordingRequested);
 		_recordingSwitch.Enabled = canConfigure;
 		if (_quickTarget.Parent is RecordingTargetSelector targetSelector) targetSelector.UpdateState(_context.IsRecording); else if (_quickTarget.Parent is RecordingDisplayTile displayTile) displayTile.Sync();
 		_recordingPill.Recording = _context.IsRecording;
@@ -1581,6 +1738,7 @@ internal sealed partial class RecorderWindow : Form
 		_shellStatus.ShortcutName = _context.Shortcut.Name;
 		UpdateDetectedGame();
 		_shellStatus.UpdateState(status, lastSaved, _context.IsRecording, $"{_context.FrameRate} FPS · {_context.Quality}");
+		UpdateDiagnosticsLabel();
 		UpdateQuickApply();
 		UpdateSaveEstimate();
 	}
@@ -1714,6 +1872,9 @@ internal sealed partial class RecorderWindow : Form
 				UpdateQualityChoices(_quickQuality, ScreenTargets(_quickTarget.SelectedItem), quickQuality as RecordingQuality? ?? _context.Quality);
 				UpdateFpsChoices(_quality, _fps, settingsFps ?? _context.FrameRate);
 				UpdateFpsChoices(_quickQuality, _quickFps, quickFps ?? _context.FrameRate);
+				_qualityTiles?.RefreshFromSource();
+				_fpsTiles?.RefreshFromSource();
+				UpdateLiveProfileSummary();
 				_loadedQuality = _context.Quality;
 				_loadedFrameRate = _context.FrameRate;
 				_microphone.Checked = _context.CaptureMicrophone;
@@ -1865,8 +2026,9 @@ internal sealed partial class RecorderWindow : Form
 
 	internal void OpenClip(SavedClip clip, Rectangle? origin = null)
 	{
-		if (!_editor.Busy)
+		if (!EditorBusy)
 		{
+			var editor = EnsureEditor();
 			TimeSpan hoverPosition = _hoverPreview.PositionFor(clip);
 			Bitmap hoverFrame = _hoverPreview.CopyFrameFor(clip);
 			if (!ReferenceEquals(clip, _tourSample)) MarkClipOpened(clip);
@@ -1897,10 +2059,10 @@ internal sealed partial class RecorderWindow : Form
 			catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) ? true : false)
 			{
 			}
-			_editor.Timeline.ReserveAudioRows(expectedAudio, exact: ReferenceEquals(clip, _tourSample));
+			editor.Timeline.ReserveAudioRows(expectedAudio, exact: ReferenceEquals(clip, _tourSample));
 			ExitVideoFullscreen();
 			_selectedClip = clip;
-			_editor.SettleSection((int)ClipToolSection.Video);
+			editor.SettleSection((int)ClipToolSection.Video);
 			PreviewLoad = OpenClipAsync(origin, hoverPosition, hoverFrame);
 		}
 	}
@@ -1935,7 +2097,7 @@ internal sealed partial class RecorderWindow : Form
 
 	private void MoveClip(int direction)
 	{
-		if (!_editor.Busy && (object)_selectedClip != null)
+		if (!EditorBusy && (object)_selectedClip != null)
 		{
 			int index = _allClips.ToList().FindIndex((SavedClip clip) => clip.Path == _selectedClip.Path) + direction;
 			if (index >= 0 && index < _allClips.Count)
@@ -1948,14 +2110,14 @@ internal sealed partial class RecorderWindow : Form
 
 	private void UpdateClipActions()
 	{
-		bool enabled = (object)_selectedClip != null && !_editor.Busy;
+		bool enabled = (object)_selectedClip != null && !EditorBusy;
 		Button compress = _compress;
 		Button rename = _rename;
 		bool flag = (_delete.Enabled = enabled);
 		bool enabled2 = (rename.Enabled = flag);
 		compress.Enabled = enabled2;
 		_quickShare.Enabled = _compressHeader.Enabled = _saveEditedHeader.Enabled = enabled && _compressionDialog == null;
-        if (_activePage == _editorPage && _editor.Busy)
+        if (_activePage == _editorPage && EditorBusy)
             _pageSubtitle.Text = "Preparing edited clip…";
         else if (_activePage == _editorPage && _pageSubtitle.Text == "Preparing edited clip…")
             _pageSubtitle.Text = EditorGameCaption();
@@ -1965,7 +2127,7 @@ internal sealed partial class RecorderWindow : Form
 		_clipPosition.Text = ((index < 0) ? "No clip" : $"{index + 1} of {_allClips.Count}");
         _clipPosition.Width = Math.Max(64 * DeviceDpi / 96, TextRenderer.MeasureText(_clipPosition.Text, UiFonts.Present(_clipPosition.Font)).Width + 12);
 		_clipPosition.AccessibleName = ((index < 0) ? "No clip selected" : $"Clip {index + 1} of {_allClips.Count}");
-		_gallery.Enabled = !_editor.Busy && !_deletingClips;
+		_gallery.Enabled = !EditorBusy && !_deletingClips;
 		_changeClipsFolder.Enabled = _canConfigure && CanChangeClipsDirectory;
 		RoundedButton back = _back;
 		RoundedButton helpNav = _helpNav;
@@ -1975,7 +2137,7 @@ internal sealed partial class RecorderWindow : Form
 		RoundedButton capturePopoutButton = _capturePopoutButton;
 		RoundedButton homeNav = _homeNav;
 		RoundedButton clipsNav = _clipsNav;
-		bool flag4 = (_inspectorToggle.Enabled = !_editor.Busy && !_deletingClips);
+		bool flag4 = (_inspectorToggle.Enabled = !EditorBusy && !_deletingClips);
 		bool flag6 = (clipsNav.Enabled = flag4);
 		bool flag8 = (homeNav.Enabled = flag6);
 		bool flag10 = (capturePopoutButton.Enabled = flag8);
@@ -2028,7 +2190,7 @@ internal sealed partial class RecorderWindow : Form
 				}
 				_pageSubtitle.Text = EditorGameCaption();
 				_clipDetails.Text = clip.Name + " · analyzing audio…";
-				_editor.LoadingWaveform();
+				EnsureEditor().LoadingWaveform();
 				_preview.CompleteOpenPresentation();
 				if (autoPlay)
 				{
@@ -2048,7 +2210,7 @@ internal sealed partial class RecorderWindow : Form
 					{
 						goto end_IL_04d3;
 					}
-					_editor.SetWaveforms(data);
+					EnsureEditor().SetWaveforms(data);
 					_clipDetails.Text = $"{data.Metadata.Width} × {data.Metadata.Height} · {data.Metadata.FrameRate:F1} FPS\r\n{data.Metadata.Duration:m\\:ss} · {(double)clip.Bytes / 1000000.0:F1} MB";
 					goto end_IL_00a3;
 					end_IL_04d3:;
@@ -2062,7 +2224,7 @@ internal sealed partial class RecorderWindow : Form
 					if (!IsDisposed && !token.IsCancellationRequested && version == _previewVersion)
 					{
 						_context.ReportUiError("clip_waveform_failed", error);
-						_editor.Timeline.Message("Waveform unavailable. Video playback is still available.");
+						EnsureEditor().Timeline.Message("Waveform unavailable. Video playback is still available.");
 						_clipDetails.Text = clip.Name + " · waveform unavailable";
 					}
 					goto end_IL_00a3;
@@ -2096,7 +2258,7 @@ internal sealed partial class RecorderWindow : Form
 			await _preview.ConfigureAudioAsync(token);
 			if (!IsDisposed && !token.IsCancellationRequested && version == _previewVersion)
 			{
-				_editor.AudioReady();
+				EnsureEditor().AudioReady();
 				_preview.CompleteOpenPresentation();
 			}
 		}
@@ -2114,27 +2276,28 @@ internal sealed partial class RecorderWindow : Form
 	internal async Task CompressSelectedAsync(bool quick = false)
 	{
 		SavedClip clip = _selectedClip;
-		if ((object)clip == null || _compressionDialog != null || _editor.Busy)
+		if ((object)clip == null || _compressionDialog != null || EditorBusy)
 		{
 			return;
 		}
+		var editor = EnsureEditor();
 		string? temporarySource = null;
 		try
 		{
-			if (_editor.HasChanges)
+			if (editor.HasChanges)
 			{
-				temporarySource = await _editor.PrepareCompressionInputAsync();
-                if (!IsDisposed && _editor.LastExportError is { } exportError)
+				temporarySource = await editor.PrepareCompressionInputAsync();
+                if (!IsDisposed && editor.LastExportError is { } exportError)
                     ShowEditedSaveError(quick ? "Could not prepare the clip for Discord" : "Could not prepare the clip for compression", exportError);
 				if (temporarySource is null || IsDisposed) return;
 				var file = new FileInfo(temporarySource);
 				clip = new SavedClip(temporarySource, file.Name, file.LastWriteTime, file.Length, clip.Game, clip.Executable);
 			}
-			_editor.SettleSection();
+			editor.SettleSection();
 			await _transition.Completion;
 			if (temporarySource is null) _library.ValidatePath(clip.Path);
 			_preview.Pause();
-			var dialog = new CompressionDialog(_context, clip, quick ? _editor.ShareOptions with
+			var dialog = new CompressionDialog(_context, clip, quick ? editor.ShareOptions with
 			{
 				Native = false,
                 LimitMb = 20,
@@ -2147,7 +2310,7 @@ internal sealed partial class RecorderWindow : Form
 			{
 				_compressionDialog = dialog;
 				dialog.ShowDialog(this);
-				if (!quick) _editor.UpdateShareOptions(dialog.Options);
+				if (!quick) editor.UpdateShareOptions(dialog.Options);
 				if (!IsDisposed) await RefreshClipsAsync();
 			}
 			finally { dialog.Dispose(); }
@@ -2176,7 +2339,7 @@ internal sealed partial class RecorderWindow : Form
 							Task task = (PreviewLoad = PreviewSelectedAsync(autoPlay: false));
 							await task;
 						}
-						_editor.SettleSection();
+						editor.SettleSection();
 						UpdateClipActions();
 						_editorPage.PerformLayout();
 						_editorPage.Invalidate(invalidateChildren: true);
@@ -2199,7 +2362,7 @@ internal sealed partial class RecorderWindow : Form
 			await _reelDialog.CancelAndWaitAsync();
 		}
 		CancelAnalysis();
-		await _editor.CancelAndWaitAsync();
+		if (_editor is not null) await _editor.CancelAndWaitAsync();
 		if (_compressionDialog != null)
 		{
 			await _compressionDialog.CancelAndWaitAsync();
@@ -2246,9 +2409,10 @@ internal sealed partial class RecorderWindow : Form
 		_back.AccessibleName = ((editing && _clipReturnPage != _dashboard) ? "Back to Clips library" : "Back to Home");
 		_inspectorToggle.Visible = editing;
 		_clipNavigation.Visible = editing;
-        _editor.CompactVideoDetails.Visible = editing;
+        if (editing) EnsureEditor().CompactVideoDetails.Visible = true;
+        else if (_editor is not null) _editor.CompactVideoDetails.Visible = false;
 		_quickShare.Visible = _compressHeader.Visible = _saveEditedHeader.Visible = editing;
-		_quickShare.Enabled = _compressHeader.Enabled = _saveEditedHeader.Enabled = editing && !_editor.Busy && _compressionDialog == null;
+		_quickShare.Enabled = _compressHeader.Enabled = _saveEditedHeader.Enabled = editing && !EditorBusy && _compressionDialog == null;
 		UpdateSaveEditedGlow();
         _pageTitle.Text = NavigationTitle(_activePage);
 		bool capture = (home || _activePage == _libraryPage && _tourSample is null) && _captureWindow == null;
@@ -2264,7 +2428,7 @@ internal sealed partial class RecorderWindow : Form
 	private async void RenameSelected(SavedClip? target = null)
 	{
 		SavedClip clip = target ?? _selectedClip;
-		if ((object)clip == null || _editor.Busy)
+		if ((object)clip == null || EditorBusy)
 		{
 			return;
 		}
@@ -2302,7 +2466,7 @@ internal sealed partial class RecorderWindow : Form
 	private async void DeleteSelected(SavedClip? target = null)
 	{
 		SavedClip clip = target ?? _selectedClip;
-		if ((object)clip == null || _editor.Busy)
+		if ((object)clip == null || EditorBusy)
 		{
 			return;
 		}
@@ -2350,27 +2514,63 @@ internal sealed partial class RecorderWindow : Form
 	}
 
 
+	[DllImport("kernel32.dll")]
+	private static extern bool SetProcessWorkingSetSize(nint hProcess, nint dwMinimumWorkingSetSize, nint dwMaximumWorkingSetSize);
+
+	private int _trayTrimGeneration;
+
+	private bool _launchWarmed;
+	private bool _editorPrewarmScheduled;
+
+	internal Task WarmBeforeSplashRevealAsync()
+	{
+		if (_launchWarmed || IsDisposed || _disposingResources) return Task.CompletedTask;
+		_launchWarmed = true;
+		Warm(_dashboard);
+		_transition.WarmUp();
+		return Task.CompletedTask;
+	}
+
+	internal async void ScheduleEditorPrewarm()
+	{
+		if (_editorPrewarmScheduled || _editor is not null || IsDisposed || _disposingResources) return;
+		_editorPrewarmScheduled = true;
+		try
+		{
+			await Task.Delay(350);
+			if (IsDisposed || _disposingResources || !Visible || WindowState == FormWindowState.Minimized || _context.GamingUiPaused || _editor is not null) return;
+			_preview.WarmLayout();
+			await Task.Yield();
+			if (IsDisposed || _disposingResources || !Visible || WindowState == FormWindowState.Minimized || _context.GamingUiPaused || _editor is not null) return;
+			EnsureEditor();
+			await Task.Yield();
+			if (!IsDisposed && !_disposingResources && _editorPage is { IsDisposed: false }) Warm(_editorPage);
+		}
+		catch (Exception error) when (error is ObjectDisposedException or InvalidOperationException) { }
+	}
+
 	protected override void OnShown(EventArgs args)
 	{
-        FitDisplayWorkArea();
+		FitDisplayWorkArea();
 		base.OnShown(args);
-		Warm(_settingsPage);
-		Warm(_helpPage);
-		Warm(_editorPage);
-		Warm(_customisationPage);
-		_transition.WarmUp();
-		Dispatcher.CurrentDispatcher.Invoke(() =>
+		// Let the initial painted frame present cleanly before creating child handles if not already warmed by splash.
+		if (!_launchWarmed)
 		{
-		}, DispatcherPriority.ContextIdle);
-		_settingsPage.PerformLayout();
-		_helpPage.PerformLayout();
-		static void Warm(Control control)
-		{
-			_ = control.Handle;
-			foreach (Control child in control.Controls)
+			BeginInvoke(() =>
 			{
-				Warm(child);
-			}
+				if (IsDisposed || _disposingResources) return;
+				Warm(_dashboard);
+				_transition.WarmUp();
+			});
+		}
+	}
+
+	private static void Warm(Control control)
+	{
+		_ = control.Handle;
+		foreach (Control child in control.Controls)
+		{
+			Warm(child);
 		}
 	}
 
@@ -2410,18 +2610,50 @@ internal sealed partial class RecorderWindow : Form
 
 	protected override void OnVisibleChanged(EventArgs args)
 	{
+		var trimGen = ++_trayTrimGeneration;
 		if (!Visible && !_preview.IsDisposed)
 		{
 			ExitVideoFullscreen();
 			CancelAnalysis();
 			_preview.Release();
 			_gallery.ReleaseThumbnails();
+			_dashboard.SavedClipsGallery.ReleaseThumbnails();
 			_dashboard.ReleasePoster();
+			_ = TrimTrayWorkingSetAsync(trimGen);
 		}
 		base.OnVisibleChanged(args);
 		UpdateMetricsTimer();
 	}
 
+	private async Task TrimTrayWorkingSetAsync(int generation)
+	{
+		await Task.Delay(1200);
+		if (IsDisposed || _disposingResources || Visible || generation != _trayTrimGeneration) return;
+		await Task.Run(() =>
+		{
+			try
+			{
+				GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
+				SetProcessWorkingSetSize(Process.GetCurrentProcess().Handle, -1, -1);
+			}
+			catch { }
+		});
+	}
+
+
+	private void SyncCaptureBarHeight()
+	{
+		if (_syncingCaptureBarHeight || IsDisposed || _disposingResources || WindowState == FormWindowState.Minimized) return;
+		if (!_captureBar.Visible || _recordingToolbar is not { Visible: true } toolbar) return;
+		if (_captureBar.Height == toolbar.Height) return;
+		_syncingCaptureBarHeight = true;
+		try
+		{
+			_contentLayout.PerformLayout();
+			PositionWidgetEditButton();
+		}
+		finally { _syncingCaptureBarHeight = false; }
+	}
 
 	protected override void OnResize(EventArgs args)
 	{
@@ -2433,24 +2665,55 @@ internal sealed partial class RecorderWindow : Form
 			_preview.Release();
 		}
 		base.OnResize(args);
+		if (WindowState != FormWindowState.Minimized) SyncCaptureBarHeight();
 		UpdateMetricsTimer();
 	}
 
+
+	private const int WmSetRedraw = 0x000B, WmSysCommand = 0x0112, WmNcLButtonDblClk = 0x00A3, ScMaximize = 0xF030, ScRestore = 0xF120;
+	private const uint RdwInvalidate = 0x0001, RdwErase = 0x0004, RdwUpdateNow = 0x0100, RdwAllChildren = 0x0080, RdwFrame = 0x0400;
+
+	[DllImport("user32.dll")]
+	private static extern nint SendMessage(nint hWnd, int msg, nint wParam, nint lParam);
+
+	[DllImport("user32.dll")]
+	private static extern bool RedrawWindow(nint hWnd, nint lprcUpdate, nint hrgnUpdate, uint flags);
 
 	protected override void WndProc(ref Message message)
 	{
 		if (message.Msg == 32842)
 		{
 			_context.ShowWindow();
+			return;
 		}
-		else if (message.Msg == 127)
+		if (message.Msg == 127)
 		{
 			message.Result = _brandIcon.Handle;
+			return;
 		}
-		else
+		var sysCmd = message.Msg == WmSysCommand ? (int)message.WParam & 0xFFF0 : 0;
+		if (IsHandleCreated && Visible && (sysCmd is ScMaximize or ScRestore || message.Msg == WmNcLButtonDblClk))
 		{
-			base.WndProc(ref message);
+			SendMessage(Handle, WmSetRedraw, 0, 0);
+			SuspendLayout();
+			try
+			{
+				base.WndProc(ref message);
+				LayoutShell(defer: false);
+				if (WindowState != FormWindowState.Minimized) SyncCaptureBarHeight();
+			}
+			finally
+			{
+				ResumeLayout(true);
+				if (IsHandleCreated)
+				{
+					SendMessage(Handle, WmSetRedraw, 1, 0);
+					RedrawWindow(Handle, 0, 0, RdwInvalidate | RdwErase | RdwAllChildren | RdwUpdateNow | RdwFrame);
+				}
+			}
+			return;
 		}
+		base.WndProc(ref message);
 	}
 
 

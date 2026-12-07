@@ -70,6 +70,12 @@ internal sealed partial class RecorderWindow
             {
                 UpdateQualityChoices(quality, ScreenTargets(selector.SelectedItem), quality.SelectedItem as RecordingQuality? ?? _context.Quality);
                 UpdateFpsChoices(quality, fps);
+                if (!quick)
+                {
+                    _qualityTiles?.RefreshFromSource();
+                    _fpsTiles?.RefreshFromSource();
+                    UpdateLiveProfileSummary();
+                }
             }
             finally { _updatingDisplayEstimate = false; }
             if (quick) UpdateSaveEstimate();

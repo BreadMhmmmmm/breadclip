@@ -30,7 +30,7 @@ internal static partial class Mp4Transcoder
 
     internal static Task<VideoExportResult> CompressAsync(string source, string destination, long maximumBytes,
         JsonLog log, IProgress<VideoExportProgress>? progress, CancellationToken cancellationToken,
-        CompressionQuality quality = CompressionQuality.HigherDetail, int maximumFrameRate = 60, bool fillBudget = false) =>
+        CompressionQuality quality = CompressionQuality.HigherDetail, int maximumFrameRate = 30, bool fillBudget = false) =>
         Task.Run(() => Compress(source, destination, maximumBytes, log, progress, cancellationToken, quality,maximumFrameRate,fillBudget), cancellationToken);
 
     internal static Task<VideoExportResult> EditAsync(string source, string destination, VideoEdit edit,

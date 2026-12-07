@@ -6,7 +6,7 @@ namespace InstantReplay.Tray;
 internal sealed class SearchField : GlassPanel
 {
     private readonly TextBox _edit = new() { BorderStyle = BorderStyle.None, PlaceholderText = "Search your clips", AccessibleName = "Search clips" };
-    private readonly Font _icon = new("Segoe Fluent Icons", 12);
+    private Font _icon = UiScale.PixelFont(16f, FontStyle.Regular, "Segoe Fluent Icons");
     private readonly UiMotion _motion = new();
     private double _focus;
     internal SearchField()
@@ -17,6 +17,16 @@ internal sealed class SearchField : GlassPanel
         _edit.GotFocus += (_, _) => FocusBorder(1); _edit.LostFocus += (_, _) => FocusBorder(0);
         MouseDown += (_, _) => _edit.Focus();
     }
+    internal void ApplyUiScale()
+    {
+        var height = UiScale.Px(38, 30);
+        MinimumSize = new Size(UiScale.Px(100, 74), height);
+        Height = height;
+        _edit.Font = Font;
+        _icon = UiScale.PixelFont(UiScale.Px(16, 12), FontStyle.Regular, "Segoe Fluent Icons");
+        PerformLayout();
+        Invalidate();
+    }
     [System.Diagnostics.CodeAnalysis.AllowNull]
     public override string Text { get => _edit?.Text ?? ""; set { if (_edit is not null) _edit.Text = value ?? ""; } }
     private void FocusBorder(double target)
@@ -24,17 +34,17 @@ internal sealed class SearchField : GlassPanel
     protected override void OnLayout(LayoutEventArgs args)
     {
         base.OnLayout(args);
-        var inset = (int)Math.Round(34 * DeviceDpi / 96.0);
-        _edit.SetBounds(inset, Math.Max(1, (Height - _edit.PreferredHeight) / 2), Math.Max(1, Width - inset - 12), _edit.PreferredHeight);
+        var inset = UiScale.Px(34, 24);
+        _edit.SetBounds(inset, Math.Max(1, (Height - _edit.PreferredHeight) / 2), Math.Max(1, Width - inset - UiScale.Px(12, 8)), _edit.PreferredHeight);
     }
     protected override void OnPaint(PaintEventArgs args)
     {
         base.OnPaint(args); var g = args.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var shape = WindowTheme.Round(new Rectangle(0, 0, Width - 1, Height - 1), 10);
+        using var shape = WindowTheme.Round(new Rectangle(0, 0, Width - 1, Height - 1), UiScale.Radius(10));
         using var fill = new SolidBrush(WindowTheme.Input); g.FillPath(fill, shape);
         using var border = new Pen(WindowTheme.Blend(WindowTheme.InputBorder, WindowTheme.Accent, _focus));
         g.DrawPath(border, shape);
-        WindowTheme.DrawText(g, "\uE721", _icon, new Rectangle(7, 0, 25, Height), WindowTheme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        WindowTheme.DrawText(g, "\uE721", _icon, new Rectangle(UiScale.Px(7, 5), 0, UiScale.Px(25, 18), Height), WindowTheme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
-    protected override void Dispose(bool disposing) { if (disposing) { _motion.Dispose(); _icon.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) _motion.Dispose(); base.Dispose(disposing); }
 }

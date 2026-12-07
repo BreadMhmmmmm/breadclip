@@ -332,7 +332,8 @@ internal sealed class SystemSpecsCard : GlassPanel
                 _rows[second].Value.SetBounds(rB.X + P(14), rB.Y + headerOff, Math.Max(P(10), rB.Width - P(26)), Math.Max(P(16), rB.Height - headerOff - P(6)));
             }
         }
-        _copy.SetBounds(Width - P(38), P(16), P(30), P(30));
+        var copyS = Math.Max(24, P(30));
+        _copy.SetBounds(Width - copyS - P(8), P(16), copyS, copyS);
     }
 
     private int ValueHeight(SpecRow row, int width) => Math.Max(P(16),

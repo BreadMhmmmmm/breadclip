@@ -38,10 +38,11 @@ internal sealed class UiFrameClock : IDisposable
     private readonly HashSet<Action> _interactive = [];
     private readonly HashSet<Action> _highRefresh = [];
     private readonly List<Action> _frame = [];
-    private long _lastDispatch;
+    private long _lastDispatch, _lastRefreshProbe;
     private bool _dispatching, _precision;
     private ThreadPriority? _savedPriority;
-    private volatile int _interval = 8;
+    private int _displayRefreshHz = 60;
+    private double _targetPeriodMs = 8.0;
     internal static double DecorationSeconds => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
     // Fires piggyback ticks ONLY while UiFrameClock is already running for an active animation
     // (0 idle wakeups) so low-priority WM_TIMER border clocks never starve/teleport during hovers.
@@ -51,6 +52,45 @@ internal sealed class UiFrameClock : IDisposable
         (form.Owner is null || form.Owner.Visible && form.Owner.WindowState != FormWindowState.Minimized));
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
+    private const int EnumCurrentSettings = -1;
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DisplayMode
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        internal string dmDeviceName;
+        internal short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        internal int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+        internal short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        internal string dmFormName;
+        internal short dmLogPixels;
+        internal int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+        internal int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplaySettingsW(string? deviceName, int modeNum, ref DisplayMode devMode);
+    private int QueryDisplayRefreshHz()
+    {
+        var now = Stopwatch.GetTimestamp();
+        if (_lastRefreshProbe != 0 && Stopwatch.GetElapsedTime(_lastRefreshProbe, now).TotalSeconds < 2.0)
+            return _displayRefreshHz;
+        _lastRefreshProbe = now;
+        string? deviceName = null;
+        foreach (Form form in Application.OpenForms)
+        {
+            if (form.Visible && form.WindowState != FormWindowState.Minimized)
+            {
+                deviceName = Screen.FromControl(form).DeviceName;
+                break;
+            }
+        }
+        var mode = new DisplayMode { dmSize = (short)Marshal.SizeOf<DisplayMode>() };
+        if (EnumDisplaySettingsW(deviceName, EnumCurrentSettings, ref mode) && mode.dmDisplayFrequency > 0)
+            _displayRefreshHz = Math.Clamp(mode.dmDisplayFrequency, 60, 240);
+        else
+            _displayRefreshHz = 60;
+        return _displayRefreshHz;
+    }
     internal static bool Foreground
     {
         get
@@ -66,10 +106,12 @@ internal sealed class UiFrameClock : IDisposable
         var wantPrecision = foreground || visible;
         if (wantPrecision && !_precision) _precision = timeBeginPeriod(1) == 0;
         else if (!wantPrecision && _precision) { _ = timeEndPeriod(1); _precision = false; }
-        var interval = visible && _highRefresh.Count > 0 ? 4 :
-            foreground || visible && _interactive.Count > 0 ? 8 : visible ? 16 : 100;
-        if (interval == _interval && _running) return;
-        _interval = interval;
+        var refreshHz = visible ? QueryDisplayRefreshHz() : _displayRefreshHz;
+        var targetPeriodMs = visible && (_highRefresh.Count > 0 || _interactive.Count > 0 || foreground)
+            ? 1000.0 / Math.Clamp(refreshHz, 60, 240)
+            : visible ? 16.0 : 100.0;
+        if (Math.Abs(targetPeriodMs - Volatile.Read(ref _targetPeriodMs)) < 0.05 && _running) return;
+        Volatile.Write(ref _targetPeriodMs, targetPeriodMs);
         _wake.Set();
     }
     private void UpdateThreadPriority()
@@ -110,20 +152,49 @@ internal sealed class UiFrameClock : IDisposable
     }
     private void ClockLoop()
     {
+        long nextTick = 0;
         while (!_disposed)
         {
             if (!_running)
             {
                 _wake.Wait();
                 _wake.Reset();
+                nextTick = 0;
                 if (_disposed) break;
             }
+            var periodMs = Volatile.Read(ref _targetPeriodMs);
+            var periodTicks = Math.Max(1L, (long)Math.Round(periodMs * Stopwatch.Frequency / 1000.0));
+            var now = Stopwatch.GetTimestamp();
+            if (nextTick == 0 || now - nextTick > periodTicks * 2)
+                nextTick = now + periodTicks;
+            else
+                nextTick += periodTicks;
+
             if (_running && Interlocked.CompareExchange(ref _pending, 1, 0) == 0)
             {
                 if (!PostMessage(_window.Handle, PulseMessage, 0, 0))
                     Interlocked.Exchange(ref _pending, 0);
             }
-            Thread.Sleep(Math.Max(2, _interval));
+
+            while (_running && !_disposed)
+            {
+                var currentPeriodMs = Volatile.Read(ref _targetPeriodMs);
+                var remainingTicks = nextTick - Stopwatch.GetTimestamp();
+                if (remainingTicks <= 0) break;
+                var remainingMs = remainingTicks * 1000.0 / Stopwatch.Frequency;
+                if (remainingMs > currentPeriodMs * 1.5)
+                {
+                    var adjustedTicks = Math.Max(1L, (long)Math.Round(currentPeriodMs * Stopwatch.Frequency / 1000.0));
+                    nextTick = Stopwatch.GetTimestamp() + adjustedTicks;
+                    remainingMs = currentPeriodMs;
+                }
+                if (remainingMs > 1.8)
+                    Thread.Sleep(Math.Clamp((int)Math.Floor(remainingMs - 1.0), 1, 25));
+                else if (currentPeriodMs < 10.0)
+                    Thread.SpinWait(64);
+                else
+                    Thread.Sleep(1);
+            }
         }
     }
     private void Pulse() { if (_running) { UpdateCadence(); Dispatch(); } }
@@ -175,7 +246,8 @@ internal sealed class UiFrameClock : IDisposable
     }
     private void Dispatch()
     {
-        if (_dispatching || _lastDispatch != 0 && Stopwatch.GetElapsedTime(_lastDispatch).TotalMilliseconds < (_interval == 4 ? 2.5 : 4)) return;
+        var minGapMs = Math.Min(2.0, Volatile.Read(ref _targetPeriodMs) * 0.45);
+        if (_dispatching || _lastDispatch != 0 && Stopwatch.GetElapsedTime(_lastDispatch).TotalMilliseconds < minGapMs) return;
         _lastDispatch = Stopwatch.GetTimestamp();
         _dispatching = true;
         _frame.Clear();

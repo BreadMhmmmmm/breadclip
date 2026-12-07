@@ -14,6 +14,7 @@ internal sealed class RecordingEdgeTab : Form
     private readonly System.Windows.Forms.Timer _collapse = new() { Interval = 2200 };
     private readonly System.Windows.Forms.Timer _pulse = new() { Interval = 50 };
     private readonly Stopwatch _pulseClock = new();
+    private readonly Stopwatch _savePulseClock = new();
     private readonly Func<float> _readAudioLevel;
     private readonly Func<float> _readDiscordLevel;
     private readonly float[] _discordWave=new float[11];
@@ -53,6 +54,11 @@ internal sealed class RecordingEdgeTab : Form
     private bool _savedNotice;
     private double _saveBlend;
     private bool _recording;
+    private bool _saving;
+    private bool _finishingSave;
+    private double _saveCycleMs = 580;
+    private double _saveTargetFinishMs;
+    private Action? _onSavePulseDone;
     private string _shortcut = "Alt+S";
     private RectangleF VisualBounds
     {
@@ -108,8 +114,16 @@ internal sealed class RecordingEdgeTab : Form
         _collapse.Tick += (_, _) => { _collapse.Stop(); AnimateTo(0); };
         _pulse.Tick += (_, _) =>
         {
-            if (!_recording || !Visible || !UiMotion.Enabled && !_appearance.IndicatorWaveform && !InvertedStyle) { StopPulse(); Present(); return; }
-            if (!_motion.Running) Present(); // The morph clock owns presentation while moving.
+            if (!_recording || !Visible || (!_saving && !UiMotion.Enabled && !_appearance.IndicatorWaveform && !InvertedStyle)) { StopPulse(); Present(); return; }
+            if (_saving && _finishingSave && _savePulseClock.Elapsed.TotalMilliseconds >= _saveTargetFinishMs)
+            {
+                var done = _onSavePulseDone;
+                _finishingSave = false;
+                _onSavePulseDone = null;
+                done?.Invoke();
+                return;
+            }
+            if (!_motion.Running || _saving) Present(); // Keep smooth presentation while pulsing save border.
         };
     }
     internal void Configure(AppearancePreferences appearance)
@@ -117,7 +131,7 @@ internal sealed class RecordingEdgeTab : Form
         _appearance = appearance.Validate(); BackColor = AppearancePreferences.Colour(appearance.IndicatorBackground);
         if (!IsHandleCreated || !CaptureExcluded) return;
         if (!appearance.IndicatorVisible) { Hide(); StopPulse(); _collapse.Stop(); _motion.Stop(); ResetNotice(); return; }
-        if (_recording) { Place(); Show(); if (!appearance.IndicatorPulse && !appearance.IndicatorWaveform && !InvertedStyle) StopPulse(); else StartPulse(); Present(); }
+        if (_recording) { Place(); Show(); if (!_saving && !appearance.IndicatorPulse && !appearance.IndicatorWaveform && !InvertedStyle) StopPulse(); else StartPulse(); Present(); }
     }
     protected override bool ShowWithoutActivation => true;
     protected override CreateParams CreateParams
@@ -173,12 +187,73 @@ internal sealed class RecordingEdgeTab : Form
         _collapse.Interval = HoldDuration + (UiMotion.Enabled ? ExpandDuration : 0);
         _collapse.Start();
     }
+    internal void BeginSaving(double estimatedMs = 580)
+    {
+        if (!_recording || !Visible || !CaptureExcluded || !UiMotion.Enabled) return;
+        _saveCycleMs = Math.Clamp(estimatedMs, 360, 1100);
+        _finishingSave = false;
+        _onSavePulseDone = null;
+        _saving = true;
+        _savePulseClock.Restart();
+        _pulse.Interval = 16;
+        if (!_pulse.Enabled)
+        {
+            _pulseClock.Restart();
+            _pulse.Start();
+        }
+        Present();
+    }
+
+    internal void FinishSavingAndReveal(bool revealSaved)
+    {
+        if (!_saving || !UiMotion.Enabled || !_recording || !Visible || !CaptureExcluded)
+        {
+            EndSaving();
+            if (revealSaved) Reveal(saved: true);
+            return;
+        }
+        var elapsed = _savePulseClock.Elapsed.TotalMilliseconds;
+        var remainder = (elapsed % _saveCycleMs) / _saveCycleMs;
+        if (elapsed >= _saveCycleMs && remainder < 0.08)
+        {
+            EndSaving();
+            if (revealSaved) Reveal(saved: true);
+            return;
+        }
+        _saveTargetFinishMs = Math.Max(1.0, Math.Ceiling(elapsed / _saveCycleMs)) * _saveCycleMs;
+        _finishingSave = true;
+        _onSavePulseDone = () =>
+        {
+            EndSaving();
+            if (revealSaved) Reveal(saved: true);
+        };
+        if (!_pulse.Enabled)
+        {
+            _pulse.Interval = 16;
+            _pulse.Start();
+        }
+        Present();
+    }
+
+    internal void EndSaving()
+    {
+        _finishingSave = false;
+        _onSavePulseDone = null;
+        if (!_saving) return;
+        _saving = false;
+        _savePulseClock.Stop();
+        _pulse.Interval = 50;
+        if (!_appearance.IndicatorPulse && !_appearance.IndicatorWaveform && !InvertedStyle)
+            StopPulse();
+        Present();
+    }
+
     internal void EndRecording()
     {
-        _recording = false; _collapse.Stop(); _motion.Stop(); StopPulse(); ResetNotice(); Hide(); ReleaseSurface();_inverted.Dispose(); UpdateAccessibility();
+        _recording = false; _saving = false; _finishingSave = false; _onSavePulseDone = null; _savePulseClock.Stop(); _pulse.Interval = 50; _collapse.Stop(); _motion.Stop(); StopPulse(); ResetNotice(); Hide(); ReleaseSurface();_inverted.Dispose(); UpdateAccessibility();
     }
     private void ResetNotice()
-    { _expansion = 0; _visualSize = new SizeF(95, 28.8f); _savedNotice = false; _saveBlend = 0; }
+    { _expansion = 0; _visualSize = new SizeF(95, 28.8f); _savedNotice = false; _saveBlend = 0; _saving = false; _finishingSave = false; _onSavePulseDone = null; _savePulseClock.Stop(); _pulse.Interval = 50; }
     private void UpdateAccessibility() => AccessibleName = _recording
         ? $"Bread Clip. {(_savedNotice ? "Clip saved" : "Recording")}. {_shortcut} saves a clip." : "Recording off";
     private double RenderScale
@@ -196,7 +271,7 @@ internal sealed class RecordingEdgeTab : Form
     private float PixelsF(float value) => (float)(value * DeviceDpi / 96f * RenderScale);
     private void StartPulse()
     {
-        if (!_recording || !Visible || !CaptureExcluded || !UiMotion.Enabled && !_appearance.IndicatorWaveform && !InvertedStyle || _pulse.Enabled || !_appearance.IndicatorPulse && !_appearance.IndicatorWaveform && !InvertedStyle) return;
+        if (!_recording || !Visible || !CaptureExcluded || (!_saving && !UiMotion.Enabled && !_appearance.IndicatorWaveform && !InvertedStyle) || _pulse.Enabled || (!_saving && !_appearance.IndicatorPulse && !_appearance.IndicatorWaveform && !InvertedStyle)) return;
         _pulseLevel = 1; _pulseClock.Restart(); _pulse.Start();
     }
     private void StopPulse()
@@ -396,6 +471,8 @@ internal sealed class RecordingEdgeTab : Form
         graphics.SmoothingMode = PixelStyle?SmoothingMode.None:SmoothingMode.AntiAlias;
         using var outline = Shape(.5f);
         using var edge = new Pen(Color.FromArgb(SystemInformation.HighContrast?255:_appearance.IndicatorOpacity==100?0:70,WindowTheme.BorderHover)); graphics.DrawPath(edge, outline);
+        if (_saving && UiMotion.Enabled)
+            DrawSaveBorderPulse(graphics);
         var state = graphics.Save();
         using var clip = Shape(2); graphics.SetClip(clip);
         var compactAlpha = (int)(255 * (1 - SmoothStep(_expansion / .45)));
@@ -466,6 +543,132 @@ internal sealed class RecordingEdgeTab : Form
         }
         DrawDot(graphics);
         graphics.Restore(state);
+    }
+
+    internal void DrawSaveBorderPulse(Graphics graphics, double? progressOverride = null)
+    {
+        var themeColor = _appearance.Accent == 0xBEC6D2 && !_appearance.CustomBackground
+            ? WindowTheme.Accent
+            : AppearancePreferences.Colour(_appearance.Accent);
+        var bounds = VisualBounds;
+        bounds.Inflate(-PixelsF(0.75f), -PixelsF(0.75f));
+        var (tracePath, closed) = IndicatorGeometry.BorderTracePath(bounds, _appearance.IndicatorShape, _appearance.IndicatorVisual);
+        using var ownedTrace = tracePath;
+        ownedTrace.Flatten(null, 0.35f);
+        var pts = ownedTrace.PathPoints;
+        if (pts.Length < 2) return;
+
+        // Build cumulative segment lengths along the trace path (include closing segment for Pill)
+        var segCount = closed ? pts.Length : pts.Length - 1;
+        var lengths = new float[segCount];
+        var total = 0f;
+        for (var i = 0; i < segCount; i++)
+        {
+            var a = pts[i];
+            var b = pts[(i + 1) % pts.Length];
+            var dx = b.X - a.X;
+            var dy = b.Y - a.Y;
+            var len = MathF.Sqrt(dx * dx + dy * dy);
+            lengths[i] = len;
+            total += len;
+        }
+        if (total < 4f) return;
+
+        var clipState = graphics.Save();
+        using var outerClip = Shape();
+        graphics.SetClip(outerClip, CombineMode.Intersect);
+        graphics.SmoothingMode = PixelStyle ? SmoothingMode.None : SmoothingMode.AntiAlias;
+
+        // Subtle base rim tint along the active sides while saving
+        using (var baseRim = new Pen(Color.FromArgb(36, themeColor), PixelsF(1.4f))
+               { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+        {
+            graphics.DrawPath(baseRim, ownedTrace);
+        }
+
+        // Comet head sweeps smoothly along the border timed to the estimated save duration
+        var phase = progressOverride ?? ((_savePulseClock.Elapsed.TotalMilliseconds / Math.Max(200.0, _saveCycleMs)) % 1.0);
+        var trailLen = total * (closed ? 0.36f : 0.42f);
+        var headDist = closed
+            ? (float)(phase * total)
+            : (float)(phase * (total + trailLen));
+
+        const int slices = 24;
+        var coreTint = Color.FromArgb(255,
+            Math.Min(255, themeColor.R + (int)Math.Round((255 - themeColor.R) * 0.30f)),
+            Math.Min(255, themeColor.G + (int)Math.Round((255 - themeColor.G) * 0.30f)),
+            Math.Min(255, themeColor.B + (int)Math.Round((255 - themeColor.B) * 0.30f)));
+
+        PointF SampleAt(float dist)
+        {
+            var d = Math.Clamp(dist, 0f, total);
+            var acc = 0f;
+            for (var i = 0; i < segCount; i++)
+            {
+                var l = lengths[i];
+                if (acc + l >= d || i == segCount - 1)
+                {
+                    var t = l <= 1e-4f ? 0f : Math.Clamp((d - acc) / l, 0f, 1f);
+                    var p0 = pts[i];
+                    var p1 = pts[(i + 1) % pts.Length];
+                    return new PointF(p0.X + (p1.X - p0.X) * t, p0.Y + (p1.Y - p0.Y) * t);
+                }
+                acc += l;
+            }
+            return pts[pts.Length - 1];
+        }
+
+        for (var s = 0; s < slices; s++)
+        {
+            var u0 = s / (float)slices;
+            var u1 = (s + 1) / (float)slices;
+            var uMid = (u0 + u1) * 0.5f; // 0 = tail end, 1 = leading head
+            var d0 = headDist - (1f - u0) * trailLen;
+            var d1 = headDist - (1f - u1) * trailLen;
+            if (closed)
+            {
+                d0 = (d0 % total + total) % total;
+                d1 = (d1 % total + total) % total;
+                if (Math.Abs(d1 - d0) > total * 0.5f) continue;
+            }
+            else
+            {
+                if (d1 <= 0f || d0 >= total) continue;
+                d0 = Math.Max(0f, d0);
+                d1 = Math.Min(total, d1);
+                if (d1 <= d0) continue;
+            }
+
+            var pA = SampleAt(d0);
+            var pB = SampleAt(d1);
+            var intensity = uMid * uMid;
+
+            var glowA = Math.Clamp((int)Math.Round(135f * intensity), 0, 145);
+            if (glowA > 4)
+            {
+                using var glowPen = new Pen(Color.FromArgb(glowA, themeColor), PixelsF(5.0f))
+                { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                graphics.DrawLine(glowPen, pA, pB);
+            }
+
+            var mainA = Math.Clamp((int)Math.Round(245f * MathF.Pow(uMid, 1.35f)), 0, 250);
+            if (mainA > 6)
+            {
+                using var mainPen = new Pen(Color.FromArgb(mainA, themeColor), PixelsF(2.4f))
+                { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                graphics.DrawLine(mainPen, pA, pB);
+            }
+
+            if (uMid > 0.72f)
+            {
+                var tipA = Math.Clamp((int)Math.Round(225f * ((uMid - 0.72f) / 0.28f)), 0, 235);
+                using var tipPen = new Pen(Color.FromArgb(tipA, coreTint), PixelsF(1.1f))
+                { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                graphics.DrawLine(tipPen, pA, pB);
+            }
+        }
+
+        graphics.Restore(clipState);
     }
     protected override void WndProc(ref Message message)
     {

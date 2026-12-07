@@ -11,12 +11,14 @@ internal sealed class ModernNumberBox : NumericUpDown
         AutoSize = false; MinimumSize = Size.Empty; BorderStyle = BorderStyle.None;
         BackColor = WindowTheme.Input; ForeColor = WindowTheme.Text;
         Margin = new Padding(3); SetStyle(ControlStyles.FixedHeight, false);
+        Height = Math.Max(26, PreferredHeight);
         SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
     }
     protected override void OnHandleCreated(EventArgs args)
     {
         base.OnHandleCreated(args);
         SetStyle(ControlStyles.FixedHeight, false);
+        Height = Math.Max(26, PreferredHeight);
         SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
         var spinner = Controls.Cast<Control>().FirstOrDefault(control => control is not TextBox);
         if (spinner is not null) { _spinner?.Dispose(); _spinner = new SpinnerPaint(spinner.Handle); }
@@ -28,7 +30,14 @@ internal sealed class ModernNumberBox : NumericUpDown
         foreach(Control control in Controls)if(control is TextBox edit){edit.ForeColor=WindowTheme.Text;edit.BackColor=WindowTheme.Input;edit.Invalidate();}
         Invalidate();
     }
-    public override Size GetPreferredSize(Size proposedSize) => new(Width,PreferredHeight);
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        if (Height < 26) Height = Math.Max(26, PreferredHeight);
+    }
+    protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
+        => base.SetBoundsCore(x, y, width, Math.Max(26, height), specified);
+    public override Size GetPreferredSize(Size proposedSize) => new(Width, Math.Max(26, PreferredHeight));
     protected override void OnLayout(LayoutEventArgs args)
     {
         base.OnLayout(args);

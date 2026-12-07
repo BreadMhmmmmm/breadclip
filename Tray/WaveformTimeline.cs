@@ -44,11 +44,12 @@ internal sealed partial class WaveformTimeline : Control
     private bool _analyzingAudio = true;
     internal bool AnalyzingAudio=>_analyzingAudio;
     internal void ReserveAudioRows(int count, bool exact = false) { _reservedAudioRows=Math.Clamp(count,exact ? 0 : 3,8); TracksChanged?.Invoke(); }
-    internal int PreferredHeight => Math.Max(ContentHeight,RulerHeight+MinimumVideoHeight+MotionRows*MinimumMotionHeight+(_audioVisible?_reservedAudioRows*MinimumAudioHeight:0)+8);
+    private int NoAudioReserve => !_analyzingAudio && _audioVisible && _tracks.Count == 0 && _message.Length > 0 ? 28 : 0;
+    internal int PreferredHeight => Math.Max(ContentHeight,RulerHeight+MinimumVideoHeight+MotionRows*MinimumMotionHeight+(_audioVisible?Math.Max(_reservedAudioRows*MinimumAudioHeight,NoAudioReserve):0)+8);
     private int AudioRows=>_audioVisible?(_analyzingAudio?_reservedAudioRows:_tracks.Count>0?(_audioExpanded?_tracks.Count:1):0):0;
     private int MotionRows=>(_showZoom?1:0)+(_showSpeed?1:0)+(_showFilters?1:0)+(_showSounds?1:0);
     private int VisibleRows=>1+MotionRows+AudioRows;
-    private int MinimumContentHeight=>RulerHeight+MinimumVideoHeight+MotionRows*MinimumMotionHeight+AudioRows*MinimumAudioHeight+8;
+    private int MinimumContentHeight=>RulerHeight+MinimumVideoHeight+MotionRows*MinimumMotionHeight+AudioRows*MinimumAudioHeight+8+NoAudioReserve;
     internal int ContentHeight=>MinimumContentHeight+(_stableRowExtra??0)*VisibleRows+(_stableRowExtra is null?0:_stableVideoRemainder);
     private Size? _paintSize;
     private (double Before,double After,double Progress)? _rulerTransition;
@@ -88,7 +89,7 @@ internal sealed partial class WaveformTimeline : Control
     internal int Zoom
     {
         get => _zoom;
-        set { _zoom = Math.Clamp(value, 1, 16); _viewStart = Math.Clamp(_position - VisibleSeconds / 2, 0, Math.Max(0, _duration - VisibleSeconds)); ViewChanged?.Invoke(); Invalidate(); }
+        set { _zoom = Math.Clamp(value, 1, 64); _viewStart = Math.Clamp(_position - VisibleSeconds / 2, 0, Math.Max(0, _duration - VisibleSeconds)); ViewChanged?.Invoke(); Invalidate(); }
     }
     private double VisibleSeconds => _duration <= 0 ? 1 : _duration / _zoom;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -280,7 +281,7 @@ internal sealed partial class WaveformTimeline : Control
             new Rectangle(LabelWidth + 14, AudioTop + 4, Math.Max(1, area.Width - 28), 50), WindowTheme.TimelineMuted, TextFormatFlags.WordBreak,transparentSurface:true);
         if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(drawing, Rectangle.Inflate(new Rectangle(Point.Empty,PaintSize), -2, -2), WindowTheme.TimelineMuted, BackColor);
     }
-    private double RulerStep(int width) => Math.Max(_duration<1?.5:1,NiceTickStep(VisibleSeconds / Math.Max(1, (width - LabelWidth - RightInset) / 90d)));
+    private double RulerStep(int width) => Math.Max(0.05, NiceTickStep(VisibleSeconds / Math.Max(1, (width - LabelWidth - RightInset) / 90d)));
 
     private void PaintRuler(Graphics drawing,Rectangle area)
     {
@@ -288,7 +289,7 @@ internal sealed partial class WaveformTimeline : Control
         var after=_rulerTransition?.After??before;
         var progress=_rulerTransition?.Progress??1;
         var interval=Math.Min(before,after);
-        var format=_duration<1?@"m\:ss\.f":@"mm\:ss";
+        var format=interval<0.1?@"m\:ss\.fff":interval<1?@"m\:ss\.ff":@"mm\:ss";
         for(var time=Math.Ceiling(_viewStart/interval)*interval;time<=_viewStart+VisibleSeconds+interval*.001;time+=interval)
         {
             var inBefore=Math.Abs(time/before-Math.Round(time/before))<.0001;
@@ -376,7 +377,7 @@ internal sealed partial class WaveformTimeline : Control
         Cursor = _drag is 1 or 2 || handle || Math.Abs(args.X-X(_position))<9 ? Cursors.SizeWE : args.X >= LabelWidth && _duration > 0 ? Cursors.Cross : Cursors.Default;
         if (Capture && _drag != 0) QueueDrag(args.X);
     }
-    protected override void OnMouseLeave(EventArgs args) { if (!Capture) Cursor = Cursors.Default; base.OnMouseLeave(args); }
+    protected override void OnMouseLeave(EventArgs args) { _hoverDeleteEffect = false; if (!Capture) Cursor = Cursors.Default; Invalidate(); base.OnMouseLeave(args); }
     protected override void OnMouseCaptureChanged(EventArgs args) { if (!Capture) { StopDragFrames(); if (_drag is 1 or 2) TrimDragFinished?.Invoke(); _drag = 0; CancelMotionDrag(); Cursor = Cursors.Default; } base.OnMouseCaptureChanged(args); }
     protected override void OnMouseUp(MouseEventArgs args) { base.OnMouseUp(args); if(_drag!=0)_pendingDragX=args.X; ApplyDrag(); StopDragFrames(); EndMotionDrag(); Capture = false; _drag = 0; }
     private UiFrameClock? _dragFrames;
@@ -406,9 +407,35 @@ internal sealed partial class WaveformTimeline : Control
                 (int)Math.Ceiling(Math.Max(from, to)) + 11, Height)));
     }
     protected override bool IsInputKey(Keys keyData) => (keyData & Keys.KeyCode) is Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Home or Keys.End || base.IsInputKey(keyData);
+    private static readonly int[] ZoomLevels = [1, 2, 4, 8, 16, 32, 64];
+
+    private void StepZoom(int direction, double? anchorSeconds = null, int? anchorX = null)
+    {
+        if (_duration <= 0 || direction == 0) return;
+        var currentIndex = Array.IndexOf(ZoomLevels, _zoom);
+        if (currentIndex < 0) currentIndex = Array.FindIndex(ZoomLevels, z => z >= _zoom);
+        if (currentIndex < 0) currentIndex = ZoomLevels.Length - 1;
+        var nextZoom = ZoomLevels[Math.Clamp(currentIndex + (direction > 0 ? 1 : -1), 0, ZoomLevels.Length - 1)];
+        if (nextZoom == _zoom) return;
+        var anchor = anchorSeconds ?? _position;
+        _zoom = nextZoom;
+        if (anchorX is { } x && x >= LabelWidth)
+            _viewStart = Math.Clamp(anchor - (x - LabelWidth) * SecondsPerPixel, 0, Math.Max(0, _duration - VisibleSeconds));
+        else
+            _viewStart = Math.Clamp(anchor - VisibleSeconds / 2, 0, Math.Max(0, _duration - VisibleSeconds));
+        ViewChanged?.Invoke();
+        Invalidate();
+    }
+
     protected override void OnMouseWheel(MouseEventArgs args)
     {
         if (args is HandledMouseEventArgs handled) handled.Handled = true;
+        if ((ModifierKeys & Keys.Control) != 0 && _duration > 0)
+        {
+            if (args.Delta != 0)
+                StepZoom(args.Delta > 0 ? 1 : -1, args.X >= LabelWidth ? TimeAt(args.X) : _position, args.X >= LabelWidth ? args.X : null);
+            return;
+        }
         if (args.X < LabelWidth) { VerticalScrollRequested?.Invoke(args.Delta); return; }
         if (_duration <= 0) return;
         _wheelDelta += args.Delta;
@@ -434,6 +461,12 @@ internal sealed partial class WaveformTimeline : Control
     }
     protected override void OnKeyDown(KeyEventArgs args)
     {
+        if (args.Control && args.KeyCode is Keys.Oemplus or Keys.Add)
+        { StepZoom(1); args.Handled = args.SuppressKeyPress = true; return; }
+        if (args.Control && args.KeyCode is Keys.OemMinus or Keys.Subtract)
+        { StepZoom(-1); args.Handled = args.SuppressKeyPress = true; return; }
+        if (args.Control && args.KeyCode is Keys.D0 or Keys.NumPad0)
+        { Zoom = 1; args.Handled = args.SuppressKeyPress = true; return; }
         if (MotionKey(args)) return;
         var delta = args.Shift ? 1 : 1 / Math.Max(1, FrameRate);
         var next = args.KeyCode switch { Keys.Left => _position - delta, Keys.Right => _position + delta, Keys.Home => 0, Keys.End => _duration, _ => _position };

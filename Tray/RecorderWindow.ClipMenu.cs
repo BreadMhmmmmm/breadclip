@@ -18,7 +18,7 @@ internal sealed partial class RecorderWindow
 
     private void UpdateSaveEditedGlow()
     {
-        var savable = _saveEditedHeader.Visible && _saveEditedHeader.Enabled && _editor.HasChanges;
+        var savable = _saveEditedHeader.Visible && _saveEditedHeader.Enabled && EditorHasChanges;
         if (_saveEditedHeader.AnimatedBorder == savable) return;
         _saveEditedHeader.AnimatedBorder = savable;
         _saveEditedHeader.HoverShimmer = savable;
@@ -28,15 +28,16 @@ internal sealed partial class RecorderWindow
 
     private async Task SaveEditedWithFeedbackAsync()
     {
-        if (_editor.Busy) return;
-        await _editor.SaveAsync();
+        if (EditorBusy) return;
+        var editor = EnsureEditor();
+        await editor.SaveAsync();
         if (IsDisposed || !_saveEditedHeader.Visible) return;
-        if (_editor.LastExportError is { } error)
+        if (editor.LastExportError is { } error)
         {
             ShowEditedSaveError("Could not save the edited clip", error);
             return;
         }
-        if (_editor.LastExportPath is null) return;
+        if (editor.LastExportPath is null) return;
         _saveEditedFeedback.Start(1640, progress =>
         {
             _saveEditedTick = Math.Clamp(Math.Min(progress / .17, (1 - progress) / .17), 0, 1);
@@ -92,7 +93,7 @@ internal sealed partial class RecorderWindow
         };
         // Native menu teardown still accesses its HWND after Closed returns.
         menu.Closed += (_, _) => BeginInvoke(() => menu.Dispose());
-        var available = !_editor.Busy && !_editor.HasChanges && !_deletingClips && _compressionDialog is null;
+        var available = !EditorBusy && !EditorHasChanges && !_deletingClips && _compressionDialog is null;
         void Add(string label, Action action)
         {
             var item = new ToolStripMenuItem(label) { Enabled = available, Padding = new Padding(4, 6, 4, 6) };
@@ -135,7 +136,7 @@ internal sealed partial class RecorderWindow
 
     private async Task ShareCardAsync(SavedClip clip, bool quick)
     {
-        if (_compressionDialog is not null || _editor.Busy || _editor.HasChanges || _deletingClips) return;
+        if (_compressionDialog is not null || EditorBusy || EditorHasChanges || _deletingClips) return;
         try
         {
             _library.ValidatePath(clip.Path);

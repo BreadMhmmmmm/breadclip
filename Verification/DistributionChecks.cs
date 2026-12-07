@@ -131,7 +131,7 @@ internal static class DistributionChecks
                         if (!windowsStartup.Checked) throw new InvalidDataException("First-run Windows startup is not preselected.");
                         windowsStartup.Checked = false;
                         typeof(WelcomeDialog).GetField("_binding", flags)!.SetValue(window, new ReplayShortcut((uint)Keys.F12, 1u | 2u | 4u));
-                        for (var step = 0; step < 10; step++)
+                        for (var step = 0; step < 12; step++)
                         {
                             if (step > 0) await Step(step);
                             await Task.Delay(100);
@@ -148,7 +148,7 @@ internal static class DistributionChecks
                                 var themed = Path.Combine(evidence, preset);
                                 Directory.CreateDirectory(themed);
                                 var size = window.ClientSize;
-                                for (var step = 0; step < 10; step++)
+                                for (var step = 0; step < 12; step++)
                                 {
                                     await Step(step);
                                     if (WindowTheme.ActivePresetName != preset || window.ClientSize != size)
@@ -162,7 +162,7 @@ internal static class DistributionChecks
                         themes.Controls.OfType<Button>().Single(button => button.Text.StartsWith("Daylight,")).PerformClick();
                         if (!WindowTheme.Light) throw new InvalidDataException("Selecting a theme did not preview it.");
 
-                        await Step(2);
+                        await Step(4);
                         var monitors = Field<DisplaySelectionPanel>("_monitors");
                         var toggles = monitors.Controls.Find("DisplayMap", true).Single().Controls.OfType<Button>().ToArray();
                         foreach (var toggle in toggles)
@@ -176,30 +176,30 @@ internal static class DistributionChecks
                         var extra = toggles.FirstOrDefault(toggle => !((RoundedButton)toggle).Emphasized);
                         extra?.PerformClick();
 
-                        await Step(3);
+                        await Step(5);
                         window.Controls.Find("RecordingQualityUhd", true).OfType<Button>().Single().PerformClick();
                         if (Field<ComboBox>("_fps").Items.OfType<int>().Any(rate => rate > 60))
                             throw new InvalidDataException("The 4K profile offered an unsupported frame rate.");
 
-                        await Step(5);
+                        await Step(7);
                         Field<ComboBox>("_durationStops").SelectedIndex = RecorderWindow.Durations.Length;
                         Field<NumericUpDown>("_duration").Value = 125;
-                        await Step(4);
+                        await Step(6);
                         var fps = Field<ComboBox>("_fps");
                         var slider = window.Controls.Find("SetupFpsSlider", true).Single().Controls.OfType<TrackBar>().Single();
                         slider.Value = fps.Items.Count - 1;
                         var chosenRate = (int)fps.Items[^1]!;
                         if (!Equals(fps.SelectedItem, chosenRate)) throw new InvalidDataException("Setup frame-rate slider did not change the chosen rate.");
-                        await Step(6);
+                        await Step(8);
                         var input = Field<ComboBox>("_input");
                         if (!Equals(input.SelectedItem, "No microphone")) throw new InvalidDataException("Setup did not retain the microphone-off choice.");
-                        await Step(7);
+                        await Step(9);
                         var shortcut = Field<ShortcutInput>("_shortcut");
                         typeof(ShortcutInput).GetMethod("OnKeyDown", flags)!.Invoke(shortcut,
                             [new KeyEventArgs(Keys.Control | Keys.Alt | Keys.Shift | Keys.F12)]);
                         var chosenShortcut = new ReplayShortcut((uint)Keys.F12, 1u | 2u | 4u);
                         if (shortcut.Text != chosenShortcut.Name) throw new InvalidDataException("Setup shortcut did not record the binding.");
-                        await Step(8);
+                        await Step(10);
                         var chosenFolder = Directory.CreateDirectory(Path.Combine(fixture.Root, "Tour QA Clips")).FullName;
                         using (var picker = ClipFolderPicker.Create(chosenFolder))
                             if (!picker.AutoUpgradeEnabled || picker.SelectedPath != chosenFolder)
@@ -207,17 +207,17 @@ internal static class DistributionChecks
                         Field<TextBox>("_folder").Text = chosenFolder;
                         if (Field<TextBox>("_folder").Text != chosenFolder)
                             throw new InvalidDataException("Setup did not adopt the chosen clips folder.");
-                        await Step(9);
+                        await Step(11);
                         if (Field<NumericUpDown>("_duration").Value != 125)
                             throw new InvalidDataException("Back navigation lost replay duration.");
                         window.ClientSize = new Size(620, 620);
-                        foreach (var step in new[] { 2, 3 })
+                        foreach (var step in new[] { 4, 5 })
                         {
                             await Step(step);
                             var page = Field<SmoothPanel[]>("_pages")[step];
                             if (page.VerticalScroll.Visible || page.HorizontalScroll.Visible)
                                 throw new InvalidDataException($"Setup step {step} required scrolling at the compact size.");
-                            var options = step == 2 ? window.Controls.Find("DisplayMap", true).Single().Controls.OfType<Button>()
+                            var options = step == 4 ? window.Controls.Find("DisplayMap", true).Single().Controls.OfType<Button>()
                                 : window.Controls.Find("RecordingQualityPicker", true).Single().Controls.Find("RecordingQualityUhd", true).OfType<Button>();
                             foreach (var option in options)
                                 if (!page.ClientRectangle.Contains(page.RectangleToClient(option.RectangleToScreen(option.ClientRectangle))))
@@ -226,8 +226,8 @@ internal static class DistributionChecks
                             window.DrawToBitmap(compactOption, new Rectangle(Point.Empty, compactOption.Size));
                             compactOption.Save(Path.Combine(evidence, $"setup-compact-step-{step}.png"));
                         }
-                        await Step(9);
-                        var editDuration = window.Controls.Find("SetupEdit5", true).OfType<Button>().Single();
+                        await Step(11);
+                        var editDuration = window.Controls.Find("SetupEdit7", true).OfType<Button>().Single();
                         var previousEstimate = Field<Label>("_finalEstimate").Text;
                         editDuration.PerformClick();
                         var popup = Field<CaptureOptionsDropdown>("_editPopup");
@@ -289,7 +289,7 @@ internal static class DistributionChecks
                     FirstRunState.SaveDraft(cancelled.Root, new(3, null, 0, 30, 125, false, null, cancelled.Root, 83, 1, false));
                     FirstRunState.Begin(cancelled.Root);
                     using var resumed = new WelcomeDialog(cancelled.Root);
-                    if ((int)typeof(WelcomeDialog).GetField("_step", flags)!.GetValue(resumed)! != 2 ||
+                    if ((int)typeof(WelcomeDialog).GetField("_step", flags)!.GetValue(resumed)! != 4 ||
                         ((NumericUpDown)typeof(WelcomeDialog).GetField("_duration", flags)!.GetValue(resumed)!).Value != 125)
                         throw new InvalidDataException("Interrupted setup did not restore progress.");
                     if (!FirstRunState.NeedsSetup(cancelled.Root) || FirstRunState.RecordOnLaunch(cancelled.Root)) throw new InvalidDataException("Cancel bypassed setup.");
@@ -329,10 +329,10 @@ internal static class DistributionChecks
                             try
                             {
                                 async Task ReviewStep(int step) => await (Task)typeof(WelcomeDialog).GetMethod("ShowStepAsync", flags)!.Invoke(tour, [step])!;
-                                await ReviewStep(5);
+                                await ReviewStep(7);
                                 var dial = tour.Controls.Find("ReplayDurationDial", true).OfType<RecordingDurationDial>().Single();
                                 dial.Step(1);
-                                await ReviewStep(9);
+                                await ReviewStep(11);
                                 tour.Controls.Find("SetupWindowsStartup", true).OfType<CheckBox>().Single().Checked = WindowsStartup.IsEnabled(context.AppDirectory);
                                 await (Task)typeof(WelcomeDialog).GetMethod("NextAsync", flags)!.Invoke(tour, null)!;
                                 if (tour.DialogResult != DialogResult.OK || context.ReplaySeconds == originalLength ||

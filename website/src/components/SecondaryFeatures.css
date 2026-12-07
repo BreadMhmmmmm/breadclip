@@ -1,0 +1,45 @@
+.small-things-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 36px 24px;
+}
+
+.small-thing-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.small-thing-icon {
+  color: var(--text-primary);
+  opacity: 0.9;
+  margin-bottom: 2px;
+}
+
+.small-thing-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.small-thing-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 1040px) {
+  .small-things-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .small-things-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px 18px;
+  }
+}

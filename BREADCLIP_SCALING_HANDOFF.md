@@ -1,6 +1,36 @@
 # Bread Clip Scaling Handoff
 
-Updated 2026-11-26. Source root: `C:\Users\ashas\Downloads\InstantReplay.Poc`.
+Updated 2026-11-30 (by Antigravity alongside Codex's active `feature/audio-studio` work). Source root: `C:\Users\ashas\Downloads\InstantReplay.Poc`.
+
+## Follow-up: Extending `UiScale` to Clips, Settings, Customisation, Help, Storage & Editor (2026-11-30)
+
+- **Scope:** Extended `UiScale` across non-Home application surfaces while leaving the approved Home page (`DashboardView*.cs`, `SystemSpecsCard.cs`, `AudioDevicesCard.cs`, `RecordingToolbar*`) and all Codex `feature/audio-studio` files (`Core/Audio/*`, `docs/audio-studio/*`, `Verification/AudioStudio*`, `Verification/Program.cs`, `HANDOFF.md`) untouched.
+- **Root causes fixed:**
+  - `PreferencePages`, `FormSection`, `SectionStack`, and `SectionHeading` used fixed heights, paddings, margins, and unscaled `new Font(UiFonts.Family, 12, FontStyle.Bold)` headings (and `FormSection.Dispose()` disposed `_heading` — replaced with cached `UiScale.Font(...)` without disposal).
+  - `RoundedButton` `StackedIcon` layout (`Tray/WindowTheme.cs`) hardcoded 28px icon + 54px vertical stack height, which clipped tab labels when Settings/Customisation navigation height scaled below 70px at 1080p.
+  - `ThemePresetPicker` / `ThemePresetButton` and `HomeLayoutDiagram` (`Tray/CustomisationPreviews.cs`) used `DeviceDpi / 96f` instead of `UiScale.LayoutScale` / `UiScale.Px` / `UiScale.Font`, leaving atmosphere/mascot tiles oversized at 1920×1080.
+  - `SearchField`, Clips library toolbar (`_libraryToolbar`), Settings/Customisation footers, Help/Storage pages, `TimelineControlsBar` lane pills, and Editor header buttons (`_compressHeader`, `_quickShare`, `_saveEditedHeader`) lacked `UiScale` synchronization inside `RecorderWindow.Dashboard.cs:LayoutShell`. On 1920×1080 (`UiScale.FontScale` 0.85 accessibility floor vs `0.771` width scale), `"Share to Discord"`, `"Speed"`, and `"Filters"` needed font-measured minimum widths to prevent ellipsis truncation.
+  - `WaveformTimeline.MinimumContentHeight` reserved only 8px below `AudioTop` when `_tracks.Count == 0`, clipping `"This clip has no audio track"` vertically below the filmstrip at both 1080p and 1440p; added a 28px `NoAudioReserve` only when no tracks exist.
+  - Light-mode and theme/typeface switching (`Breadify` Bahnschrift -> `Light` Inter): `TrayApplicationContext.SetAppearance` fires `AppearanceChanged` before `WindowTheme.Configure`, and `GlassLabel` / `RoundedButton` measured `NoPadding` GDI text without keying on `WindowTheme.Light` or triggering `LayoutShell` after `WindowTheme.Configure`. Added `RecorderWindow.RefreshScaledThemeLayout()` inside `WindowTheme.Configure`, included `WindowTheme.Light` in `scaleKey` and `GlassLabel._measureKey`, and aligned `Light`-mode measurement with GDI+ `DrawString` / `UiFonts.Present(Font)`.
+- **Files edited:**
+  - `Tray/WorkspaceControls.cs`
+  - `Tray/PreferencePages.cs`
+  - `Tray/WindowTheme.cs`
+  - `Tray/WindowTheme.Palette.cs`
+  - `Tray/CustomisationPreviews.cs`
+  - `Tray/CustomisationPage.Studio.cs`
+  - `Tray/SearchField.cs`
+  - `Tray/TimelineWorkspace.cs`
+  - `Tray/WaveformTimeline.cs`
+  - `Tray/RecorderWindow.cs`
+  - `Tray/RecorderWindow.Dashboard.cs`
+  - `Tray/RecorderWindow.Customisation.cs`
+- **Verification (isolated build at `artifacts/scaling-verify-bin` to avoid locking Codex's active `Verification\bin\Release` PID 17620 process):**
+  - Release build (`BufferChecks.csproj`): **0 errors**, 70 warnings.
+  - `scaling-core`: **exit 0**.
+  - `scaling-visual-proof` (`1920×1080` and `2560×1440` simulated viewports at 96 DPI + `960×700` / `1094×939` compact viewports): **exit 0**. Visually inspected 1080p and 1440p captures across Home, Clips, Settings, Customisation, Help, Storage, and Editor (with no remaining truncation or clipping).
+  - `customisation-smoke`: passed Dark + Light Customisation studio/theme/Home captures (visually verified `"Customisation"`, `"Recenter indicator"`, and all wrapped notes unclipped in `customisation-light.png` and `home-light.png`) before failing on the pre-existing stale `CustomisationChecks.cs:112` `"MoveClips"` assertion removed in `0.307.0`.
+  - Limitation: physical `1920×1080` monitor check and live visual review with the user remain to be done next.
 
 ## Follow-up: Audio widget font-handle crash (0.288.0-preview)
 

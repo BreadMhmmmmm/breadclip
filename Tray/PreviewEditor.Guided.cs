@@ -11,7 +11,7 @@ internal sealed partial class PreviewEditor
     private EditorToolGroup GuidedGroup(string title, string icon, IEnumerable<Control> controls, bool expanded = true, bool hidden = false)
     {
         var group = new EditorToolGroup(title, icon, controls, expanded)
-        { SectionTint = StudioVideo, HideWhenCollapsed = hidden, Padding = new(14, 8, 14, 10), Margin = hidden ? Padding.Empty : new(0, 0, 0, 20) };
+        { SectionTint = StudioVideo, HideWhenCollapsed = hidden, Padding = new(14, 10, 14, 12), Margin = hidden ? Padding.Empty : new(0, 0, 0, 16) };
         group.AnimateWith(open => AnimateToolGroupAsync(_tools, group, open));
         return group;
     }

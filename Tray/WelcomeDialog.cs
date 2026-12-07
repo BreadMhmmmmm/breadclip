@@ -15,7 +15,8 @@ internal sealed class WelcomeDialog : Form
     private readonly CancellationTokenSource _cancel = new();
     private readonly Panel _body = new GlassPanel { Dock = DockStyle.Fill };
     private readonly SmoothPanel[] _pages = Enumerable.Range(0, StepTitles.Length).Select(_ => new SmoothPanel { Dock = DockStyle.Fill, Visible = false }).ToArray();
-    private const int DisplayStep = 2, QualityStep = 3, FrameRateStep = 4, DurationStep = 5, MicStep = 6, ShortcutStep = 7, StorageStep = 8, ReadyStep = 9;
+    private const int OverlayStep = 2, OverlayStyleStep = 3, DisplayStep = 4, QualityStep = 5, FrameRateStep = 6, DurationStep = 7, MicStep = 8, ShortcutStep = 9, StorageStep = 10, ReadyStep = 11;
+    private enum OverlayChoice { ScreenUi, PetUi, Both }
     private readonly MicrophoneMeter _levels = new() { FollowTheme = true, Dock = DockStyle.Fill, Height = 18, Margin = new Padding(4, 18, 4, 6) };
     private float _micPeak;
     private readonly ComboBox _durationStops = Combo("SetupDurationStop", "Replay length");
@@ -23,6 +24,12 @@ internal sealed class WelcomeDialog : Form
     private readonly ThemePresetPicker _themes = new(compact: true);
     private readonly AppearancePreferences _originalAppearance;
     private AppearancePreferences _appearance;
+    private DesktopCompanionPreferences _companion;
+    private OverlayChoice _overlayChoice;
+    private readonly List<Button> _overlayOptions = [];
+    private readonly List<Action> _overlayStyleRefresh = [];
+    private GlassPanel _setupIndicatorGroup = null!, _setupPetGroup = null!;
+    private GlassLabel _overlayStyleTitle = null!, _overlayStyleNote = null!;
     private DisplaySelectionPanel _monitors = null!;
     private CancellationTokenSource? _microphonePreview;
     private Task _microphoneTask = Task.CompletedTask;
@@ -79,6 +86,12 @@ internal sealed class WelcomeDialog : Form
         var log = new JsonLog(TextWriter.Null);
         _originalAppearance = AppearancePreferences.Load(_directory, log);
         _appearance = Reviewing ? _originalAppearance : AppearancePresets.Themes.Single(theme => theme.Name == "Night toast").Apply(_originalAppearance);
+        _companion = Reviewing ? context!.CompanionPreferences : DesktopCompanionPreferences.Load(_directory);
+        _overlayChoice = _appearance.IndicatorVisible && _companion.Enabled ? OverlayChoice.Both
+            : _companion.Enabled ? OverlayChoice.PetUi
+            : OverlayChoice.ScreenUi;
+        _appearance = _appearance with { IndicatorVisible = _overlayChoice is OverlayChoice.ScreenUi or OverlayChoice.Both };
+        _companion = _companion with { Enabled = _overlayChoice is OverlayChoice.PetUi or OverlayChoice.Both };
         _binding = RecorderPreferences.LoadShortcut(_preferences, log); _shortcut.Text = _binding.Name;
         Text = WindowTitle; Name = "WelcomeSetup"; Icon = _brand; Font = UiFonts.Default;
         StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(1000, 555); MinimumSize = new Size(600, 565);
@@ -170,16 +183,18 @@ internal sealed class WelcomeDialog : Form
         DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, FormattingEnabled = true };
     private static GlassLabel Copy(string text) => new() { Text = text, AutoSize = true, MaximumSize = new Size(620, 0), ForeColor = WindowTheme.Secondary };
     private static readonly string[] StepTitles =
-        ["Welcome", "Theme", "Displays", "Quality", "Frame rate", "Replay length", "Microphone", "Shortcut", "Storage", "Ready"];
+        ["Welcome", "Theme", "Overlay", "Overlay style", "Displays", "Quality", "Frame rate", "Replay length", "Microphone", "Shortcut", "Storage", "Ready"];
 
     private FormSection Page(int step, string title)
     {
-        if (step is DisplayStep or QualityStep) _pages[step].AutoScroll = false;
+        if (step is OverlayStep or DisplayStep or QualityStep) _pages[step].AutoScroll = false;
         var section = new FormSection("") { Padding = Padding.Empty, Margin = Padding.Empty,
             DrawSurface = false, BlendSurroundWithParent = true };
         section.Rows.Padding = new Padding(0, 0, 0, 5);
-        section.Full(new GlassLabel { Text = title, Font = _pageTitle, AutoSize = true, Dock = DockStyle.Fill,
-            Margin = new Padding(0, 4, 0, 4), AccessibleRole = AccessibleRole.StaticText });
+        var heading = new GlassLabel { Text = title, Font = _pageTitle, AutoSize = true, Dock = DockStyle.Fill,
+            Margin = new Padding(0, 4, 0, 4), AccessibleRole = AccessibleRole.StaticText };
+        if (step == OverlayStyleStep) _overlayStyleTitle = heading;
+        section.Full(heading);
         var stack = new SectionStack { Dock = DockStyle.Top, Padding = Padding.Empty };
         stack.Controls.Add(section);
         _pages[step].Controls.Add(stack);
@@ -205,8 +220,19 @@ internal sealed class WelcomeDialog : Form
             WindowTheme.Configure(_appearance, refresh: false);
             ApplySetupTheme();
             _themes.Set(_appearance);
+            foreach (var refresh in _overlayStyleRefresh) refresh();
             Invalidate(true);
         };
+
+        var overlay = Page(OverlayStep, "Choose your overlay");
+        overlay.Note("Pick how Bread Clip stays visible on your desktop. You can change this anytime in Customisation → Indicator & Pets.");
+        overlay.Full(BuildOverlayPicker());
+
+        var overlayStyle = Page(OverlayStyleStep, "Customise your overlay");
+        _overlayStyleNote = Copy("Pick the style for your selected overlay. You can change this anytime in Customisation → Indicator & Pets.");
+        overlayStyle.Full(_overlayStyleNote);
+        BuildOverlayStyleGroups(overlayStyle);
+        SyncOverlayStyleStep();
 
         var displays = Page(DisplayStep, "Choose your displays");
         displays.Note("Click the monitors you want to record. Each selected monitor saves a separate clip.");
@@ -469,10 +495,245 @@ internal sealed class WelcomeDialog : Form
         { if (!IsDisposed) _error.Text = error.Message; }
     }
 
+    private Control BuildOverlayPicker()
+    {
+        _overlayOptions.Clear();
+        var container = new GlassLayout { Dock = DockStyle.Fill, Height = 266, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 6, 0, 0) };
+        container.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        container.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+
+        var cards = new GlassLayout { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 10) };
+        cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+
+        Button OptionButton(string name, string accessibleName, OverlayChoice choice, string title, string copy, int height, Padding margin, bool compactRow)
+        {
+            var hovered = false;
+            var button = new Button
+            {
+                Name = name, AccessibleName = accessibleName, AccessibleRole = AccessibleRole.RadioButton,
+                Text = title, Dock = DockStyle.Fill, Height = height, Margin = margin,
+                FlatStyle = FlatStyle.Flat, TabStop = true, Cursor = Cursors.Hand
+            };
+            button.FlatAppearance.BorderSize = 0;
+            button.MouseEnter += (_, _) => { hovered = true; button.Invalidate(); };
+            button.MouseLeave += (_, _) => { hovered = false; button.Invalidate(); };
+            button.GotFocus += (_, _) => button.Invalidate();
+            button.LostFocus += (_, _) => button.Invalidate();
+            button.Click += (_, _) => SelectOverlay(choice);
+            button.Paint += (_, e) =>
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                WindowTheme.PaintCanvas(g, button, BackColor);
+                var selected = _overlayChoice == choice;
+                var rect = new Rectangle(1, 1, Math.Max(1, button.Width - 3), Math.Max(1, button.Height - 3));
+                using var path = WindowTheme.Round(rect, 14);
+                var fillColor = selected
+                    ? WindowTheme.Blend(WindowTheme.Surface, WindowTheme.Accent, 0.14)
+                    : hovered ? WindowTheme.Blend(WindowTheme.Surface, WindowTheme.Accent, 0.06) : WindowTheme.Surface;
+                using var fill = new SolidBrush(fillColor);
+                using var border = new Pen(selected ? WindowTheme.AccentSelected : hovered || button.Focused ? WindowTheme.Accent : WindowTheme.Border, selected ? 2f : 1.2f);
+                g.FillPath(fill, path);
+                g.DrawPath(border, path);
+
+                var badgeText = selected ? "Selected" : "Choose";
+                var badgeWidth = Math.Min(78, Math.Max(60, rect.Width / 4));
+                var badgeRect = new Rectangle(rect.Right - badgeWidth - 12, rect.Top + 11, badgeWidth, 22);
+                using var badgePath = WindowTheme.Round(badgeRect, 11);
+                using var badgeFill = new SolidBrush(selected ? WindowTheme.Accent : WindowTheme.Blend(WindowTheme.Surface, WindowTheme.Border, 0.45));
+                g.FillPath(badgeFill, badgePath);
+                WindowTheme.DrawText(g, badgeText, UiScale.PixelFont(11, FontStyle.Bold), badgeRect,
+                    selected ? Color.White : WindowTheme.Secondary, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+
+                if (compactRow)
+                {
+                    var previewBox = new Rectangle(rect.Left + 14, rect.Top + (rect.Height - 38) / 2, 72, 38);
+                    var pillBox = new Rectangle(previewBox.Left, previewBox.Top + 9, 36, 20);
+                    IndicatorPreview.Draw(g, pillBox, _appearance with { IndicatorShape = IndicatorShape.Pill, IndicatorVisual = IndicatorVisual.Classic });
+                    var breadBox = new Rectangle(pillBox.Right + 6, previewBox.Top + 3, 30, 30);
+                    var themeMascot = AppearancePresets.Themes.FirstOrDefault(preset => preset.Matches(_appearance))?.Name;
+                    AppBrand.DrawQualityBread(g, breadBox, RecordingQuality.Qhd, themeMascot);
+
+                    var textLeft = previewBox.Right + 12;
+                    var textRight = badgeRect.Left - 8;
+                    var textWidth = Math.Max(40, textRight - textLeft);
+                    WindowTheme.DrawText(g, title, _featureTitle, new Rectangle(textLeft, rect.Top + 10, textWidth, 22),
+                        WindowTheme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    WindowTheme.DrawText(g, copy, Font, new Rectangle(textLeft, rect.Top + 33, textWidth, 24),
+                        WindowTheme.Secondary, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                }
+                else
+                {
+                    var previewCenter = rect.Left + rect.Width / 2;
+                    if (choice == OverlayChoice.ScreenUi)
+                    {
+                        var pillRect = new Rectangle(previewCenter - 44, rect.Top + 26, 88, 30);
+                        IndicatorPreview.Draw(g, pillRect, _appearance with { IndicatorShape = IndicatorShape.Pill, IndicatorVisual = IndicatorVisual.Classic });
+                    }
+                    else
+                    {
+                        var breadRect = new Rectangle(previewCenter - 32, rect.Top + 14, 64, 64);
+                        var themeMascot = AppearancePresets.Themes.FirstOrDefault(preset => preset.Matches(_appearance))?.Name;
+                        AppBrand.DrawQualityBread(g, breadRect, RecordingQuality.Qhd, themeMascot);
+                    }
+                    var titleRect = new Rectangle(rect.Left + 14, rect.Top + 86, rect.Width - 28, 24);
+                    var copyRect = new Rectangle(rect.Left + 14, rect.Top + 112, rect.Width - 28, Math.Max(28, rect.Bottom - (rect.Top + 118)));
+                    WindowTheme.DrawText(g, title, _featureTitle, titleRect, WindowTheme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    WindowTheme.DrawText(g, copy, Font, copyRect, WindowTheme.Secondary, TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak);
+                }
+            };
+            _overlayOptions.Add(button);
+            return button;
+        }
+
+        cards.Controls.Add(OptionButton(
+            "SetupOverlayScreen", "Screen UI recording indicator", OverlayChoice.ScreenUi,
+            "Screen UI", "Sleek floating recording indicator with status & audio waveform.",
+            174, new Padding(0, 0, 8, 0), compactRow: false), 0, 0);
+        cards.Controls.Add(OptionButton(
+            "SetupOverlayPet", "Pet UI Bread Pet companion", OverlayChoice.PetUi,
+            "Pet UI", "Interactive Bread Pet on your desktop with quick hover controls.",
+            174, new Padding(8, 0, 0, 0), compactRow: false), 1, 0);
+
+        var both = OptionButton(
+            "SetupOverlayBoth", "Use both Screen UI and Pet UI", OverlayChoice.Both,
+            "Use both (Screen UI + Pet UI)", "Keep the Screen UI indicator and Bread Pet active together.",
+            66, Padding.Empty, compactRow: true);
+
+        container.Controls.Add(cards, 0, 0);
+        container.Controls.Add(both, 0, 1);
+        return container;
+    }
+
+    private void BuildOverlayStyleGroups(FormSection page)
+    {
+        _overlayStyleRefresh.Clear();
+
+        _setupIndicatorGroup = new GlassPanel { Name = "SetupStyleIndicators", Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 4, 0, 10) };
+        var indHeading = new GlassLabel { Text = "Screen UI indicator style", Font = _featureTitle, Dock = DockStyle.Top, Height = 24, ForeColor = WindowTheme.Text };
+        var indFlow = new GlassFlow { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = Padding.Empty };
+        var visualIndex = 0;
+        foreach (var preset in IndicatorStylePreset.All)
+        {
+            var button = new IndicatorPresetButton(preset.Name, preset.Apply, preset.Matches)
+            {
+                Name = "SetupIndicatorStyle" + visualIndex++, Text = preset.Name,
+                AccessibleName = preset.Name + " indicator style", AccessibleRole = AccessibleRole.RadioButton,
+                Size = new Size(134, 68), Margin = new Padding(0, 4, 8, 6), FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand
+            };
+            button.FlatAppearance.BorderSize = 0;
+            button.Click += (_, _) =>
+            {
+                _appearance = preset.Apply(_appearance) with { IndicatorVisible = _overlayChoice is OverlayChoice.ScreenUi or OverlayChoice.Both };
+                foreach (var refresh in _overlayStyleRefresh) refresh();
+                foreach (var opt in _overlayOptions) opt.Invalidate();
+                PersistDraft();
+            };
+            _overlayStyleRefresh.Add(() => button.Set(_appearance));
+            indFlow.Controls.Add(button);
+        }
+        _setupIndicatorGroup.Controls.Add(indFlow);
+        _setupIndicatorGroup.Controls.Add(indHeading);
+
+        _setupPetGroup = new GlassPanel { Name = "SetupStylePets", Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 4, 0, 6) };
+        var petHeading = new GlassLabel { Text = "Desktop pet style", Font = _featureTitle, Dock = DockStyle.Top, Height = 24, ForeColor = WindowTheme.Text };
+        var petFlow = new GlassFlow { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = Padding.Empty };
+        foreach (var pet in DesktopPetCatalog.All)
+        {
+            var hovered = false;
+            var card = new Button
+            {
+                Name = "SetupPetStyle_" + pet.Id.Replace(" ", ""), Text = pet.Name,
+                AccessibleName = pet.Name + " desktop pet", AccessibleRole = AccessibleRole.RadioButton,
+                Size = new Size(110, 78), Margin = new Padding(0, 4, 8, 6), FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand
+            };
+            card.FlatAppearance.BorderSize = 0;
+            card.MouseEnter += (_, _) => { hovered = true; card.Invalidate(); };
+            card.MouseLeave += (_, _) => { hovered = false; card.Invalidate(); };
+            card.Click += (_, _) =>
+            {
+                _companion = _companion with { Pet = pet.Id };
+                foreach (var refresh in _overlayStyleRefresh) refresh();
+                PersistDraft();
+            };
+            card.Paint += (_, e) =>
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                WindowTheme.PaintCanvas(g, card, BackColor);
+                var selected = string.Equals(_companion.Pet, pet.Id, StringComparison.OrdinalIgnoreCase);
+                var rect = new Rectangle(1, 1, card.Width - 3, card.Height - 3);
+                using var path = WindowTheme.Round(rect, 11);
+                var fillColor = selected
+                    ? WindowTheme.Blend(WindowTheme.Surface, WindowTheme.Accent, 0.14)
+                    : hovered ? WindowTheme.Blend(WindowTheme.Surface, WindowTheme.Accent, 0.06) : WindowTheme.Surface;
+                using var fill = new SolidBrush(fillColor);
+                using var border = new Pen(selected ? WindowTheme.AccentSelected : hovered || card.Focused ? WindowTheme.Accent : WindowTheme.Border, selected ? 2f : 1f);
+                g.FillPath(fill, path);
+                g.DrawPath(border, path);
+
+                var mascotRect = new Rectangle((card.Width - 42) / 2, 6, 42, 42);
+                var previewName = DesktopPetCatalog.MascotPreviewName(pet.Id, _appearance);
+                AppBrand.DrawQualityBread(g, mascotRect, RecordingQuality.Qhd, previewName);
+
+                var nameRect = new Rectangle(4, 50, card.Width - 8, 22);
+                WindowTheme.DrawText(g, pet.Name, UiScale.PixelFont(11, selected ? FontStyle.Bold : FontStyle.Regular), nameRect,
+                    selected ? WindowTheme.Accent : WindowTheme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            };
+            _overlayStyleRefresh.Add(() => card.Invalidate());
+            petFlow.Controls.Add(card);
+        }
+        _setupPetGroup.Controls.Add(petFlow);
+        _setupPetGroup.Controls.Add(petHeading);
+
+        page.Full(_setupIndicatorGroup);
+        page.Full(_setupPetGroup);
+    }
+
+    private void SyncOverlayStyleStep()
+    {
+        if (_setupIndicatorGroup is null || _setupPetGroup is null) return;
+        _setupIndicatorGroup.Visible = _overlayChoice is OverlayChoice.ScreenUi or OverlayChoice.Both;
+        _setupPetGroup.Visible = _overlayChoice is OverlayChoice.PetUi or OverlayChoice.Both;
+        if (_overlayStyleTitle is not null)
+        {
+            _overlayStyleTitle.Text = _overlayChoice switch
+            {
+                OverlayChoice.ScreenUi => "Choose your Screen UI",
+                OverlayChoice.PetUi => "Choose your Desktop Pet",
+                _ => "Choose your Screen UI & Pet"
+            };
+        }
+        if (_overlayStyleNote is not null)
+        {
+            _overlayStyleNote.Text = _overlayChoice switch
+            {
+                OverlayChoice.ScreenUi => "Pick a Screen UI indicator style. You can customise colours and position anytime in Customisation → Indicator & Pets.",
+                OverlayChoice.PetUi => "Pick which Bread Pet theme lives on your desktop. Every pet shares the same smooth animations and quick controls.",
+                _ => "Pick both your Screen UI indicator style and your Desktop Pet theme below."
+            };
+        }
+        foreach (var refresh in _overlayStyleRefresh) refresh();
+    }
+
+    private void SelectOverlay(OverlayChoice choice)
+    {
+        _overlayChoice = choice;
+        _appearance = _appearance with { IndicatorVisible = choice is OverlayChoice.ScreenUi or OverlayChoice.Both };
+        _companion = _companion with { Enabled = choice is OverlayChoice.PetUi or OverlayChoice.Both };
+        foreach (var option in _overlayOptions) option.Invalidate();
+        SyncOverlayStyleStep();
+        UpdateVisuals();
+        PersistDraft();
+    }
+
     private static readonly (string Title, string Detail, string Glyph)[] Illustrations =
     [
         ("Bread Clip", "Capture, edit and share\nyour best moments.", ""),
         ("Personalise", "Pick a look that\nfits your style.", "\uE790"),
+        ("Overlay", "Choose your Screen UI\nor Bread Pet companion.", "\uE7FC"),
+        ("Overlay style", "Pick your indicator\nand pet look.", "\uE790"),
         ("Displays", "Choose which screens\nto record.", "\uE7F4"),
         ("Recording", "Balance video quality\nand file size.", "\uE714"),
         ("Frame rate", "Smoother motion for\nfast-paced moments.", "\uE9D9"),
@@ -627,8 +888,10 @@ internal sealed class WelcomeDialog : Form
     private void RestoreDraft()
     {
         if (Reviewing || FirstRunState.LoadDraft(_directory) is not { } draft) return;
-        _step = draft.FlowVersion >= 2 ? Math.Clamp(draft.Step, 0, ReadyStep)
-            : draft.Redesigned ? Math.Clamp(draft.Step >= 2 ? Math.Max(2, draft.Step - 1) : draft.Step, 0, ReadyStep)
+        _step = draft.FlowVersion >= 4 ? Math.Clamp(draft.Step, 0, ReadyStep)
+            : draft.FlowVersion == 3 ? Math.Clamp(draft.Step >= 3 ? draft.Step + 1 : draft.Step, 0, ReadyStep)
+            : draft.FlowVersion == 2 ? Math.Clamp(draft.Step >= 2 ? draft.Step + 2 : draft.Step, 0, ReadyStep)
+            : draft.Redesigned ? Math.Clamp(draft.Step >= 2 ? draft.Step + 1 : draft.Step, 0, ReadyStep)
             : draft.Step switch { 1 => DisplayStep, 2 => MicStep, 3 => DisplayStep, 4 => StorageStep, 5 => ReadyStep, _ => 0 };
         _draftDisplays = draft.Displays;
         if (AppearancePresets.Themes.FirstOrDefault(theme => theme.Name == draft.Theme) is { } preset) _appearance = preset.Apply(_appearance);
@@ -655,7 +918,7 @@ internal sealed class WelcomeDialog : Form
                 (int)(_quality.SelectedItem as RecordingQuality? ?? RecordingQuality.Balanced), _fps.SelectedItem as int? ?? 30,
                 (int)_duration.Value, _mic.Checked, (_input.SelectedItem as AudioInputDevice)?.Id ?? _draftInput, _folder.Text,
                 _binding.Key, _binding.Modifiers, _start.Checked, _monitors.SelectedDisplays.Select(display => display.Name).ToArray(),
-                AppearancePresets.Themes.FirstOrDefault(theme => theme.Matches(_appearance))?.Name, Redesigned: true, FlowVersion: 2, StartWithWindows: _windowsStart.Checked));
+                AppearancePresets.Themes.FirstOrDefault(theme => theme.Matches(_appearance))?.Name, Redesigned: true, FlowVersion: 4, StartWithWindows: _windowsStart.Checked));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { _error.Text = "Setup progress could not be saved. " + error.Message; }
@@ -849,6 +1112,8 @@ internal sealed class WelcomeDialog : Form
                     WindowTheme.Configure(context.Appearance, refresh: false);
                     context.SetAppearance(_appearance);
                 }
+                if (context.CompanionPreferences != _companion)
+                    context.SetCompanionPreferences(_companion);
             }
             else
             {
@@ -857,6 +1122,7 @@ internal sealed class WelcomeDialog : Form
                     displayName: display?.Name, displayNames: displays.Length == 0 ? null : displays.Select(target => target.Name).ToArray(),
                     replaySeconds: seconds);
                 _appearance.Save(_directory);
+                _companion.Save(_directory);
                 CommitWindowsStartup();
                 FirstRunState.Complete(_directory, _start.Checked, tourPending: true);
                 WantsTour = true;
@@ -937,5 +1203,5 @@ internal sealed class WelcomeDialog : Form
     }
     protected override void OnHandleCreated(EventArgs args) { base.OnHandleCreated(args); WindowTheme.DarkTitleBar(this); }
     protected override void Dispose(bool disposing)
-    { if (disposing) { _editPopup?.Close(); _editPopup?.Dispose(); _cancel.Cancel(); _motion.Dispose(); _brand.Dispose(); _pageTitle.Dispose(); _railTitle.Dispose(); _railCopy.Dispose(); _featureTitle.Dispose(); _progressMotion.Dispose(); _illustrationMotion.Dispose(); _summaryValue.Dispose(); _cancel.Dispose(); } base.Dispose(disposing); }
+    { if (disposing && !IsDisposed) { _editPopup?.Close(); _editPopup?.Dispose(); _cancel.Cancel(); _motion.Dispose(); _brand.Dispose(); _pageTitle.Dispose(); _railTitle.Dispose(); _railCopy.Dispose(); _featureTitle.Dispose(); _progressMotion.Dispose(); _illustrationMotion.Dispose(); _summaryValue.Dispose(); _cancel.Dispose(); } base.Dispose(disposing); }
 }

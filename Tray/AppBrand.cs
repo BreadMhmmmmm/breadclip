@@ -14,6 +14,25 @@ internal static class AppBrand
     private static readonly Bitmap SoftBread = new(QualityMascot, 21, 21);
     private static readonly Lazy<Dictionary<string, (Bitmap Full, Bitmap Balanced, Bitmap Compact)>> ThemeBread =
         new(LoadThemeBread);
+    private static readonly Lazy<Dictionary<string, (Bitmap Full, Bitmap Balanced, Bitmap Compact)>> FootballBread =
+        new(LoadFootballBread);
+    private static Bitmap FitMax(Bitmap source, int maxSide = 256)
+    {
+        if (source.Width <= maxSide && source.Height <= maxSide) return source;
+        var scale = maxSide / (double)Math.Max(source.Width, source.Height);
+        var w = Math.Max(1, (int)Math.Round(source.Width * scale));
+        var h = Math.Max(1, (int)Math.Round(source.Height * scale));
+        var resized = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(resized))
+        {
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(source, new Rectangle(0, 0, w, h));
+        }
+        source.Dispose();
+        return resized;
+    }
+
     private static readonly Lazy<Dictionary<string, Bitmap>> UhdBread = new(() =>
     {
         using var atlas=LoadBitmap("theme-breads-uhd.png");
@@ -24,10 +43,52 @@ internal static class AppBrand
         {
             var x=i%4;var y=i/4;
             using var cell=atlas.Clone(Rectangle.FromLTRB(atlas.Width*x/4,atlas.Height*y/4,atlas.Width*(x+1)/4,atlas.Height*(y+1)/4),PixelFormat.Format32bppArgb);
-            images.Add(names[i],cell.Clone(VisibleBounds(cell),PixelFormat.Format32bppArgb));
+            images.Add(names[i], FitMax(cell.Clone(VisibleBounds(cell), PixelFormat.Format32bppArgb)));
         }
         return images;
     });
+    private static readonly Lazy<Bitmap> ToasterPet = new(() =>
+    {
+        using var sheet = LoadBitmap("pixel-toaster-reference.png");
+        return FitMax(sheet.Clone(VisibleBounds(sheet), PixelFormat.Format32bppArgb));
+    });
+
+    internal static Bitmap? GetThemePetSprite(string? petId)
+    {
+        if (string.IsNullOrWhiteSpace(petId) ||
+            string.Equals(petId, "Original", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(petId, "Night toast", StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (string.Equals(petId, "Toaster", StringComparison.OrdinalIgnoreCase))
+            return ToasterPet.Value;
+        if (FootballBread.Value.TryGetValue(petId, out var club))
+            return club.Full;
+        return ThemeBread.Value.TryGetValue(petId, out var sprite) ? sprite.Full : null;
+    }
+
+    private static Dictionary<string, (Bitmap Full, Bitmap Balanced, Bitmap Compact)> LoadFootballBread()
+    {
+        using var atlas = LoadBitmap("football-mascots.png");
+        string[] clubs = ["Liverpool", "ManCity", "Chelsea", "ManUnited", "Spurs", "Arsenal"];
+        var sprites = new Dictionary<string, (Bitmap, Bitmap, Bitmap)>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < clubs.Length; index++)
+        {
+            var x = index % 3;
+            var y = index / 3;
+            var cellBounds = Rectangle.FromLTRB(atlas.Width * x / 3, atlas.Height * y / 2,
+                atlas.Width * (x + 1) / 3, atlas.Height * (y + 1) / 2);
+            using var cell = atlas.Clone(cellBounds, PixelFormat.Format32bppArgb);
+            var full = FitMax(cell.Clone(VisibleBounds(cell), PixelFormat.Format32bppArgb));
+            Bitmap Scale(int size)
+            {
+                var factor = size / (double)Math.Max(full.Width, full.Height);
+                return new Bitmap(full, Math.Max(1, (int)Math.Round(full.Width * factor)),
+                    Math.Max(1, (int)Math.Round(full.Height * factor)));
+            }
+            sprites.Add(clubs[index], (full, Scale(44), Scale(21)));
+        }
+        return sprites;
+    }
 
     private static Dictionary<string, (Bitmap Full, Bitmap Balanced, Bitmap Compact)> LoadThemeBread()
     {
@@ -46,7 +107,7 @@ internal static class AppBrand
             using var cell = index is 2 or 3
                 ? blurple.Clone(new Rectangle((index - 2) * (blurple.Width / 2), 0, blurple.Width / 2, blurple.Height), PixelFormat.Format32bppArgb)
                 : index == 12 ? new Bitmap(QualityMascot) : atlas.Clone(cellBounds, PixelFormat.Format32bppArgb);
-            var full = cell.Clone(VisibleBounds(cell), PixelFormat.Format32bppArgb);
+            var full = FitMax(cell.Clone(VisibleBounds(cell), PixelFormat.Format32bppArgb));
             Bitmap Scale(int size)
             {
                 var factor = size / (double)Math.Max(full.Width, full.Height);
@@ -77,14 +138,27 @@ internal static class AppBrand
                 _ => sprite.Full
             };
         }
+        else if (string.Equals(previewMascot ?? WindowTheme.ActiveMascotName, "Toaster", StringComparison.OrdinalIgnoreCase))
+        {
+            image = ToasterPet.Value;
+        }
+        else if ((previewMascot ?? WindowTheme.ActiveMascotName) is { } clubName && FootballBread.Value.TryGetValue(clubName, out var clubSprite))
+        {
+            image = quality switch
+            {
+                InstantReplay.Poc.Encoding.RecordingQuality.Compact => clubSprite.Compact,
+                InstantReplay.Poc.Encoding.RecordingQuality.Balanced or InstantReplay.Poc.Encoding.RecordingQuality.High => clubSprite.Balanced,
+                _ => clubSprite.Full
+            };
+        }
         if ((previewMascot ?? WindowTheme.ActiveMascotName) == "Original") image = quality switch
         {
             InstantReplay.Poc.Encoding.RecordingQuality.Compact => SoftBread,
             InstantReplay.Poc.Encoding.RecordingQuality.Balanced or InstantReplay.Poc.Encoding.RecordingQuality.High => BalancedBread,
             _ => QualityMascot
         };
-        if (quality == InstantReplay.Poc.Encoding.RecordingQuality.Uhd)
-            image=UhdBread.Value.GetValueOrDefault(previewMascot??WindowTheme.ActiveMascotName??"Original",Toast);
+        if (quality == InstantReplay.Poc.Encoding.RecordingQuality.Uhd && UhdBread.Value.TryGetValue(previewMascot ?? WindowTheme.ActiveMascotName ?? "Original", out var uhdImage))
+            image = uhdImage;
         if (TryDrawQualityImage(graphics, bounds, image, quality)) return;
 
         // GDI+ can reject an otherwise valid image/surface during a resize or
@@ -169,7 +243,7 @@ internal static class AppBrand
             ClipBounds.X, ClipBounds.Y, ClipBounds.Width, ClipBounds.Height, GraphicsUnit.Pixel, attributes);
         graphics.Restore(state);
     }
-    internal static Icon CreateWindowIcon() { using var stream = Resource("bread-mascot.ico"); using var icon = new Icon(stream); return (Icon)icon.Clone(); }
+    internal static Icon CreateWindowIcon() { using var stream = Resource("bread-clip.ico"); using var icon = new Icon(stream); return (Icon)icon.Clone(); }
     internal static void DrawBread(Graphics graphics, Rectangle bounds, float opacity = 1)
     {
         if (opacity <= 0) return;

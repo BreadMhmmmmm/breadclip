@@ -87,6 +87,7 @@ internal sealed partial class PreviewEditor
         if (index is < 0 or > 3 || Busy || IsDisposed || index == _requestedSection) return;
         var request = ++_sectionRequest;
         _requestedSection = index;
+        _sectionNavigation.Select(_sectionTabs[index]);
         foreach(var edge in _sectionEdges)edge.SetMotionActive(true);
         try
         {
@@ -94,7 +95,7 @@ internal sealed partial class PreviewEditor
             if(!await _sectionMotion.WaitForExitAsync(version)||IsDisposed||request!=_sectionRequest)return;
             ApplySection(index,selectNavigation:false);
             prepare?.Invoke();_sectionContent.PerformLayout();
-            await _sectionMotion.RevealAsync(_sectionContent,version,motionStarted:()=>_sectionNavigation.Select(_sectionTabs[index]));
+            await _sectionMotion.RevealAsync(_sectionContent,version);
         }
         finally
         {

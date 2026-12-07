@@ -13,7 +13,16 @@ internal sealed partial class PreviewEditor
         _shareModes[1].AccentTint=WindowTheme.Accent;
         _shareModes[2].AccentTint=Color.FromArgb(84,181,181);
         _sectionTabs[0].AccentTint=StudioExport;
-        Apply(_tools,[Color.FromArgb(99,161,210),Color.FromArgb(121,179,223),Color.FromArgb(145,195,233),Color.FromArgb(169,210,242),Color.FromArgb(191,224,250),Color.FromArgb(212,235,252)]);
+        var videoBase = WindowTheme.Accent;
+        Apply(_tools,
+        [
+            videoBase,
+            WindowTheme.Blend(videoBase, Color.FromArgb(92, 168, 224), .28),
+            WindowTheme.Blend(videoBase, Color.FromArgb(124, 134, 246), .42),
+            WindowTheme.Blend(videoBase, Color.FromArgb(156, 132, 232), .45),
+            WindowTheme.Blend(videoBase, Color.FromArgb(118, 178, 218), .35),
+            WindowTheme.Blend(videoBase, Color.FromArgb(140, 152, 236), .30)
+        ]);
         Apply(_audioTools,[Color.FromArgb(102,166,135),Color.FromArgb(170,211,182),Color.FromArgb(190,230,205)]);
         Apply(_captionTools,[Color.FromArgb(161,126,199),Color.FromArgb(188,158,221),Color.FromArgb(214,190,240)]);
         void Apply(Control column,Color[] colors)

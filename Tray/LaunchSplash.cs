@@ -10,6 +10,12 @@ internal sealed class LaunchSplash : Form
 {
     [DllImport("dwmapi.dll")] private static extern int DwmFlush();
     [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(nint window,uint affinity);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint window, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern nint SetWindowLongPtr(nint window, int index, nint value);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+    private const int GwlExStyle = -20;
+    private const nint WsExLayered = 0x00080000;
+    private const uint SwpNoMoveNoSizeNoZOrderNoActivateFrameChanged = 0x0037;
     private readonly Action? _ready;
     private readonly Task<PreparedLaunch>? _preparedFrame;
     private readonly Func<Task>? _handoff;
@@ -22,14 +28,16 @@ internal sealed class LaunchSplash : Form
     private Point _canvasLocation;
     private UiFrameClock? _frames;
     private TransitionSurface? _surface,_app;
-    private Bitmap? _frostedBackdrop;
+    private Bitmap? _rawDesktop, _frostedBackdrop, _gpuFrostedBackdrop, _wordmarkSprite, _clipSprite;
+    private SplashGpuRenderer? _gpu;
+    private bool _gpuActive, _gpuTransitioning;
     private LaunchRevealRegions? _regions;
     private Graphics? _graphics;
     private double _growth, _transitionTime;
     private double? _revealAt;
     private bool _completed,_prepared,_closing;
     private volatile bool _skipRequested,_abortRequested;
-    internal const int IntroMilliseconds=2750,GrowthMilliseconds=750;
+    internal const int IntroMilliseconds=1340,GrowthMilliseconds=600;
     internal static double ExpansionProgress(double t)=>SplashTimeline.Expansion(t);
     internal event Action? FramePresented;
     internal event Action<Exception>? Failed;
@@ -82,7 +90,7 @@ internal sealed class LaunchSplash : Form
             // Decode the complete atlas before the animation clock starts.
             await Task.Run(LaunchArtwork.Preload);
             if(IsDisposed||_completed||_abortRequested){Abort();return;}
-            _frostedBackdrop = CaptureFrostedBackdrop(new Rectangle(_canvasLocation, Size));
+            (_rawDesktop, _frostedBackdrop, _gpuFrostedBackdrop) = CaptureFrostedBackdrop(new Rectangle(_canvasLocation, Size));
             _surface=new(Width,Height,premultipliedAlpha:true);_graphics=Graphics.FromImage(_surface.Image);
             Present();
             if(_preparedFrame is not null)
@@ -90,7 +98,7 @@ internal sealed class LaunchSplash : Form
                 await Task.WhenAny(_audio.Ready,Task.Delay(300));
                 if(IsDisposed||_completed)return;
                 Stage=SplashStage.SplashIntroduction;
-                _clock.Start();_frames=UiFrameClock.Current;_frames.Subscribe(Frame,interactive:true,highRefresh:true);
+                _clock.Start();_frames=UiFrameClock.Current;_frames.Subscribe(Frame,interactive:true);
                 var prepared=await _preparedFrame;
                 if(IsDisposed||_completed){prepared.Image?.Dispose();return;}
                 Adopt(prepared);
@@ -105,7 +113,7 @@ internal sealed class LaunchSplash : Form
                 _prepared=true;
             }
             Stage=SplashStage.SplashIntroduction;
-            _clock.Start();_frames=UiFrameClock.Current;_frames.Subscribe(Frame,interactive:true,highRefresh:true);
+            _clock.Start();_frames=UiFrameClock.Current;_frames.Subscribe(Frame,interactive:true);
             if(_prepared){if(_skipRequested)Finish();return;}
             await _startup;
             if(IsDisposed||_completed)return;
@@ -129,14 +137,16 @@ internal sealed class LaunchSplash : Form
             _regions = rw.CaptureLaunchRevealRegions(TransitionSurface.VisibleWindowBounds(rw));
     }
 
-    private static Bitmap? CaptureFrostedBackdrop(Rectangle screenBounds)
+    private static (Bitmap? Raw, Bitmap? Frosted, Bitmap? GpuFrosted) CaptureFrostedBackdrop(Rectangle screenBounds)
     {
-        if (screenBounds.Width < 2 || screenBounds.Height < 2) return null;
+        if (screenBounds.Width < 2 || screenBounds.Height < 2) return (null, null, null);
+        Bitmap? raw = null;
+        Bitmap? gpuFrosted = null;
         try
         {
             // Capture the desktop colors behind the splash once, then heavily downsample & bicubic-upsample
             // to create a creamy Apple frosted-glass backdrop (ambient colors visible, details unreadable, ~0 ms/frame).
-            using var raw = new Bitmap(screenBounds.Width, screenBounds.Height, PixelFormat.Format32bppRgb);
+            raw = new Bitmap(screenBounds.Width, screenBounds.Height, PixelFormat.Format32bppRgb);
             using (var rg = Graphics.FromImage(raw))
                 rg.CopyFromScreen(screenBounds.Location, Point.Empty, screenBounds.Size, CopyPixelOperation.SourceCopy);
 
@@ -151,25 +161,29 @@ internal sealed class LaunchSplash : Form
             }
             var midW = Math.Max(16, screenBounds.Width / 12);
             var midH = Math.Max(12, screenBounds.Height / 12);
-            using var pass2 = new Bitmap(midW, midH, PixelFormat.Format32bppRgb);
-            using (var g2 = Graphics.FromImage(pass2))
+            var veil = Color.FromArgb(WindowTheme.Light ? 155 : 172, WindowTheme.Background);
+            gpuFrosted = new Bitmap(midW, midH, PixelFormat.Format32bppPArgb);
+            using (var g2 = Graphics.FromImage(gpuFrosted))
             {
                 g2.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g2.DrawImage(pass1, new Rectangle(0, 0, midW, midH));
+                using var tint = new SolidBrush(veil);
+                g2.FillRectangle(tint, 0, 0, midW, midH);
             }
             var frosted = new Bitmap(screenBounds.Width, screenBounds.Height, PixelFormat.Format32bppPArgb);
             using (var gf = Graphics.FromImage(frosted))
             {
                 gf.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                gf.DrawImage(pass2, new Rectangle(0, 0, screenBounds.Width, screenBounds.Height));
-                // Translucent theme-aware frosted veil so ambient colors shine through softly while keeping toaster crisp.
-                var veil = Color.FromArgb(WindowTheme.Light ? 155 : 172, WindowTheme.Background);
-                using var tint = new SolidBrush(veil);
-                gf.FillRectangle(tint, 0, 0, screenBounds.Width, screenBounds.Height);
+                gf.DrawImage(gpuFrosted, new Rectangle(0, 0, screenBounds.Width, screenBounds.Height));
             }
-            return frosted;
+            return (raw, frosted, gpuFrosted);
         }
-        catch { return null; }
+        catch
+        {
+            gpuFrosted?.Dispose();
+            raw?.Dispose();
+            return (null, null, null);
+        }
     }
 
     private void Adopt(PreparedLaunch frame)
@@ -178,9 +192,19 @@ internal sealed class LaunchSplash : Form
         _intro=new(introOnScreen.X-frame.Bounds.X,introOnScreen.Y-frame.Bounds.Y,introOnScreen.Width,introOnScreen.Height);
         _appSource=frame.Source;_app=frame.Image;_app?.MakeOpaqueAlpha();_regions=frame.Regions;
         _canvasLocation=frame.Bounds.Location;
+        var oldRaw = _rawDesktop;
         var oldFrosted = _frostedBackdrop;
-        _frostedBackdrop = CaptureFrostedBackdrop(frame.Bounds);
+        var oldGpuFrosted = _gpuFrostedBackdrop;
+        (_rawDesktop, _frostedBackdrop, _gpuFrostedBackdrop) = CaptureFrostedBackdrop(frame.Bounds);
+        oldRaw?.Dispose();
         oldFrosted?.Dispose();
+        oldGpuFrosted?.Dispose();
+        var oldWordmark = _wordmarkSprite;
+        var oldClip = _clipSprite;
+        _wordmarkSprite = LaunchArtwork.CreateWordmarkSprite(_intro);
+        _clipSprite = LaunchArtwork.CreateClipSprite();
+        oldWordmark?.Dispose();
+        oldClip?.Dispose();
         var oldGraphics=_graphics;var oldSurface=_surface;
         _surface=new(frame.Bounds.Width,frame.Bounds.Height,premultipliedAlpha:true);
         _graphics=Graphics.FromImage(_surface.Image);
@@ -212,14 +236,16 @@ internal sealed class LaunchSplash : Form
             {
                 if(!_prepared)
                 {
-                    // Stage: LayoutReadiness — hold opaque splash until preloaded layout is ready.
-                    Stage=SplashStage.LayoutReadiness;
-                    Present();
+                    // Stage: LayoutReadiness — hold opaque splash until preloaded layout is ready
+                    // without redrawing the identical 2560x1440 layered bitmap every clock tick.
+                    var enteringWait = Stage != SplashStage.LayoutReadiness;
+                    Stage = SplashStage.LayoutReadiness;
+                    if (enteringWait) Present();
                     return;
                 }
                 if(_app is null){Finish();return;}
-                if(_revealAt is null){_revealAt=elapsed;_audio.Trigger(SplashCue.Reveal);}
-                _transitionTime=Math.Max(0,elapsed-_revealAt.Value);
+                if(_revealAt is null){TryEnterGpuReveal();_revealAt=_clock.Elapsed.TotalSeconds;}
+                _transitionTime=Math.Max(0,_clock.Elapsed.TotalSeconds-_revealAt.Value);
                 _growth=ExpansionProgress(Math.Min(1,_transitionTime/SplashTimeline.ExpansionDuration));
                 Stage=_transitionTime<SplashTimeline.RevealStart?SplashStage.WindowExpansion:SplashStage.ProgressiveReveal;
                 if(_transitionTime>=SplashTimeline.RevealDuration)
@@ -233,12 +259,75 @@ internal sealed class LaunchSplash : Form
         catch(Exception error) when(error is System.ComponentModel.Win32Exception or ExternalException or ArgumentException)
         {Failed?.Invoke(error);_prepared=true;Finish();}
     }
+    private void TryEnterGpuReveal()
+    {
+        if (_gpuActive || _app is null || !IsHandleCreated || Width < 400 || Height < 300) return;
+        nint oldStyle = 0;
+        var styleChanged = false;
+        try
+        {
+            oldStyle = GetWindowLongPtr(Handle, GwlExStyle);
+            if ((oldStyle & WsExLayered) != 0)
+            {
+                _gpuTransitioning = true;
+                SetWindowLongPtr(Handle, GwlExStyle, oldStyle & ~WsExLayered);
+                SetWindowPos(Handle, 0, 0, 0, 0, 0, SwpNoMoveNoSizeNoZOrderNoActivateFrameChanged);
+                styleChanged = true;
+            }
+            _wordmarkSprite ??= LaunchArtwork.CreateWordmarkSprite(_intro);
+            _clipSprite ??= LaunchArtwork.CreateClipSprite();
+            _gpu = new SplashGpuRenderer(Handle, Width, Height, _rawDesktop, _gpuFrostedBackdrop ?? _frostedBackdrop, _app, _wordmarkSprite, _clipSprite);
+            _gpuActive = true;
+        }
+        catch
+        {
+            _gpu?.Dispose();
+            _gpu = null;
+            _gpuActive = false;
+            if (styleChanged && IsHandleCreated)
+            {
+                SetWindowLongPtr(Handle, GwlExStyle, oldStyle);
+                SetWindowPos(Handle, 0, 0, 0, 0, 0, SwpNoMoveNoSizeNoZOrderNoActivateFrameChanged);
+            }
+        }
+        finally
+        {
+            _gpuTransitioning = false;
+        }
+    }
+
+    private void ExitGpuReveal()
+    {
+        if (!_gpuActive) return;
+        _gpuActive = false;
+        _gpu?.Dispose();
+        _gpu = null;
+        if (IsHandleCreated)
+        {
+            var style = GetWindowLongPtr(Handle, GwlExStyle);
+            if ((style & WsExLayered) == 0)
+            {
+                SetWindowLongPtr(Handle, GwlExStyle, style | WsExLayered);
+                SetWindowPos(Handle, 0, 0, 0, 0, 0, SwpNoMoveNoSizeNoZOrderNoActivateFrameChanged);
+            }
+        }
+    }
+
     private void Present()
     {
+        if (_gpuActive && _gpu is not null)
+        {
+            if (_gpu.Render(VisibleBox, _intro, _appSource, _regions, _growth, _transitionTime, DeviceDpi / 96f))
+            {
+                FramePresented?.Invoke();
+                return;
+            }
+            ExitGpuReveal();
+        }
         if(_surface is null||_graphics is null)return;
         Draw(_graphics);_graphics.Flush(FlushIntention.Sync);_surface.PresentLayered(Handle,_canvasLocation);FramePresented?.Invoke();
     }
-    internal Bitmap CopyPresentedFrame() => (Bitmap)_surface!.Image.Clone();
+    internal Bitmap CopyPresentedFrame() => _gpuActive ? RenderFrame() : (Bitmap)_surface!.Image.Clone();
     internal Bitmap RenderFrame()
     {var image=new Bitmap(Width,Height,PixelFormat.Format32bppPArgb);using var g=Graphics.FromImage(image);Draw(g);return image;}
     private void DrawRegion(Graphics g, Rectangle region, double startSec, double durationSec, float glidePx)
@@ -252,80 +341,145 @@ internal sealed class LaunchSplash : Form
         var srcX = _appSource.X + region.X;
         var srcY = _appSource.Y + region.Y;
         var clipState = g.Save();
-        // Clip strictly to the region's final slot so no neighboring UI bleeds or overlaps.
         g.SetClip(region, CombineMode.Intersect);
         var dest = new Rectangle(region.X, region.Y + dy, region.Width, region.Height);
         var src = new Rectangle(srcX, srcY, region.Width, region.Height);
-        _app.BlendPremultiplied(g, dest, src, alpha);
+        if (alpha >= 0.995f)
+        {
+            g.CompositingMode = CompositingMode.SourceCopy;
+            g.DrawImage(_app.Image, dest, src, GraphicsUnit.Pixel);
+            g.CompositingMode = CompositingMode.SourceOver;
+        }
+        else
+        {
+            _app.BlendPremultiplied(g, dest, src, alpha);
+        }
         g.Restore(clipState);
     }
 
     private void Draw(Graphics g)
     {
-        g.ResetTransform();g.ResetClip();g.Clear(Color.Transparent);
+        g.ResetTransform();g.ResetClip();
         g.CompositingQuality=CompositingQuality.HighSpeed;
-        var box=VisibleBox;var state=g.Save();g.SmoothingMode=SmoothingMode.AntiAlias;
-        using var shape=WindowTheme.Round(box,(float)(24*(1-_growth)+8*_growth));g.SetClip(shape,CombineMode.Intersect);
-        // Frosted-glass ambient backdrop during intro & expansion, smoothly settling to solid WindowTheme.Background
-        // as the Progressive Reveal brings in the application UI (zero visual bleed, zero abrupt color jump).
+        var box=VisibleBox;
         var canvasColor=WindowTheme.Background;
-        if(_frostedBackdrop is not null && (_revealAt is null || _transitionTime < SplashTimeline.RevealDuration - 0.02))
+        GraphicsPath? shape = null;
+        var settleWindow = SplashTimeline.FrostedSettleDuration;
+        var fullSolid = _revealAt is not null && _transitionTime >= settleWindow && _growth >= 0.985;
+        if (fullSolid)
         {
-            g.DrawImageUnscaled(_frostedBackdrop, 0, 0);
-            if(_revealAt is not null && _transitionTime >= SplashTimeline.RevealStart)
-            {
-                var settle = (float)MotionTokens.PageGlideEase(Math.Clamp((_transitionTime - SplashTimeline.RevealStart) / 0.24, 0, 1));
-                using var settleFill = new SolidBrush(Color.FromArgb((int)Math.Round(255 * settle), canvasColor));
-                g.FillRectangle(settleFill, box);
-            }
+            g.Clear(canvasColor);
         }
         else
         {
-            using var fill=new SolidBrush(canvasColor);
-            g.FillRectangle(fill,box);
+            g.Clear(Color.Transparent);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            shape = WindowTheme.Round(box, (float)(24 * (1 - _growth) + 8 * _growth));
+        }
+        var state=g.Save();
+        if (shape is not null) g.SetClip(shape,CombineMode.Intersect);
+        if (!fullSolid)
+        {
+            if(_frostedBackdrop is not null && (_revealAt is null || _transitionTime < settleWindow))
+            {
+                g.DrawImageUnscaled(_frostedBackdrop, 0, 0);
+                if(_revealAt is not null && _transitionTime >= SplashTimeline.RevealStart)
+                {
+                    var settle = (float)MotionTokens.PageGlideEase(Math.Clamp((_transitionTime - SplashTimeline.RevealStart) / settleWindow, 0, 1));
+                    using var settleFill = new SolidBrush(Color.FromArgb((int)Math.Round(255 * settle), canvasColor));
+                    g.FillRectangle(settleFill, box);
+                }
+            }
+            else
+            {
+                using var fill=new SolidBrush(canvasColor);
+                g.FillRectangle(fill,box);
+            }
         }
 
-        // Stage 1 & 2: keep the 8-bit toaster artwork centered & crisp during intro, then fade
-        // out cleanly while the frosted window expands and the preloaded UI glides in immediately.
+        // Stages 1 & 2: Signature Reveal animates centered within the intro frame, then holds
+        // briefly (150ms post-lock) before full-screen Clip-Led Stagger expansion.
         if(_revealAt is null)
         {
             LaunchArtwork.DrawContent(g,_intro,_clock.Elapsed.TotalSeconds);
         }
 
-        // Stage 3 & 4: Progressive Reveal — preloaded UI glides vertically in DURING window expansion!
-        if(_app is not null && _revealAt is not null && _transitionTime >= SplashTimeline.RevealStart)
+        // Stage 3 & 4: Clip-Led Stagger (0.5x ~1.04s cadence) — never an empty box during expansion.
+        double? clipGlideU = null;
+        if(_revealAt is not null)
         {
-            var dpi=DeviceDpi/96f;
-            g.InterpolationMode=InterpolationMode.NearestNeighbor;
-            if(_transitionTime>=SplashTimeline.RevealDuration-0.001)
+            var u = Math.Clamp(_transitionTime / SplashTimeline.RevealDuration, 0.0, 1.0);
+            clipGlideU = u;
+            var wordFade = 1f - (float)(1.0 - Math.Pow(1.0 - Math.Clamp(u / 0.25, 0.0, 1.0), 3.0));
+            if (wordFade > 0.005f) LaunchArtwork.DrawWordmarkAt(g, _intro, wordFade);
+
+            if(_app is not null && _transitionTime >= SplashTimeline.RevealStart)
             {
-                // Stage 5: Final settled 1:1 native frame before seamless handoff.
-                g.DrawImageUnscaled(_app.Image,-_appSource.X,-_appSource.Y);
-            }
-            else if(_regions is {} r)
-            {
-                // 5 choreographed disjoint groups gliding in while the frosted window expands:
-                // TitleBar -> Sidebar -> ReplayControls -> SavedClips -> Widgets & Status.
-                DrawRegion(g, r.TitleBar,       SplashTimeline.RevealStart,         0.220, 12f * dpi);
-                DrawRegion(g, r.Sidebar,        SplashTimeline.RevealStart + 0.055, 0.240, 14f * dpi);
-                DrawRegion(g, r.ReplayControls, SplashTimeline.RevealStart + 0.115, 0.260, 16f * dpi);
-                DrawRegion(g, r.SavedClips,     SplashTimeline.RevealStart + 0.175, 0.280, 18f * dpi);
-                DrawRegion(g, r.Widgets,        SplashTimeline.RevealStart + 0.235, 0.300, 18f * dpi);
-                DrawRegion(g, r.StatusBar,      SplashTimeline.RevealStart + 0.235, 0.240, 10f * dpi);
-            }
-            else
-            {
-                // Fallback when previewed without a RecorderWindow layout.
-                DrawRegion(g, CanvasBounds, SplashTimeline.RevealStart, 0.300, 14f * dpi);
+                var dpi=DeviceDpi/96f;
+                g.InterpolationMode=InterpolationMode.NearestNeighbor;
+                if(_transitionTime>=SplashTimeline.RevealDuration-0.001)
+                {
+                    g.DrawImageUnscaled(_app.Image,-_appSource.X,-_appSource.Y);
+                }
+                else if(_regions is {} r)
+                {
+                    var scale = SplashTimeline.RegionTimeScale;
+                    DrawRegion(g, r.TitleBar,       0.06 * scale, 0.36 * scale, 12f * dpi);
+                    DrawRegion(g, r.Sidebar,        0.14 * scale, 0.42 * scale, 14f * dpi);
+                    if (r.BrandClipTarget.Width > 4f && u < 0.78)
+                    {
+                        var hide = Rectangle.Ceiling(RectangleF.Inflate(r.BrandClipTarget, 2f, 6f));
+                        using var maskBg = new SolidBrush(WindowTheme.Shell);
+                        g.FillRectangle(maskBg, hide);
+                    }
+                    DrawRegion(g, r.ReplayControls, 0.26 * scale, 0.44 * scale, 16f * dpi);
+                    DrawRegion(g, r.SavedClips,     0.36 * scale, 0.46 * scale, 18f * dpi);
+                    DrawRegion(g, r.Widgets,        0.44 * scale, 0.48 * scale, 18f * dpi);
+                    DrawRegion(g, r.StatusBar,      0.44 * scale, 0.36 * scale, 10f * dpi);
+                }
+                else
+                {
+                    var scale = SplashTimeline.RegionTimeScale;
+                    DrawRegion(g, CanvasBounds, 0.06 * scale, 0.45 * scale, 14f * dpi);
+                }
             }
         }
         g.Restore(state);
-        if (_revealAt is null || _transitionTime < SplashTimeline.RevealStart + 0.12)
+
+        // Draw gliding hero bread-clip OUTSIDE VisibleBox clip so it smoothly shrinks & travels into the far top-left corner.
+        if (clipGlideU is { } glideU)
+        {
+            if (_regions is { BrandClipTarget.Width: > 4f } regions)
+            {
+                if (glideU < 0.90)
+                {
+                    var p = Math.Clamp(glideU / 0.78, 0.0, 1.0);
+                    var heroP = (float)(p < 0.5 ? 8.0 * p * p * p * p : 1.0 - Math.Pow(-2.0 * p + 2.0, 4.0) / 2.0);
+                    var srcClip = LaunchArtwork.IntroClipRect(_intro);
+                    var dstClip = regions.BrandClipTarget;
+                    var clipRect = new RectangleF(
+                        srcClip.X + (dstClip.X - srcClip.X) * heroP,
+                        srcClip.Y + (dstClip.Y - srcClip.Y) * heroP,
+                        srcClip.Width + (dstClip.Width - srcClip.Width) * heroP,
+                        srcClip.Height + (dstClip.Height - srcClip.Height) * heroP);
+                    var clipAlpha = glideU >= 0.78 ? (float)(1.0 - Math.Clamp((glideU - 0.78) / 0.12, 0.0, 1.0)) : 1f;
+                    LaunchArtwork.DrawClipInBounds(g, clipRect, clipAlpha);
+                }
+            }
+            else
+            {
+                var wordFade = 1f - (float)(1.0 - Math.Pow(1.0 - Math.Clamp(glideU / 0.25, 0.0, 1.0), 3.0));
+                if (wordFade > 0.005f)
+                    LaunchArtwork.DrawClipInBounds(g, LaunchArtwork.IntroClipRect(_intro), wordFade);
+            }
+        }
+        if (shape is not null && (_revealAt is null || _transitionTime < SplashTimeline.RevealStart + 0.12))
         {
             using var rim = new Pen(Color.FromArgb(WindowTheme.Light ? 52 : 36, Color.White), 1.1f);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.DrawPath(rim, shape);
         }
+        shape?.Dispose();
     }
     internal void CompleteImmediately()
     {
@@ -351,10 +505,19 @@ internal sealed class LaunchSplash : Form
         _closing=true;base.OnFormClosing(e);
     }
     protected override void OnPaintBackground(PaintEventArgs e){ }
-    protected override void OnPaint(PaintEventArgs e){if(_surface is not null)Draw(e.Graphics);}
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (_gpuTransitioning) return;
+        if (_gpuActive && _gpu is not null)
+        {
+            _gpu.Render(VisibleBox, _intro, _appSource, _regions, _growth, _transitionTime, DeviceDpi / 96f);
+            return;
+        }
+        if(_surface is not null)Draw(e.Graphics);
+    }
     protected override void Dispose(bool disposing)
     {
-        if(disposing){_frames?.Unsubscribe(Frame);_frames=null;_clock.Stop();_audio.Dispose();_frostedBackdrop?.Dispose();_frostedBackdrop=null;_graphics?.Dispose();_surface?.Dispose();_app?.Dispose();}
+        if(disposing){_frames?.Unsubscribe(Frame);_frames=null;_clock.Stop();_audio.Dispose();_gpu?.Dispose();_gpu=null;_wordmarkSprite?.Dispose();_wordmarkSprite=null;_clipSprite?.Dispose();_clipSprite=null;_rawDesktop?.Dispose();_rawDesktop=null;_frostedBackdrop?.Dispose();_frostedBackdrop=null;_gpuFrostedBackdrop?.Dispose();_gpuFrostedBackdrop=null;_graphics?.Dispose();_surface?.Dispose();_app?.Dispose();}
         base.Dispose(disposing);
     }
 }

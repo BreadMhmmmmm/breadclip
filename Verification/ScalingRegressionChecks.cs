@@ -494,9 +494,11 @@ internal static class ScalingRegressionChecks
         var fhdDockPct = UiScale.DockTotalHeight / 1040.0;
         var fhdTilePct = UiScale.DockTileHeight / 1040.0;
 
-        Check(Math.Abs(fhdSidebarPct - refSidebarPct) <= 0.03, $"1080p sidebar proportion drifted: {fhdSidebarPct:P1} vs {refSidebarPct:P1}");
-        Check(Math.Abs(fhdDockPct - refDockPct) <= 0.03, $"1080p dock height proportion drifted: {fhdDockPct:P1} vs {refDockPct:P1}");
-        Check(Math.Abs(fhdTilePct - refTilePct) <= 0.03, $"1080p tile height proportion drifted: {fhdTilePct:P1} vs {refTilePct:P1}");
+        Check(UiScale.Scale is >= 0.92f and <= 0.96f, $"1080p scale did not receive +25% legibility boost: {UiScale.Scale}");
+        Check(UiScale.FontScale is >= 0.94f and <= 1.00f, $"1080p font scale drifted outside expected legibility range: {UiScale.FontScale}");
+        Check(fhdSidebarPct <= 0.11, $"1080p sidebar proportion exceeded 11%: {fhdSidebarPct:P1} vs {refSidebarPct:P1}");
+        Check(fhdDockPct <= 0.36, $"1080p dock height proportion exceeded 36%: {fhdDockPct:P1} vs {refDockPct:P1}");
+        Check(fhdTilePct <= 0.25, $"1080p tile height proportion exceeded 25%: {fhdTilePct:P1} vs {refTilePct:P1}");
 
         // Sidebar button & collapse toggle must fit completely inside SidebarExpandedWidth on all resolutions/DPIs
         foreach (var (phys, dpi) in new[] { (new Size(2560, 1400), 96), (new Size(1920, 1040), 96), (new Size(1920, 1040), 120), (new Size(1600, 860), 96), (new Size(1280, 680), 96), (new Size(3840, 2100), 144) })

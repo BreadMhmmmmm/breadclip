@@ -35,4 +35,54 @@ internal static class IndicatorGeometry
         path.AddBezier(sideX + corner, height, sideX + corner / 2, height, sideX + slope * corner / 2, sideY + corner / 2, sideX, sideY); path.CloseFigure();
         using var transform = new Matrix(); transform.Translate(bounds.Left, bounds.Top); path.Transform(transform); return path;
     }
+
+    /// <summary>
+    /// Returns the border trace path used for the saving progress pulse:
+    /// full closed perimeter for Pill, and strictly the 3 exposed sides (left, bottom, right — omitting top edge) for EdgeTab.
+    /// </summary>
+    internal static (GraphicsPath Path, bool Closed) BorderTracePath(RectangleF bounds, IndicatorShape shape, IndicatorVisual visual = IndicatorVisual.Classic)
+    {
+        if (shape == IndicatorShape.Pill)
+            return (Shape(bounds, shape, visual), true);
+
+        if (visual == IndicatorVisual.Pixel)
+        {
+            var step = Math.Max(2, (float)Math.Round(bounds.Height / 7));
+            var pixelPath = new GraphicsPath();
+            pixelPath.AddLines(
+            [
+                new PointF(bounds.Left + step, bounds.Top),
+                new PointF(bounds.Left + step, bounds.Top + step),
+                new PointF(bounds.Left, bounds.Top + step),
+                new PointF(bounds.Left, bounds.Bottom - step),
+                new PointF(bounds.Left + step, bounds.Bottom - step),
+                new PointF(bounds.Left + step, bounds.Bottom),
+                new PointF(bounds.Right - step, bounds.Bottom),
+                new PointF(bounds.Right - step, bounds.Bottom - step),
+                new PointF(bounds.Right, bounds.Bottom - step),
+                new PointF(bounds.Right, bounds.Top + step),
+                new PointF(bounds.Right - step, bounds.Top + step),
+                new PointF(bounds.Right - step, bounds.Top)
+            ]);
+            return (pixelPath, false);
+        }
+
+        // Slanted EdgeTab: left slanted side -> bottom-left curve -> bottom -> bottom-right curve -> right slanted side (no top edge!)
+        var width = bounds.Width;
+        var height = bounds.Height;
+        var corner = height * (6f / 28.8f);
+        var sideY = height - corner;
+        const float slope = .18f;
+        var sideX = slope * sideY;
+        var path = new GraphicsPath();
+        path.AddLine(0, 0, sideX, sideY);
+        path.AddBezier(sideX, sideY, sideX + slope * corner / 2, sideY + corner / 2, sideX + corner / 2, height, sideX + corner, height);
+        path.AddLine(sideX + corner, height, width - sideX - corner, height);
+        path.AddBezier(width - sideX - corner, height, width - sideX - corner / 2, height, width - sideX - slope * corner / 2, sideY + corner / 2, width - sideX, sideY);
+        path.AddLine(width - sideX, sideY, width, 0);
+        using var transform = new Matrix();
+        transform.Translate(bounds.Left, bounds.Top);
+        path.Transform(transform);
+        return (path, false);
+    }
 }

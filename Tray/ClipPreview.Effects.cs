@@ -8,11 +8,11 @@ internal sealed partial class ClipPreview
 {
     private IReadOnlyList<ZoomSection> _zoomRanges=[];
     private IReadOnlyList<FilterSection> _filterRanges=[];
-    private readonly VideoColourEffect _colourEffect=new();
+    private VideoColourEffect? _colourEffect;
     private FilterColour? _lastColour;
     private bool _pickFocus;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    internal bool PickFocus{get=>_pickFocus;set{_pickFocus=value;_videoLayers.Cursor=value?System.Windows.Input.Cursors.Cross:System.Windows.Input.Cursors.Arrow;ApplyFraming(false);}}
+    internal bool PickFocus{get=>_pickFocus;set{_pickFocus=value;if(_videoLayers is not null){_videoLayers.Cursor=value?System.Windows.Input.Cursors.Cross:System.Windows.Input.Cursors.Arrow;ApplyFraming(false);}}}
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal double PreviewFrameRate{get=>_previewFrameRate;set=>_previewFrameRate=double.IsFinite(value)&&value>=1?Math.Min(240,value):30;}
     private double _previewFrameRate=30;
@@ -21,13 +21,16 @@ internal sealed partial class ClipPreview
     {_zoomRanges=zoom;_filterRanges=filters;ConfigureEdits([],speed,audio);UpdateFilter();ApplyFraming(false);}
     private void UpdateFilter()
     {
+        if(_media is null)return;
         var region=_filterRanges.FirstOrDefault(r=>Position.TotalSeconds>=r.Start&&Position.TotalSeconds<r.End);
         if(region is null||region.Filter==VideoFilter.Original||region.Strength==0){_media.Effect=null;_lastColour=null;return;}
+        _colourEffect ??= new VideoColourEffect();
         var colour=FilterColour.For(region.Filter,region.Strength);
         if(colour!=_lastColour){_colourEffect.Set(colour);_lastColour=colour;}_media.Effect=_colourEffect;
     }
     private void InitializeVideoEffects()
     {
+        if(_videoLayers is null)return;
         _videoLayers.PreviewMouseLeftButtonDown+=(_,args)=>
         {
             if(PickFocusAt(args.GetPosition(_videoLayers)))args.Handled=true;
@@ -35,7 +38,7 @@ internal sealed partial class ClipPreview
     }
     internal bool PickFocusAt(System.Windows.Point point)
     {
-        if(!PickFocus||!_ready)return false;
+        if(!PickFocus||!_ready||_videoLayers is null||_crop is null||_videoPlane is null||_viewClip is null)return false;
         var video=VideoFraming.Fit(_videoLayers.ActualWidth,_videoLayers.ActualHeight,_crop.VideoWidth,_crop.VideoHeight);
         var inverse=_videoPlane.TransformToAncestor(_videoLayers).Inverse;if(video.IsEmpty||inverse is null)return false;
         var source=inverse.Transform(point);if(!_viewClip.Rect.Contains(source))return false;

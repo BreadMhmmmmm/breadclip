@@ -10,6 +10,7 @@ internal static class HardwareCompatibilityChecks
         [
             ("Low-end Intel laptop", "Intel H264", ["Intel H264"], null),
             ("AMD integrated laptop", "AMD H264", ["AMD H264"], null),
+            ("AMD hardware URL fallback", "AMDh264Encoder", ["AMD H264", "AMDh264Encoder"], null),
             ("Older NVIDIA PC", "Software H264", [], typeof(NotSupportedException)),
             ("Mid-range AMD PC", "Software H264", ["AMD H264"], typeof(InvalidOperationException)),
             ("Modern Intel PC", "intel h264", ["Intel H264"], null),
@@ -31,5 +32,19 @@ internal static class HardwareCompatibilityChecks
             if (profile.ExpectedFailure is not null)
                 throw new InvalidDataException($"{profile.Profile} admitted an unverified encoder.");
         }
+
+        // Verify bug-report builder sanitizes user paths and constructs a valid GitHub issue URL.
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var summary = InstantReplay.Tray.BugReportBuilder.BuildSummary(
+            "0.345.0-preview",
+            $"Failed writing to {userProfile}\\Clips\\test.mp4",
+            "System.IO.IOException: Test failure",
+            "Display=DISPLAY1; FPS=60",
+            logPath: null);
+        if (!string.IsNullOrWhiteSpace(userProfile) && summary.Contains(userProfile, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("BugReportBuilder leaked user profile path.");
+        var url = InstantReplay.Tray.BugReportBuilder.BuildGitHubIssueUrl("0.345.0-preview", "Test failure", summary);
+        if (!url.StartsWith("https://github.com/BreadMhmmmmm/breadclip/issues/new?", StringComparison.Ordinal) || url.Length > 7500)
+            throw new InvalidDataException("BugReportBuilder produced an invalid or oversized GitHub issue URL.");
     }
 }

@@ -15,7 +15,7 @@ internal sealed partial class RecorderWindow
 
     internal async Task StartOnboardingTourAsync(bool required = false)
     {
-        if (IsDisposed || _editor.Busy || _onboardingTour is not null || _tourChangingPage) return;
+        if (IsDisposed || EditorBusy || _onboardingTour is not null || _tourChangingPage) return;
         await ChangeTourPageAsync(async () =>
         {
             await Navigate(_dashboard);
@@ -87,7 +87,7 @@ internal sealed partial class RecorderWindow
             PresentTour(required,
                 new(() =>
                 {
-                    var tracks = _editor.Timeline.CaptureTrackBounds(_shell!);
+                    var tracks = EnsureEditor().Timeline.CaptureTrackBounds(_shell!);
                     return Rectangle.Union(tracks["ruler"], tracks["video"]);
                 }, "Trim the video", "Drag either end of the video track to trim the clip. Move the playhead to check the cut."),
                 ToolStop(ClipToolSection.Video, "Video tools", "Crop or reframe the clip. Choose an aspect ratio or draw your own crop."),
@@ -104,7 +104,7 @@ internal sealed partial class RecorderWindow
         {
             Prepare = () =>
             {
-                _editor.SettleSection((int)section);
+                EnsureEditor().SettleSection((int)section);
                 return _inspectorHost;
             }
         };

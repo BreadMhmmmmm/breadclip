@@ -11,7 +11,7 @@ internal sealed class ThemePresetPicker : GlassPanel
     private readonly bool _compact;
     private Font? _groupFont;
     private string _groupFontFamily = "";
-    private int _groupFontDpi;
+    private float _groupFontScale, _groupDpiScale;
 
     private sealed record PresetGroup(string? Title, IReadOnlyList<ThemePreset> Presets, List<ThemePresetButton> Tiles, GlassLabel? Heading);
 
@@ -52,20 +52,28 @@ internal sealed class ThemePresetPicker : GlassPanel
     }
     internal void Set(AppearancePreferences value) { foreach (var tile in _tiles) tile.SetSelected(tile.Preset.Matches(value)); }
     internal void SetMascot(string? mascot) { foreach (var tile in _tiles) tile.SetSelected(tile.Preset.Name == mascot); }
-    private int Columns(int width) => _mascots ? Math.Clamp(width / (116 * DeviceDpi / 96), 2, 8) : _compact ? Math.Clamp(width / (100 * DeviceDpi / 96), 2, 4) : width >= 880 * DeviceDpi / 96 ? 4 : 2;
+    private int Columns(int width) => _mascots ? Math.Clamp(width / UiScale.Px(116, 86), 2, 8) : _compact ? Math.Clamp(width / UiScale.Px(100, 76), 2, 4) : width >= UiScale.Px(880, 640) ? 4 : 2;
 
-    private int TileHeight => (int)((_mascots ? 92 : _compact ? 50 : 132) * DeviceDpi / 96f);
-    private int TileGap => (_compact ? 8 : 12) * DeviceDpi / 96;
-    private int HeadingHeight => (_compact ? 18 : 22) * DeviceDpi / 96;
-    private int HeadingGap => (_compact ? 2 : 3) * DeviceDpi / 96;
-    private int GroupGap => (_compact ? 4 : 8) * DeviceDpi / 96;
+    private int TileHeight => UiScale.Px(_mascots ? 92 : _compact ? 50 : 132, _mascots ? 68 : _compact ? 38 : 96);
+    private int TileGap => UiScale.Px(_compact ? 8 : 12, _compact ? 5 : 8);
+    private int HeadingHeight => UiScale.Px(_compact ? 18 : 22, _compact ? 14 : 16);
+    private int HeadingGap => UiScale.Px(_compact ? 2 : 3, 2);
+    private int GroupGap => UiScale.Px(_compact ? 4 : 8, _compact ? 3 : 5);
 
     private void RefreshGroupFont()
     {
-        if (_mascots || (_groupFontFamily == UiFonts.StyleFamily && _groupFontDpi == DeviceDpi)) return;
-        var next = UiScale.DensityFont(9.5f, DeviceDpi / 96f, FontStyle.Bold, minPt: 8f);
-        _groupFont = next; _groupFontFamily = UiFonts.StyleFamily; _groupFontDpi = DeviceDpi;
+        if (_mascots || (_groupFontFamily == UiFonts.StyleFamily && Math.Abs(_groupFontScale - UiScale.FontScale) < 0.001f && Math.Abs(_groupDpiScale - UiScale.DpiScale) < 0.001f)) return;
+        var next = UiScale.Font(9.5f, FontStyle.Bold, minPt: 7.5f);
+        _groupFont = next; _groupFontFamily = UiFonts.StyleFamily; _groupFontScale = UiScale.FontScale; _groupDpiScale = UiScale.DpiScale;
         foreach (var group in _groups) if (group.Heading is { } heading) heading.Font = next;
+    }
+
+    internal void ApplyUiScale()
+    {
+        RefreshGroupFont();
+        foreach (var tile in _tiles) tile.Invalidate();
+        PerformLayout();
+        Invalidate();
     }
 
     public override Size GetPreferredSize(Size proposedSize)
@@ -113,7 +121,7 @@ internal sealed class ThemePresetPicker : GlassPanel
         private bool _selected, _hover;
         private readonly bool _mascotOnly, _compact;
         private Bitmap? _raster;
-        private (Size Size, int Dpi, Color Canvas, Color Surface, Color Edge, Color Text, Color Detail, bool Selected, string Typeface) _rasterKey;
+        private (Size Size, float LayoutScale, float FontScale, Color Canvas, Color Surface, Color Edge, Color Text, Color Detail, bool Selected, string Typeface) _rasterKey;
         internal ThemePresetButton(ThemePreset preset, bool mascotOnly, bool compact)
         {
             _mascotOnly = mascotOnly; _compact = compact;
@@ -127,7 +135,7 @@ internal sealed class ThemePresetPicker : GlassPanel
         {
             if (Width < 24 || Height < 24) return;
             var hue = _selected || Focused ? WindowTheme.AccentSelected : _hover ? WindowTheme.BorderHover : WindowTheme.Border;
-            var key = (Size, DeviceDpi, BackColor, WindowTheme.Surface, hue, WindowTheme.Text, WindowTheme.Secondary, _selected, UiFonts.StyleFamily);
+            var key = (Size, UiScale.LayoutScale, UiScale.FontScale, BackColor, WindowTheme.Surface, hue, WindowTheme.Text, WindowTheme.Secondary, _selected, UiFonts.StyleFamily);
             if (_raster is null || _rasterKey != key)
             {
                 _raster?.Dispose();
@@ -141,33 +149,48 @@ internal sealed class ThemePresetPicker : GlassPanel
         }
         private void PaintTile(Graphics g, Color hue)
         {
-            WindowTheme.PaintCanvas(g, this, BackColor); g.SmoothingMode = SmoothingMode.AntiAlias; var scale = DeviceDpi / 96f;
-            var bounds = new Rectangle(1, 1, Width - 3, Height - 3); using var shape = WindowTheme.Round(bounds, 10);
+            WindowTheme.PaintCanvas(g, this, BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
+            var labelFont = UiScale.Font(10f, minPt: 7.5f);
+            var detailFont = UiScale.Font(9.5f, minPt: 7f);
+            var bounds = new Rectangle(1, 1, Width - 3, Height - 3); using var shape = WindowTheme.Round(bounds, UiScale.Radius(10));
             using var fill = new SolidBrush(WindowTheme.Surface); using var edge = new Pen(hue, _selected ? 2 : 1);
             g.FillPath(fill, shape); g.DrawPath(edge, shape);
             if (_mascotOnly)
             {
-                var side = (int)(54 * scale);
-                AppBrand.DrawQualityBread(g, new Rectangle((Width - side) / 2, (int)(7 * scale), side, side),
+                var side = UiScale.Px(54, 38);
+                AppBrand.DrawQualityBread(g, new Rectangle((Width - side) / 2, UiScale.Px(7, 4), side, side),
                     InstantReplay.Poc.Encoding.RecordingQuality.Qhd, Preset.Name);
-                WindowTheme.DrawText(g, Preset.Name, Font, new Rectangle(4, (int)(62 * scale), Width - 8, (int)(23 * scale)),
+                WindowTheme.DrawText(g, Preset.Name, labelFont, new Rectangle(4, UiScale.Px(62, 44), Width - 8, UiScale.Px(23, 17)),
                     WindowTheme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
                 return;
             }
-            var demo = new Rectangle(10, _compact ? 4 : 10, Width - 20, (int)((_compact ? 19 : 62) * scale)); var bg = AppearancePreferences.Colour(Preset.Background); var accent = Preset.Name=="Breadify"?Color.FromArgb(72,209,122):AppearancePreferences.Colour(Preset.Accent);
+            var pad = UiScale.Px(10, 7);
+            var demo = new Rectangle(pad, _compact ? UiScale.Px(4, 3) : pad, Width - pad * 2, UiScale.Px(_compact ? 19 : 62, _compact ? 14 : 44));
+            var bg = AppearancePreferences.Colour(Preset.Background); var accent = Preset.Name=="Breadify"?Color.FromArgb(72,209,122):AppearancePreferences.Colour(Preset.Accent);
             using var canvas = new SolidBrush(bg); using var panel = new SolidBrush(Preset.Theme == AppTheme.Light ? Color.FromArgb(255, 254, 251) : WindowTheme.Blend(bg, Color.White, .08));
-            using var tint = new SolidBrush(Color.FromArgb(75, accent)); using var ink = new SolidBrush(accent); using var round = WindowTheme.Round(demo, 6); g.FillPath(canvas, round);
-            g.FillRectangle(tint, demo.X + 5, demo.Y + 5, demo.Width / 7, demo.Height - 10);
-            var left = demo.X + demo.Width / 5; var top = demo.Y + 7;
-            g.FillRectangle(panel, left, top, demo.Width * .48f, demo.Height - 14); g.FillRectangle(panel, left + demo.Width * .51f, top, demo.Width * .23f, demo.Height - 14);
-            g.FillRectangle(ink, left + 6, top + 6, Math.Max(3, demo.Width * .18f), 4);
-            var mascotSize = Math.Min(demo.Height - 8, Math.Max(18, demo.Width / 3));
-            AppBrand.DrawQualityBread(g, new Rectangle(demo.Right - mascotSize - 5, demo.Top + (demo.Height - mascotSize) / 2, mascotSize, mascotSize),
+            using var tint = new SolidBrush(Color.FromArgb(75, accent)); using var ink = new SolidBrush(accent); using var round = WindowTheme.Round(demo, UiScale.Radius(6)); g.FillPath(canvas, round);
+            var sbInset = UiScale.Px(5, 3);
+            g.FillRectangle(tint, demo.X + sbInset, demo.Y + sbInset, demo.Width / 7, demo.Height - sbInset * 2);
+            var left = demo.X + demo.Width / 5; var top = demo.Y + UiScale.Px(7, 4);
+            g.FillRectangle(panel, left, top, demo.Width * .48f, demo.Height - UiScale.Px(14, 8)); g.FillRectangle(panel, left + demo.Width * .51f, top, demo.Width * .23f, demo.Height - UiScale.Px(14, 8));
+            g.FillRectangle(ink, left + UiScale.Px(6, 4), top + UiScale.Px(6, 4), Math.Max(3, demo.Width * .18f), Math.Max(2, UiScale.Px(4, 3)));
+            var mascotSize = Math.Min(demo.Height - UiScale.Px(8, 4), Math.Max(UiScale.Px(18, 14), demo.Width / 3));
+            AppBrand.DrawQualityBread(g, new Rectangle(demo.Right - mascotSize - UiScale.Px(5, 3), demo.Top + (demo.Height - mascotSize) / 2, mascotSize, mascotSize),
                 InstantReplay.Poc.Encoding.RecordingQuality.Qhd, Preset.Name);
-            var nameBounds = new Rectangle(12, demo.Bottom + (_compact ? 0 : 7), Width - (_compact && _selected ? 40 : 24), (int)((_compact ? 20 : 22) * scale));
-            WindowTheme.DrawText(g, Preset.Name, Font, nameBounds, WindowTheme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            if (_compact && _selected) AppIcons.Draw(g, "\uE73E", new Rectangle(Width - 23, nameBounds.Top + (nameBounds.Height - 13) / 2, 13, 13), WindowTheme.Accent);
-            if (!_compact) WindowTheme.DrawText(g, Preset.Detail, Font, new Rectangle(12, demo.Bottom + (int)(27 * scale), Width - 24, (int)(22 * scale)), WindowTheme.Secondary, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            var textX = UiScale.Px(12, 8);
+            var nameBounds = new Rectangle(textX, demo.Bottom + (_compact ? 0 : UiScale.Px(7, 4)), Width - (_compact && _selected ? UiScale.Px(40, 30) : textX * 2), UiScale.Px(_compact ? 20 : 22, _compact ? 15 : 17));
+            WindowTheme.DrawText(g, Preset.Name, labelFont, nameBounds, WindowTheme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            if (_compact && _selected)
+            {
+                var check = UiScale.Px(13, 10);
+                AppIcons.Draw(g, "\uE73E", new Rectangle(Width - UiScale.Px(23, 17), nameBounds.Top + (nameBounds.Height - check) / 2, check, check), WindowTheme.Accent);
+            }
+            if (!_compact) WindowTheme.DrawText(g, Preset.Detail, detailFont, new Rectangle(textX, demo.Bottom + UiScale.Px(27, 19), Width - textX * 2, UiScale.Px(22, 16)), WindowTheme.Secondary, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            if (!Visible) { _raster?.Dispose(); _raster = null; }
+            base.OnVisibleChanged(e);
         }
         protected override void Dispose(bool disposing)
         {
@@ -193,11 +216,12 @@ internal sealed class HomeLayoutDiagram : Control
     internal void Set(AppearancePreferences value) { _value = value; if (_dragging is null) { _preview = value; Arrange(false); } }
     internal void SelectWidget(HomeWidget widget) { _selected = widget; Invalidate(); }
     internal void SetCompact(bool compact) { _compact = compact; Arrange(true); }
-    public override Size GetPreferredSize(Size proposedSize) => new(Math.Max(320, proposedSize.Width), 330 * DeviceDpi / 96);
+    public override Size GetPreferredSize(Size proposedSize) => new(Math.Max(UiScale.Px(320, 240), proposedSize.Width), UiScale.Px(330, 230));
     private Dictionary<HomeWidget, RectangleF> Boxes(AppearancePreferences preferences)
     {
         var width = _compact ? 820 : 1440; var plan = HomeLayoutPlan.Build(preferences.Home, width, _compact ? 980 : 750);
-        var viewport = new Rectangle(18, 38, Math.Max(1, Width - 36), Math.Max(1, Height - 56));
+        var marginX = UiScale.Px(18, 12); var top = UiScale.Px(38, 26); var bottom = UiScale.Px(18, 12);
+        var viewport = new Rectangle(marginX, top, Math.Max(1, Width - marginX * 2), Math.Max(1, Height - top - bottom));
         return plan.Cards.ToDictionary(pair => pair.Key, pair => new RectangleF(viewport.X + pair.Value.X * viewport.Width / (float)width,
             viewport.Y + pair.Value.Y * viewport.Height / (float)Math.Max(1, plan.Height), pair.Value.Width * viewport.Width / (float)width, pair.Value.Height * viewport.Height / (float)Math.Max(1, plan.Height)));
     }
@@ -212,8 +236,8 @@ internal sealed class HomeLayoutDiagram : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; WindowTheme.PaintCanvas(g, this, BackColor);
-        using var frame = WindowTheme.Round(new Rectangle(1, 1, Width - 3, Height - 3), 12); using var fill = new SolidBrush(WindowTheme.Input); using var border = new Pen(WindowTheme.Border); g.FillPath(fill, frame); g.DrawPath(border, frame);
-        WindowTheme.DrawText(g, "HOME  /  " + (_compact ? "Compact preview" : "Desktop preview"), Font, new Rectangle(18, 8, Width - 36, 24), WindowTheme.Secondary, TextFormatFlags.VerticalCenter);
+        using var frame = WindowTheme.Round(new Rectangle(1, 1, Width - 3, Height - 3), UiScale.Radius(12)); using var fill = new SolidBrush(WindowTheme.Input); using var border = new Pen(WindowTheme.Border); g.FillPath(fill, frame); g.DrawPath(border, frame);
+        WindowTheme.DrawText(g, "HOME  /  " + (_compact ? "Compact preview" : "Desktop preview"), Font, new Rectangle(UiScale.Px(18, 12), UiScale.Px(8, 5), Width - UiScale.Px(36, 24), UiScale.Px(24, 17)), WindowTheme.Secondary, TextFormatFlags.VerticalCenter);
         foreach (var pair in _drawn)
         {
             var box = pair.Value; if (box.Width < 1 || box.Height < 1) continue;
