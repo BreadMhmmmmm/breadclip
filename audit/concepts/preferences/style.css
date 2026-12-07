@@ -1,0 +1,103 @@
+/* Builds on ../editor/style.css so the pages share one set of controls. */
+main{grid-template-rows:56px minmax(0,1fr) auto;padding:0 0 0 20px}
+header{padding-right:20px}
+header h1{margin:0;font-size:21px}
+nav button{width:36px;height:36px;display:grid;place-items:center;border-radius:8px;color:var(--sec)}
+nav button:hover{background:var(--raised)}
+nav button.on{background:var(--sel);color:var(--accent)}
+#page{min-height:0;min-width:0;display:grid}
+.scroll{overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-color:var(--mute) transparent;padding:0 20px 24px 0}
+select{height:30px;background:var(--input);border:1px solid var(--line);border-radius:6px;padding:0 7px;min-width:0;max-width:100%}
+input[type=text],input[type=search]{height:30px;background:var(--input);border:1px solid var(--line);border-radius:6px;padding:0 10px}
+input[type=color]{width:44px;height:28px;padding:2px;background:var(--input);border:1px solid var(--line);border-radius:6px}
+.b.pri{background:var(--accent);color:var(--on)}
+
+/* One setting: text on the left, control on the right */
+.r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:center;min-height:46px;padding:7px 0;border-bottom:1px solid var(--line)}
+.r:last-child{border:0}
+.r p{margin:1px 0 0;color:var(--mute);font-size:12px}
+.r .ctl{display:flex;gap:8px;align-items:center;justify-content:flex-end;min-width:0}
+.r.wide{grid-template-columns:minmax(0,1fr)}
+.r.wide .ctl{justify-content:flex-start;flex-wrap:wrap}
+.r .sl{width:260px;margin:0}
+.r .seg{margin:0}
+.r .seg button{padding:0 12px;white-space:nowrap}
+.r .tg{width:auto}
+.path{color:var(--sec);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+h2.gt{font-size:15px;margin:22px 0 4px;display:flex;align-items:center;gap:10px}
+h2.gt .b{margin-left:auto;font-size:12px;font-weight:400;height:26px;color:var(--sec)}
+h2.gt:first-child{margin-top:4px}
+
+/* Galleries */
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--tw,118px),1fr));gap:8px;width:100%}
+.gal button{border-radius:8px;padding:6px;background:var(--input);font-size:12px;color:var(--sec);min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gal button:hover{background:var(--raised)}
+.gal button.on{box-shadow:inset 0 0 0 2px var(--accent);color:var(--text)}
+.sw{display:grid;grid-template-columns:22% 1fr;height:46px;border-radius:5px;margin-bottom:5px;overflow:hidden}
+.sw u{display:block;width:45%;height:4px;border-radius:2px;margin:9px 8px}
+.ind{display:inline-flex;align-items:center;gap:8px;height:20px;width:84px;padding:0 9px;border-radius:0 0 7px 7px;margin-bottom:5px}
+.ind.Pill{border-radius:10px}
+.gal .ind{display:flex;width:auto;margin:0 2px 5px}
+.ind b{width:5px;height:5px;border-radius:3px;flex:none}
+.ind svg{flex:1;height:10px;min-width:0}
+.dots{display:flex;justify-content:center;margin:2px 0 6px}
+.dots b{width:18px;height:18px;border-radius:9px;margin-left:-5px;border:1px solid #8886}
+.pet{width:56px;height:56px;background-image:url(pets.png);background-size:auto 56px;margin:0 auto;image-rendering:pixelated}
+
+/* Live preview */
+.pv{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:linear-gradient(#3a3d68,#a77a9c 70%,#302f52 71%);aspect-ratio:16/10;min-height:0}
+.pv .win{position:absolute;inset:17% 8% 12%;border-radius:7px;display:grid;grid-template-columns:18% 1fr;overflow:hidden;font-size:11px;box-shadow:0 6px 18px #0006}
+.pv .win>div:last-child{padding:10px 12px;display:grid;grid-template:auto 1fr/1.8fr 1fr;gap:7px}
+.pv .win h3{grid-column:1/3;margin:0;font-size:13px}
+.pv .card{border-radius:5px}
+.pv .card i{display:block;height:5px;width:50%;border-radius:3px;margin:9px}
+.pv .ind{position:absolute;top:0;left:50%;margin:0;transform-origin:top center}
+.pv .pet{position:absolute;right:3%;bottom:1%}
+.pv.off .pet{display:none}
+
+/* Home diagram */
+.home{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:100%;max-width:520px}
+.home button{height:44px;border-radius:6px;background:var(--input);border:1px solid var(--line);font-size:12px}
+.home button.big{grid-column:1/4}
+.home button.on{border-color:var(--accent)}
+.home button.hid{opacity:.45;text-decoration:line-through}
+.compact .home{max-width:260px}
+
+/* Pending capture changes */
+#apply{display:flex;align-items:center;gap:10px;padding:10px 20px 10px 0;border-top:1px solid var(--line)}
+#apply:empty{display:none}
+
+/* A: structured */
+.A #page{grid-template-columns:184px minmax(0,1fr);gap:24px}
+.A .cats{padding-top:4px}
+.A .cats button{display:flex;gap:10px;align-items:center;width:100%;height:36px;padding:0 10px;border-radius:7px;color:var(--sec);text-align:left}
+.A .cats button:hover{background:var(--raised)}
+.A .cats button.on{background:var(--sel);color:var(--text)}
+.A .cats button.on i{color:var(--accent)}
+.A .scroll>div{max-width:860px}
+.A.custom #page{grid-template-columns:184px minmax(0,1fr) minmax(300px,30%)}
+.A.custom .side{padding:4px 20px 0 0}
+@media(max-width:1180px){.A.custom #page{grid-template:150px minmax(0,1fr)/150px minmax(0,1fr);gap:12px 16px}.A.custom .cats{grid-row:1/3}.A.custom .side{grid-area:1/2;display:flex;justify-content:center;padding-right:20px}.A.custom .side .pv{height:150px}.A.custom .side p{display:none}.A.custom .scroll{grid-area:2/2}.A:not(.custom) #page{grid-template-columns:150px minmax(0,1fr)}}
+
+/* B: modular */
+.B .cards{columns:3 400px;column-gap:14px}
+.B .card0{break-inside:avoid;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 16px 6px;margin-bottom:14px}
+.B .card0 h2.gt{margin:0 0 4px}
+.B .r .sl{width:210px}
+.B .card0 .r.auto{grid-template-columns:minmax(0,1fr)}
+.B .card0 .r.auto .ctl{justify-content:flex-start;flex-wrap:wrap}
+
+/* C: unified */
+.C header input{width:min(340px,30vw)}
+.C .jump{display:flex;gap:4px;padding:0 20px 10px 0;flex-wrap:wrap}
+.C .jump button{height:28px;padding:0 11px;border-radius:6px;color:var(--sec)}
+.C .jump button:hover{background:var(--raised)}
+.C .jump button.on{background:var(--sel);color:var(--text)}
+.C #page{grid-template-rows:auto minmax(0,1fr)}
+.C #page .scroll{padding:0 20px 24px 0}
+.C .sec{display:grid;grid-template-columns:210px minmax(0,760px);gap:28px;border-top:1px solid var(--line);padding:16px 0}
+.C .sec h2.gt{margin:8px 0 4px;display:block}
+.C .sec h2.gt .b{margin:10px 0 0;display:flex;padding:0 8px;width:max-content}
+.C .sec .pv{margin-bottom:10px;max-width:420px}
+.C .sec>div:first-child p{color:var(--mute);margin:0;font-size:12px}
+@media(max-width:1100px){.C .sec{grid-template-columns:minmax(0,1fr);gap:4px}}

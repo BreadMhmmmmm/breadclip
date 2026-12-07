@@ -1,0 +1,232 @@
+[
+ {
+  "c": "A",
+  "p": "settings",
+  "w": 1920,
+  "h": 1032,
+  "visible": 942,
+  "content": 942,
+  "clipped": [],
+  "name": "A_settings_1920x1032"
+ },
+ {
+  "c": "A",
+  "p": "settings",
+  "w": 1366,
+  "h": 720,
+  "visible": 630,
+  "content": 630,
+  "clipped": [],
+  "name": "A_settings_1366x720"
+ },
+ {
+  "c": "A",
+  "p": "settings",
+  "w": 960,
+  "h": 1032,
+  "visible": 942,
+  "content": 942,
+  "clipped": [],
+  "name": "A_settings_960x1032"
+ },
+ {
+  "c": "A",
+  "p": "custom",
+  "w": 1920,
+  "h": 1032,
+  "visible": 942,
+  "content": 942,
+  "clipped": [],
+  "name": "A_custom_1920x1032"
+ },
+ {
+  "c": "A",
+  "p": "custom",
+  "w": 1366,
+  "h": 720,
+  "visible": 630,
+  "content": 630,
+  "clipped": [],
+  "name": "A_custom_1366x720"
+ },
+ {
+  "c": "A",
+  "p": "custom",
+  "w": 960,
+  "h": 1032,
+  "visible": 780,
+  "content": 780,
+  "clipped": [],
+  "name": "A_custom_960x1032"
+ },
+ {
+  "c": "B",
+  "p": "settings",
+  "w": 1920,
+  "h": 1032,
+  "visible": 942,
+  "content": 942,
+  "clipped": [],
+  "name": "B_settings_1920x1032"
+ },
+ {
+  "c": "B",
+  "p": "settings",
+  "w": 1366,
+  "h": 720,
+  "visible": 630,
+  "content": 631,
+  "clipped": [],
+  "name": "B_settings_1366x720"
+ },
+ {
+  "c": "B",
+  "p": "settings",
+  "w": 960,
+  "h": 1032,
+  "visible": 942,
+  "content": 942,
+  "clipped": [],
+  "name": "B_settings_960x1032"
+ },
+ {
+  "c": "B",
+  "p": "custom",
+  "w": 1920,
+  "h": 1032,
+  "visible": 942,
+  "content": 1492,
+  "clipped": [],
+  "name": "B_custom_1920x1032"
+ },
+ {
+  "c": "B",
+  "p": "custom",
+  "w": 1366,
+  "h": 720,
+  "visible": 630,
+  "content": 1492,
+  "clipped": [],
+  "name": "B_custom_1366x720"
+ },
+ {
+  "c": "B",
+  "p": "custom",
+  "w": 960,
+  "h": 1032,
+  "visible": 942,
+  "content": 2165,
+  "clipped": [],
+  "name": "B_custom_960x1032"
+ },
+ {
+  "c": "C",
+  "p": "settings",
+  "w": 1920,
+  "h": 1032,
+  "visible": 904,
+  "content": 4780,
+  "clipped": [],
+  "name": "C_settings_1920x1032"
+ },
+ {
+  "c": "C",
+  "p": "settings",
+  "w": 1366,
+  "h": 720,
+  "visible": 592,
+  "content": 4780,
+  "clipped": [],
+  "name": "C_settings_1366x720"
+ },
+ {
+  "c": "C",
+  "p": "settings",
+  "w": 960,
+  "h": 1032,
+  "visible": 872,
+  "content": 5462,
+  "clipped": [],
+  "name": "C_settings_960x1032"
+ },
+ {
+  "c": "C",
+  "p": "custom",
+  "w": 1920,
+  "h": 1032,
+  "visible": 904,
+  "content": 4780,
+  "clipped": [],
+  "name": "C_custom_1920x1032"
+ },
+ {
+  "c": "C",
+  "p": "custom",
+  "w": 1366,
+  "h": 720,
+  "visible": 592,
+  "content": 4780,
+  "clipped": [],
+  "name": "C_custom_1366x720"
+ },
+ {
+  "c": "C",
+  "p": "custom",
+  "w": 960,
+  "h": 1032,
+  "visible": 872,
+  "content": 5462,
+  "clipped": [],
+  "name": "C_custom_960x1032"
+ },
+ {
+  "c": "A",
+  "p": "custom",
+  "w": 1920,
+  "h": 1032,
+  "visible": 942,
+  "content": 942,
+  "clipped": [],
+  "name": "A_custom_indicator_1920x1032"
+ },
+ {
+  "c": "A",
+  "p": "custom",
+  "w": 1920,
+  "h": 1032,
+  "visible": 942,
+  "content": 942,
+  "clipped": [],
+  "name": "A_custom_pet_1920x1032_Tidal"
+ },
+ {
+  "c": "A",
+  "p": "settings",
+  "w": 1920,
+  "h": 1032,
+  "visible": 942,
+  "content": 942,
+  "clipped": [],
+  "name": "A_settings_audio_1920x1032_Daylight"
+ },
+ {
+  "c": "B",
+  "p": "custom",
+  "w": 1920,
+  "h": 1032,
+  "visible": 942,
+  "content": 1492,
+  "clipped": [],
+  "name": "B_custom_1920x1032_Daylight"
+ },
+ {
+  "c": "C",
+  "p": "custom",
+  "w": 1920,
+  "h": 1032,
+  "visible": 904,
+  "content": 4780,
+  "clipped": [],
+  "name": "C_custom_1920x1032_Daylight"
+ }
+]

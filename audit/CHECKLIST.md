@@ -9,8 +9,8 @@ Status: `[x]` done with evidence, `[~]` partly done, `[ ]` not started, `[!]` bl
 - [x] P1 and log/thumbnail fixes (`41ede35`)
 - [x] First layout, icon and wording fixes (BC-004 to BC-015)
 - [x] Editing pane concepts rendered and compared. **Waiting for the user to choose; do not implement before then**
-- [ ] Settings concepts (3)
-- [ ] Customisation concepts (3)
+- [x] Settings concepts (3) rendered and compared. **Waiting for the user to choose**
+- [x] Customisation concepts (3) rendered and compared. **Waiting for the user to choose**
 - [ ] Functional inventory: every control, keyboard path, restart persistence
 - [~] Performance: one 30 s live sample only. Packaged start-up, idle, recording, long-run memory and frame times outstanding
 - [ ] Motion: rapid and interrupted use, reduced motion, token/document mismatch (BC-018)

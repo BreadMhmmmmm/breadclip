@@ -28,8 +28,21 @@ Preview size is the same because window height limits it in every layout. Hiding
 
 Interaction checks: 45 of 45 passed for each concept at 1920x1032 and 1366x720 (`concepts/editor/render.py`). Sizes are in `measurements.json`.
 
-## Settings
-Not started.
+## Settings and Customisation (choose one for each)
 
-## Customisation
-Not started.
+Open `concepts/preferences/index.html?c=A&p=settings`, changing `c` to A, B or C and `p` to `settings` or `custom`. Themes, indicator styles, palettes, fonts and pet images come from the app. Folder pickers, shortcut capture, sound playback, font changes, the Run pose, layout presets and dragging the indicator are placeholders.
+
+**Problems today:** large tabs and cards hold few settings. Quality and frame rate use nine large tiles. Pages mix settings with long explanations. Customisation changes are often made out of sight of their preview, and there is only one reset for everything.
+
+**All three:** keep every setting. Each setting is one row with its control on the right. Apply appears only when a capture or audio change is waiting. Each customisation group gets its own Reset, alongside Reset customisation.
+
+| | A: Structured | B: Modular | C: Unified |
+|---|---|---|---|
+| Idea | Category list, one page at a time | All groups as cards on one page | Settings and Customisation merged, with search |
+| Settings at 1366x720 | 4 short pages, no scrolling on the first | Everything on one page, 1 px over | One long page |
+| Customisation at 1366x720 | 6 pages; preview always visible | 1492 px of content in 630 px; preview scrolls away | Part of the same long page; preview repeats |
+| Main weakness | Settings looks empty on large screens | Customisation is crowded | About 4700 px long; changes app navigation |
+
+**Recommendation: B for Settings, A for Customisation.** Settings is small enough to see all at once. Customisation is larger, and its preview needs to stay in view while you change things. They share the same rows and controls, so they still look related.
+
+Checks: 73 (A and B) and 74 (C) passed at 1920x1032, 1366x720 and 960x1032 (`concepts/preferences/render.py`). They cover access to every setting, clipping, Apply, Discard, resets and search.
