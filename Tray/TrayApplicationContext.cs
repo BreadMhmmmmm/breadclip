@@ -604,7 +604,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         try { discord = ProcessLoopback.FindDiscord(); }
         catch (Exception error) { _log.Error("discord_process_lookup_failed", error); Notify("Cannot connect Discord audio", error.Message, ToolTipIcon.Error); return false; }
         if (_session?.Display == display && _session.GameWindow==window && _session.FrameRate == frameRate && _session.Quality == preset && _captureMicrophone == microphone && _microphoneDeviceId == input &&
-            (!microphone || _session.CapturesMicrophone) && _session.DiscordProcessId == discord && (window!=0 || RecordingSessions.Select(session => session.Display.Name).SequenceEqual(targets.Select(target => target.Name))))
+            (!microphone || _session.CapturesMicrophone || _session.MicrophoneInterruption is not null) && _session.DiscordProcessId == discord && (window!=0 || RecordingSessions.Select(session => session.Display.Name).SequenceEqual(targets.Select(target => target.Name))))
         {
             _audioMix = mix;
             foreach (var session in RecordingSessions) session.SetAudioMix(mix);
@@ -679,9 +679,9 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
                 clips = _clipsDirectory, systemAudio = session.CapturesAudio, microphone = session.CapturesMicrophone,
                 microphoneDevice = session.MicrophoneDevice, discord = session.CapturesDiscord, discordProcessId = discord, audioMix = mix, frameRate, quality = preset.ToString(), edgeTab = useEdgeTab });
             if (microphone && !session.CapturesMicrophone)
-                Notify("Microphone not recording", session.MicrophoneError ?? "Check your Windows default input and microphone access, then apply recording settings to retry.", ToolTipIcon.Warning);
+                Notify("Microphone not recording", session.MicrophoneError ?? "Check your Windows default input and microphone access, then turn recording off and on to retry.", ToolTipIcon.Warning);
             if (!session.CapturesAudio)
-                Notify("Game sound not recording", "Video is recording without sound. Check your Windows output device, then apply recording settings to retry.", ToolTipIcon.Warning);
+                Notify("Game sound not recording", "Video is recording without sound. Check your Windows output device, then turn recording off and on to retry.", ToolTipIcon.Warning);
             _failureWatch = new CancellationTokenSource();
             var failureToken = _failureWatch.Token;
             _failureTask = Task.WhenAll(WatchFailureAsync(session, failureToken), WatchMicrophoneAsync(session, failureToken), WatchPlaybackAsync(session, failureToken));
@@ -778,6 +778,14 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         LastErrorDetails = null;
     }
 
+    // A headset can drop as two devices. Keep the one that is still missing.
+    private void ClearDeviceError(RollingSession session, Exception? returned)
+    {
+        if (returned is null || LastErrorDetails != returned.ToString()) return;
+        ClearError();
+        if ((session.MicrophoneInterruption ?? session.PlaybackInterruption) is { } missing) RecordError(missing);
+    }
+
     internal string BuildDiagnosticReport()
     {
         var version = BugReportBuilder.CurrentVersion();
@@ -820,7 +828,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
                     }
                     else
                     {
-                        ClearError();
+                        ClearDeviceError(session, reported);
                         Notify("Microphone reconnected", $"Recording {session.MicrophoneDevice} again.", ToolTipIcon.Info);
                     }
                     reported = interruption;
@@ -836,7 +844,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
             RecordError(error);
             _log.Error("tray_microphone_interrupted", error);
             UpdateMenuState();
-            Notify("Microphone not recording", "Video is still recording. Check your microphone and apply your recording settings to retry.", ToolTipIcon.Warning);
+            Notify("Microphone not recording", "Video is still recording. Check your microphone, then turn recording off and on to retry.", ToolTipIcon.Warning);
         }
     }
     private async Task WatchPlaybackAsync(RollingSession session, CancellationToken cancel)
@@ -857,7 +865,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
                     }
                     else
                     {
-                        ClearError();
+                        ClearDeviceError(session, reported);
                         Notify("Game sound reconnected", $"Recording {session.PlaybackDevice} again.", ToolTipIcon.Info);
                     }
                     reported = interruption;

@@ -79,6 +79,7 @@ internal sealed partial class RecorderWindow
         return (capture, Differs(_gameVolume.Value, _context.AudioMix.Gameplay) || Differs(_micVolume.Value, _context.AudioMix.Microphone) || Differs(_discordVolume.Value, _context.AudioMix.Discord));
     }
 
+    private bool? _settingsPendingShown;
     private void UpdateSettingsPending()
     {
         if (_settingsApplyBar is not { } bar || _settingsApplyNote is not { } note || IsDisposed) return;
@@ -88,7 +89,9 @@ internal sealed partial class RecorderWindow
             note.Text = capture ? "Applying clears replay history you haven't saved. Saved clips are kept." : "New levels apply to the next clip you save.";
             _discard.Enabled = _canConfigure;
         }
-        if (bar.Visible != (capture || levels) || !bar.IsHandleCreated) bar.Visible = capture || levels;
+        // Visible reads false while the page is hidden, so it cannot tell whether this is a change.
+        if (_settingsPendingShown == (capture || levels) && bar.IsHandleCreated) return;
+        bar.Visible = capture || levels; _settingsPendingShown = capture || levels;
     }
 
     internal void UpdateLiveProfileSummary()
@@ -136,7 +139,7 @@ internal sealed partial class RecorderWindow
         section.Row(new("My microphone", "", AudioLevel(_micVolume), 270));
         var level = AudioLevel(_discordVolume); level.Dock = DockStyle.Top; level.Margin = Padding.Empty; level.AutoSize = true;
         _connectDiscord.Anchor = AnchorStyles.Right; _connectDiscord.Margin = Padding.Empty;
-        _connectDiscord.Click += async (_, _) => await ApplyPageSettingsAsync();
+        _connectDiscord.Click += async (_, _) => await ConnectDiscordAsync();
         var host = new GlassLayout { Name = "DiscordLevel", ColumnCount = 1, RowCount = 2 };
         host.ColumnStyles.Add(new(SizeType.Percent, 100)); host.RowStyles.Add(new(SizeType.AutoSize)); host.RowStyles.Add(new(SizeType.AutoSize));
         host.Controls.Add(level, 0, 0); host.Controls.Add(_connectDiscord, 0, 1);
@@ -155,13 +158,22 @@ internal sealed partial class RecorderWindow
         return section;
     }
 
+    private bool _discordMissing;
+    private async Task ConnectDiscordAsync()
+    {
+        // Without Discord, applying would find nothing new and say nothing.
+        try { _discordMissing = ProcessLoopback.FindDiscord() is null; }
+        catch (Exception error) when (error is not OutOfMemoryException) { _discordMissing = false; } // Applying reports the lookup error.
+        UpdateDiscordRow();
+        if (!_discordMissing) await ApplyPageSettingsAsync();
+    }
     // Discord is found when recording starts, so connecting later restarts capture.
     private void UpdateDiscordRow()
     {
         if (_discordRow is not { } row) return;
         var waiting = _context.IsRecording && !_context.DiscordConnected;
         row.Description = _context.DiscordConnected ? "Recorded separately. Adjust individual voices in Discord."
-            : waiting ? "Not connected. Open Discord, then connect." : "Connects when recording starts, if Discord is open.";
+            : waiting ? _discordMissing ? "Discord isn't running. Open it, then press Connect again." : "Not connected. Open Discord, then connect." : "Connects when recording starts, if Discord is open.";
         _connectDiscord.Enabled = _canConfigure;
         if (_discordWaiting == waiting) return;
         _discordWaiting = waiting;

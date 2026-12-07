@@ -20,7 +20,8 @@ internal static class EditorRailChecks
         (EditorTool.Highlights, ["_markerBefore", "_markerAfter"]),
         (EditorTool.Audio, ["_masterVolume", "_clipVolume", "_trackTools", "_duckAudio", "_duckLevel", "_limitAudio", "_voice"]),
         (EditorTool.Sounds, ["_soundLibrary", "_soundGain"]),
-        (EditorTool.Captions, ["_captionsOn", "_speakerLabels", "_captionTranscript", "_captionReview", "_captionRegenerate"])
+        (EditorTool.Captions, ["_captionsOn", "_speakerLabels", "_captionTranscript", "_captionReview", "_captionRegenerate"]),
+        (EditorTool.Export, ["_shareOutput", "_videoDetails"])
     ];
 
     internal static async Task RunAsync(RecorderWindow window, string evidence)
@@ -73,7 +74,7 @@ internal static class EditorRailChecks
         Console.WriteLine("Motion frames: " + string.Join(", ", captured.Select(entry => entry.Key + "=" + entry.Value)));
         Require(!UiMotion.Enabled || captured.Count == 6 && captured.Values.All(count => count > 2), "A pane motion did not play.");
 
-        Require(rail.Buttons.Count == 9 && rail.Buttons.All(button => button.Visible && button.AccessibleName!.Length > 0), "The rail lost a tool.");
+        Require(rail.Buttons.Count == 10 && rail.Buttons.All(button => button.Visible && button.AccessibleName!.Length > 0), "The rail lost a tool.");
         foreach (var entry in EditorToolRail.Tools)
         {
             await OpenAsync(entry.Tool);
@@ -88,6 +89,8 @@ internal static class EditorRailChecks
                     Require(control.Visible == (tool == entry.Tool), $"{name} is {(control.Visible ? "shown" : "missing")} in {entry.Title}.");
                 }
             var viewport = editor.Controls.Find("EditorSection" + editor.SelectedSection, true).Single();
+            foreach (var group in All(viewport).OfType<EditorToolGroup>().Where(group => group.Visible && group.Parent is FlowLayoutPanel))
+                Require(group.Width >= viewport.Width - SystemInformation.VerticalScrollBarWidth - 24, $"{group.Name}{group.Text} is {group.Width} wide in a {viewport.Width} pane in {entry.Title}.");
             foreach (var control in All(viewport).Where(control => control.Visible && control.Width > 0 && control.Parent is not UpDownBase))
             {
                 var bounds = viewport.RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
@@ -95,7 +98,7 @@ internal static class EditorRailChecks
             }
         }
         Require(All(editor).OfType<ClipTimeInput>().Count() == 2, "Trim lost a time field.");
-        Pass("nine tools; every editing control appears in exactly one tool, uncropped");
+        Pass("nine tools and Export; every editing control appears in exactly one tool, uncropped");
 
         foreach (var right in new[] { false, true })
         {
@@ -117,9 +120,9 @@ internal static class EditorRailChecks
         Tool(EditorTool.Crop).Focus();
         var key = typeof(Control).GetMethod("OnKeyDown", Flags)!;
         void Press(Keys keys) => key.Invoke(rail.Buttons.Single(button => button.Focused), [new KeyEventArgs(keys)]);
-        Press(Keys.Up); Require(Tool(EditorTool.Captions).Focused, "Up did not wrap to the last tool.");
+        Press(Keys.Up); Require(Tool(EditorTool.Export).Focused, "Up did not wrap to the last tool.");
         Press(Keys.Home); Press(Keys.Down); Require(Tool(EditorTool.Trim).Focused && rail.Buttons.Count(button => button.TabStop) == 1, "Arrow keys or the single tab stop failed.");
-        Press(Keys.End); Require(Tool(EditorTool.Captions).Focused, "End did not reach the last tool.");
+        Press(Keys.End); Require(Tool(EditorTool.Export).Focused, "End did not reach the last tool.");
         editor.Timeline.Focus(); await OpenAsync(EditorTool.Crop); editor.Timeline.Focus();
         for (var step = 1; step <= 10; step++)
         {

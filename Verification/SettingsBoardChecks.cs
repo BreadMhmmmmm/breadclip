@@ -52,7 +52,7 @@ internal static class SettingsBoardChecks
         var seen = new HashSet<int>();
         foreach (var size in new[] { new Size(2560, 1392), new Size(1920, 1032), new Size(1366, 720), new Size(960, 1032), new Size(700, 900) })
         {
-            window.Size = size; await Task.Delay(350); seen.Add(board.Columns);
+            window.MinimumSize = Size.Empty; window.Size = size; await Task.Delay(350); seen.Add(board.Columns);
             Require((GetWindowLong(view.Handle, -16) & 0x100000) == 0, $"Settings scrolls sideways at {size}.");
             foreach (var row in All(board).OfType<SettingRow>())
             {

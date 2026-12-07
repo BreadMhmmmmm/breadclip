@@ -9,7 +9,7 @@ internal enum EditorTool { Export = -1, Crop, Trim, Zoom, Speed, Filters, Highli
 internal sealed class EditorToolRail : GlassPanel
 {
     internal const int RailWidth = 54;
-    private const int LabelledItem = 48, CompactItem = 42;
+    private const int LabelledItem = 47, CompactItem = 42;
     internal static readonly IReadOnlyList<(EditorTool Tool, string Label, string Title, string Glyph)> Tools =
     [
         (EditorTool.Crop, "Crop", "Crop", ""),
@@ -20,7 +20,8 @@ internal sealed class EditorToolRail : GlassPanel
         (EditorTool.Highlights, "Marks", "Highlights", ""),
         (EditorTool.Audio, "Audio", "Audio", ""),
         (EditorTool.Sounds, "Sounds", "Sound effects", ""),
-        (EditorTool.Captions, "Captions", "Captions", "")
+        (EditorTool.Captions, "Captions", "Captions", ""),
+        (EditorTool.Export, "Export", "Export", "")
     ];
     private readonly EditorRailButton[] _buttons;
     private readonly ToolTip _tips = new();
@@ -49,7 +50,7 @@ internal sealed class EditorToolRail : GlassPanel
         var next = key switch { Keys.Up => (at + count - 1) % count, Keys.Down => (at + 1) % count, Keys.Home => 0, _ => count - 1 };
         _buttons[next].Focus();
     }
-    internal void FocusTool(EditorTool tool) => _buttons[Math.Max(0, (int)tool)].Focus();
+    internal void FocusTool(EditorTool tool) => _buttons.First(button => button.Tool == tool).Focus();
     internal void Select(EditorTool tool)
     {
         _selected = tool;
@@ -67,7 +68,7 @@ internal sealed class EditorToolRail : GlassPanel
         foreach (var button in _buttons) button.Settle();
         Invalidate();
     }
-    internal void SetEdited(EditorTool tool, bool edited) => _buttons[(int)tool].SetEdited(edited);
+    internal void SetEdited(EditorTool tool, bool edited) => _buttons.First(button => button.Tool == tool).SetEdited(edited);
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);

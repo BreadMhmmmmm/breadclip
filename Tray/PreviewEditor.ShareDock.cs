@@ -48,7 +48,8 @@ internal sealed partial class PreviewEditor
         var title=index switch{0=>"Zoom",1=>"Slow motion & speed",2=>"Filters",4=>"Sound effects",_=>"Source levels"};
         var tool=ToolFor(title);
         if(!_paneExpanded&&_expandPane is{} expand){await expand(()=>{SettleTool(tool);OpenTool(title);});return;}
-        if(tool==_requestedTool||IsDisposed||request!=_motionToolRequest)return;
+        if(IsDisposed||request!=_motionToolRequest)return;
+        if(tool==_requestedTool){OpenTool(title);return;}
         await ShowToolAsync(tool,()=>OpenTool(title));
     }
 

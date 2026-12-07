@@ -2220,8 +2220,7 @@ internal sealed partial class RecorderWindow : Form
         if (!IsHandleCreated || _isDragResizing || WindowState == FormWindowState.Minimized) return;
         var area = Screen.FromControl(this).WorkingArea.Size;
         var minimum = WindowDpiLayout.MinimumForArea(MinimumWindowSize, DeviceDpi, area);
-        if (MinimumSize == minimum) return;
-        MinimumSize = minimum;
+        if (MinimumSize != minimum) MinimumSize = minimum;
         if (WindowState == FormWindowState.Normal && (Width > area.Width || Height > area.Height))
             Size = new(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
     }

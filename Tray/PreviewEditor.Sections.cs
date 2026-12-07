@@ -43,7 +43,8 @@ internal sealed partial class PreviewEditor
             var viewport = _sections[i]; var column = columns[i];
             viewport.Resize += (_, _) =>
             {
-                var width = ToolColumnWidth(viewport);
+                // A section that has not been shown yet still has its default width.
+                var width = ToolColumnWidth(_sectionContent);
                 SizeToolColumn(column,width);
             };
         }
@@ -143,7 +144,7 @@ internal sealed partial class PreviewEditor
         for (var i = 0; i < 4; i++) _sections[i].Visible = i == index;
         if (changed && _sections[index].AutoScrollPosition.Y != 0)
             FloatingScrollSurface.UpdateScroll(_sections[index], () => _sections[index].AutoScrollPosition = Point.Empty);
-        _toolTitle.Text = tool == EditorTool.Export ? "Export" : EditorToolRail.Tools[(int)tool].Title;
+        _toolTitle.Text = EditorToolRail.Tools.First(entry => entry.Tool == tool).Title;
         _rail.Select(tool);
         _sections[index].BringToFront(); _sectionEdges[index].RefreshEdge(); _sectionContent.PerformLayout();
     }

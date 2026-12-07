@@ -30,7 +30,7 @@ internal sealed partial class PreviewEditor
             case Keys.O: _end.Value = Math.Clamp((decimal)_preview.Position.TotalSeconds,0,_end.Maximum); return true;
             case Keys.Control | Keys.Tab:
             case Keys.Control | Keys.Shift | Keys.Tab:
-                // Nine rail tools, then the export options.
+                // Rail order: nine editing tools, then Export.
                 _ = ShowToolAsync((EditorTool)(((int)_requestedTool + 1 + (keys.HasFlag(Keys.Shift) ? 9 : 1)) % 10 - 1)); return true;
         }
         return false;

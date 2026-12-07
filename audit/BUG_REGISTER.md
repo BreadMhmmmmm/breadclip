@@ -40,6 +40,13 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-039 | P3 | Replay controls cramped in narrow, half-width and portrait windows: small dial, shortcut keys touching, 138 px side column | Readable controls that use the width | One row held seven items at every width | `RecordingToolbar`, `RecordingDurationDial` | Four cards above one action row; `dock-layout` at 8 simulated sizes, sidebar open and closed; real portrait monitor. Dark only |
 | BC-018 | P4 | `design/motion.md` durations disagreed with `MotionTokens.cs` | One source | Copied values | `design/motion.md` | Now points to `DESIGN.md` and `MotionTokens.cs` |
 | BC-036 | P3 | `customisation-polish` stopped at the welcome splash | Check passes | Check expected the old 1,450 ms minimum; the app was right | `CustomisationPolishChecks` | Uses `SplashTimeline`; mode passes |
+| BC-040 | P2 | Device notices said to apply settings to retry, which did nothing | Steps that work | Apply returns early when nothing changed | `TrayApplicationContext` | Notices now say to turn recording off and on. Read in code, not triggered live |
+| BC-041 | P2 | Changing only levels during a microphone outage restarted capture and could end reconnection | Levels change, history kept | Early return required a working microphone | `TrayApplicationContext` | Code review; no dedicated check |
+| BC-042 | P2 | If a new default output could not open, the retry loop could run every few ms | One retry per interval | Old client kept signalling | `WasapiPcmBuffer` | Client stopped while waiting; both reconnect checks pass. CPU during this state not measured |
+| BC-043 | P3 | Export options and the output size estimate had no visible button after the editing pane change | Reachable by mouse | Section had no rail item | `EditorToolRail` | Export added to the rail; `editor-rail` |
+| BC-044 | P3 | Export opened 180 px wide the first time, cutting off its labels | Full pane width | Width read from a section not yet laid out | `PreviewEditor.Sections` | `editor-rail` width check; images inspected |
+| BC-045 | P3 | Discord Connect did nothing visible when Discord was closed | Says what to do | Apply found no change | `RecorderWindow.Settings` | Not tried with a live recording. Connect still applies other pending edits |
+| BC-046 | P3 | Small review items: stale Apply bar, one device returning cleared the other's error, double reopen after unplug, audio track click did not scroll, window could stay oversized after restore | Correct state | See `audit/CHECKLIST.md` review entry | Several | Suite, `settings-board`, `editor-rail`, `monitor-move` pass; no dedicated check for each |
 
 ## Open
 
@@ -51,3 +58,5 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-023 | P3 | `SidebarMotionChecks` timeout/settle failure | Already in HANDOFF |
 | BC-024 | P2 | 240 FPS delivers about 150-175 | Already in HANDOFF |
 | BC-025 | P2 | 5,000-clip library is slow | Already in HANDOFF |
+| BC-047 | P3 | A recorder started while the microphone or output is missing does not pick it up later in that session | Found by review |
+| BC-048 | P4 | An oversized log from an older version stays until the next rollover | Left alone: removing it would delete user data |

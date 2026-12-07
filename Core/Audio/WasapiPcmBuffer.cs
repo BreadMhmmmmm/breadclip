@@ -307,6 +307,9 @@ internal sealed class WasapiPcmBuffer : IAsyncDisposable
     private bool WaitForDevice(Exception error)
     {
         _clientLost = true;
+        // A replaced output is still healthy. Left running, it would signal the shared
+        // event every few milliseconds and turn the retry interval into a busy loop.
+        try { _audioClient.Stop(); } catch (Exception stop) when (stop is not OutOfMemoryException) { }
         _log.Error(_microphone ? "microphone_interrupted" : "playback_interrupted", error);
         // Unplugging a headset normally moves playback to another output at once.
         if (!_microphone && Volatile.Read(ref _stopRequested) == 0 && TryReopen()) return true;
@@ -338,6 +341,9 @@ internal sealed class WasapiPcmBuffer : IAsyncDisposable
         AudioCaptureClient? capture = null;
         try
         {
+            // Unplugging also reports a new default. Opening it now answers both;
+            // a change after this point is kept and followed.
+            Interlocked.Exchange(ref _outputChanged, 0);
             if (FaultInjection?.Invoke() is { } injected) throw injected;
             enumerator = new MMDeviceEnumerator();
             // Only the chosen input (or the Windows default, when that is the
