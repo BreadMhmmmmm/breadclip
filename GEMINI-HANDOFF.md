@@ -2,6 +2,8 @@
 
 Written 8 December 2026 by Claude. `HANDOFF.md` stays the permanent project record; this file only covers the unfinished 0.350 work. Delete it when 0.350 is delivered.
 
+**Update, 8 December: 0.350.0-preview is finished, checked and packaged. "State" and "Left to do" below are history; read `HANDOFF.md` section 8 and `audit/TEST_REPORT.md` for the results.** Still open: the user decides whether Windows start-up moves from 0.349 to 0.350.
+
 ## What the user asked for
 1. Add "Blur an area" and "Text" to the editor.
 2. Menu highlights must glide smoothly everywhere: tools, page navigation, customisation, all similar menus.

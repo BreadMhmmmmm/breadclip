@@ -1,6 +1,12 @@
-# Audit changes (0.345.0-preview to 0.349.0-preview)
+# Audit changes (0.345.0-preview to 0.350.0-preview)
 
 Branch `audit/2026-12-comprehensive`, local only. IDs refer to `BUG_REGISTER.md`.
+
+**0.350**
+- New Text tool: four styles, six colours, size, times and a fade. Words are placed and sized on the video.
+- New Blur tool: drag a box on the video to hide something, as a blur, pixels or solid black.
+- Menu highlights glide, and timeline tracks grow and shrink in one movement (BC-060, BC-061).
+- Edited and compressed clips keep separate audio tracks. The full mix is the first audio track (BC-062, BC-063).
 
 **0.349**
 - Crop ratios no longer shrink the picture (BC-056). Share to Discord responds at once, in a sheet over the blurred editor (BC-057).

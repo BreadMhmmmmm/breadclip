@@ -27,6 +27,7 @@ Status: `[x]` done with evidence, `[~]` partly done, `[ ]` not started, `[!]` bl
 - [x] 0.347.0-preview (BC-017, BC-055), HANDOFF.md, package built and 508 files verified. 0.347 package not launched
 - [x] 0.348.0-preview: "On the video" editing pane (user chose concept 2), BC-022 to BC-025, BC-047, BC-048, BC-054. Package built, 508 files verified, launched with a private profile for timing
 - [x] 0.349.0-preview: user feedback on the editing pane, BC-056 to BC-059. Package built, 508 files verified, **not launched** (the user's 0.348 was running)
+- [x] 0.350.0-preview: Text, Blur, menu and track motion, separate audio, BC-060 to BC-063. Package built, 508 files verified
 - [x] All reports written. No screen recordings
 
 ## Commands (Git Bash, source root)

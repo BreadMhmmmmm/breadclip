@@ -130,6 +130,13 @@ Low CPU/RAM/GPU is the top priority.
 
 ## 8. Change log
 
+- 2026-12-08 (Claude): **0.350.0-preview: Text, Blur, smoother menus and tracks, separate audio**:
+  - Text (`TextSection`) is drawn after crop and zoom by `Tray/OnVideo/TextPainter.cs`, for preview and export alike. Blur (`BlurSection`) is applied to the recorded picture before them, so it stays on what it hides. Export: `Core/Encoding/Nv12Overlay.cs`. Editor: `Tray/PreviewEditor.Overlays.cs`, `Tray/OnVideo/OverlayTools.cs`. Timeline lanes 5 and 6.
+  - A blur box does not follow movement. Text and blur are never written to the log.
+  - Edited, compressed and shared clips keep every audio track, with the full mix first. Very small size limits keep only the mix. Highlight reels still have one mixed track.
+  - Settings and clip sidecar formats unchanged; no new dependencies. Results and known faults: `audit/TEST_REPORT.md`.
+  - Package `artifacts/portable-20261208-v0.350.0-preview/BreadClip-win-x64.zip`, 508 files verified, SHA256 `A1AF07D4C009B0E72973892612644C732F2842C521D206239F34C30500F264BE`. Windows start-up still opens 0.349.
+
 - 2026-12-08 (Claude): **Editing pane feedback, 0.349.0-preview** (same local branch, `0ddc442`):
   - `PaneStage` draws the pane and live video while the pane moves; the real controls are laid out once, at rest. Never set `TopMost` on it: that takes keyboard focus (BC-059).
   - `ShareSheet` hosts the compression dialog over the blurred editor. `PreviewEditor.Blocks.cs` holds the shared actions for timeline sections. The final buttons are `RoundedButton.FinalAction`; `UpdateResponsiveEditorHeader` keeps them on one row.

@@ -2,6 +2,14 @@
 
 Final code: `0ddc442`, version 0.349.0-preview. Tests used private profiles, sample clips and a private temp folder. The user's own Bread Clip was not touched.
 
+## 0.350
+
+- Suite 100/100. `text-blur`, `track-motion`, `editor-gestures`, `share-sheet`, `sidebar`, `editor-rail` and the three audio checks pass.
+- `menu-motion` fails on one measure: a 35 ms pause when three pages are pressed quickly. Every single press passes.
+- `pane-motion` passed 7 of 9 runs. One failure also occurs in the build before Text and Blur (1 of 5 runs). The other, one pale frame on first open, was seen once and is unexplained.
+- Text and blur were exported through both encoder paths, whole and with trim, crop, zoom with filter, and slow motion. Saved frames were compared with the preview for the whole and cropped cases.
+- A 30 s 1440p60 export with eight overlays took 9.1 s, against 5.8 s with only a crop. Zoom, filter and overlays together took 25.9 s.
+
 ## Run on the final code (0.349)
 
 | Check | Result |

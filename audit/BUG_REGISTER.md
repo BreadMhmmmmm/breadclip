@@ -66,6 +66,10 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-057 | P2 | Share to Discord seemed to do nothing on an edited clip (user report) | A sheet opens at once with progress and Cancel | The whole edit was rendered before any window opened; over two minutes in the user's case | `ShareSheet`, `CompressionDialog`, `TrayApplicationContext` | `share-sheet` |
 | BC-058 | P3 | The editing pane was choppy opening, closing and dragging (user report) | One picture drawn by the graphics card, with live video | Every control was laid out on every frame | `PaneStage`, `TimelineWorkspace` | `pane-motion`: median frame 4.2 ms, no flash or jump |
 | BC-059 | P2 | The window that draws the moving pane took keyboard focus. Found before release | Focus stays in the editor | `Form.TopMost` activates the window it is set on | `PaneStage.Level` | `sidebar` 4 of 4 at full rate (4 of 5 runs failed before); `pane-motion` fails if it returns |
+| BC-060 | P2 | Menu highlights moved in jerks (reported by the user) | One smooth glide | See commit `7c2c75a` | Shared menu motion | `menu-motion`: one remaining fault, a 35 ms pause at each page when three pages are pressed quickly |
+| BC-061 | P2 | Lines and colours flashed when a track appeared or left (reported by the user) | One smooth movement | See commit `7c2c75a` | Track transition | `track-motion` passed on its last run; the run before reported three jumps while other programs were busy |
+| BC-062 | P1 | Edited and compressed clips had one mixed audio track (reported by the user) | Every source kept | Compression wrote only the mix | `Mp4Transcoder` | `audio-tracks-smoke`, `shared-audio-check`, `sound-effects-checks` |
+| BC-063 | P1 | Browsers and Discord could play game sound only, or silence, from a clip with several tracks | They play the full mix | They play only the first audio track, and the mix was last | `Mp4Remuxer`, `Mp4Transcoder.Native` | Tones measured in Chromium. Not tried in Discord itself |
 
 ## Open
 
