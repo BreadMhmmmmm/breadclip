@@ -89,7 +89,7 @@ internal sealed record ClipAudioLayout(int Version, int MixStream, IReadOnlyList
             sources.Select(track => track with { Stream = count - track.Stream - 1 }).ToArray(), master, processing);
         using (var reader = MediaFactory.MFCreateSourceReaderFromURL(path, null))
         {
-            if (layout.MixStream != 0) throw new NotSupportedException("The MP4 sink did not expose the compatibility mix first.");
+            if (mix != 1) throw new NotSupportedException("The full mix must be the first audio track.");
             foreach (var stream in layout.Tracks.Select(track => track.Stream).Append(layout.MixStream))
             {
                 using var type = reader.GetNativeMediaType((SourceReaderIndex)stream, 0);

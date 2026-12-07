@@ -179,8 +179,9 @@ internal sealed partial class PreviewEditor
         {
             var edit=CurrentEdit;var seconds=edit.OutputSeconds;var quality=(CompressionQuality)options.Quality;
             var maximum=options.Discord?ShareUploadLimit.DiscordFreeBytes:checked((long)(options.LimitMb*1_000_000));var target=ShareUploadLimit.TargetBytes(maximum);
-            var bitrate=Mp4Transcoder.VideoBitrate(target,TimeSpan.FromSeconds(seconds),SourceAudioTracks.Count>0,quality,maximumFrameRate:options.FrameRate);
-            var estimate=Math.Min(target,(long)Math.Ceiling((bitrate+(SourceAudioTracks.Count>0?96_000:0))*seconds/8+64_000));
+            var tracks=SourceAudioTracks.Count>1?Mp4Transcoder.SharedTracks(target,TimeSpan.FromSeconds(seconds),SourceAudioTracks.Count):0;
+            var bitrate=Mp4Transcoder.VideoBitrate(target,TimeSpan.FromSeconds(seconds),SourceAudioTracks.Count>0,quality,tracks,maximumFrameRate:options.FrameRate);
+            var estimate=Math.Min(target,(long)Math.Ceiling((bitrate+(SourceAudioTracks.Count>0?Mp4Transcoder.AudioBits(tracks):0))*seconds/8+64_000));
             _shareOutput.SetSizeEstimate(estimate,maximum);
         }
         catch(Exception error) when(error is ArgumentException or InvalidDataException or OverflowException)

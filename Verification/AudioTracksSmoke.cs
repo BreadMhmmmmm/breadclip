@@ -86,14 +86,17 @@ internal static class AudioTracksSmoke
         if (!cancelledCleanly || File.Exists(cancelledPath) || Directory.EnumerateFiles(evidence, "*.partial.mp4").Any())
             throw new InvalidDataException("Multi-track cancellation left an incomplete file.");
         using (File.Open(replay, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
-        var share = Path.Combine(evidence, "share-mixed-only.mp4");
+        var share = Path.Combine(evidence, "share-separate.mp4");
         var shared = await Mp4Transcoder.CompressAsync(output, share, 5_000_000, log, null, CancellationToken.None);
-        if (shared.Path != Path.GetFullPath(share) || !shared.Reencoded || ClipAudioLayout.Read(share) is not null)
-            throw new InvalidDataException("Compression did not create the mixed-only copy for an already-small editable clip.");
+        if (shared.Path != Path.GetFullPath(share) || !shared.Reencoded || ClipAudioLayout.Read(share) is not { } sharedLayout || !sharedLayout.Tracks.Select(t => t.Name).SequenceEqual(names))
+            throw new InvalidDataException("Compression combined the clip's separate audio tracks.");
         using (var sharedAudio = new DecodedClipAudio(share))
-            if (sharedAudio.Tracks.Count != 1) throw new InvalidDataException("The compressed copy exposed separate source tracks.");
+        {
+            if (sharedAudio.Tracks.Count != 3) throw new InvalidDataException("The compressed copy lost separate source tracks.");
+            CheckSource(sharedAudio, 1, frequencies);
+        }
         AssertFrequency(FirstAudioSecond(share), 1, frequencies);
-        Console.WriteLine("PASS compression creates a mixed-only share copy with the selected gains baked in.");
+        Console.WriteLine("PASS compression keeps every audio track separate, and players hear the chosen mix.");
         Console.WriteLine("PASS edited mix uses selected source gains; all raw sources survive trimming for later tuning; source and existing destination preserved.");
     }
     private sealed class CancelAtProgress(CancellationTokenSource cancel) : IProgress<VideoExportProgress>

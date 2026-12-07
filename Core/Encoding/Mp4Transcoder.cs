@@ -15,13 +15,19 @@ internal sealed record VideoExportProgress(int Percent, int Attempt);
 
 internal static partial class Mp4Transcoder
 {
+    // A shared file keeps the mix that every player uses, plus each source on its own track.
+    private const uint SharedMixBits = 128_000, SharedTrackBits = 96_000;
+    internal static int AudioBits(int tracks) => tracks > 0 ? (int)(SharedMixBits + tracks * SharedTrackBits) : 96_000;
+    // Only where the limit is so small that separate sound would take over a third of the file does it hold the mix alone.
+    internal static int SharedTracks(long maximumBytes, TimeSpan duration, int tracks) =>
+        tracks > 0 && AudioBits(tracks) * duration.TotalSeconds <= maximumBytes * 8d * .35 ? tracks : 0;
     internal static uint VideoBitrate(long maximumBytes, TimeSpan duration, bool audio, CompressionQuality quality = CompressionQuality.Balanced, int retainedAudioTracks=0, bool fillBudget=false, int maximumFrameRate=60)
     {
         if (maximumBytes is < 1_000_000 or > 500_000_000) throw new ArgumentOutOfRangeException(nameof(maximumBytes), "Choose a target from 1 to 500 MB.");
         if (duration <= TimeSpan.Zero || !double.IsFinite(duration.TotalSeconds)) throw new InvalidDataException("The clip has no valid duration.");
         VideoFrameRate.Validate(maximumFrameRate);
         var frameBudget = fillBudget ? 1 : Math.Sqrt(Math.Min(1, maximumFrameRate / 60d));
-        var bits = Math.Floor(maximumBytes * 8.0 * (fillBudget ? .94 : quality.Profile().Budget) * frameBudget / duration.TotalSeconds - (audio ? retainedAudioTracks>0?192_000+retainedAudioTracks*128_000:96_000 : 0));
+        var bits = Math.Floor(maximumBytes * 8.0 * (fillBudget ? .94 : quality.Profile().Budget) * frameBudget / duration.TotalSeconds - (audio ? AudioBits(retainedAudioTracks) : 0));
         if (bits < 64_000) throw new ArgumentException("This limit is too small for the full clip. Trim the clip or choose a larger limit.", nameof(maximumBytes));
         // Upload presets use the available budget up to the encoder's existing UHD ceiling.
         var bitrateCeiling = fillBudget ? CompressionQuality.Uhd.Profile().MaximumBitrate : quality.Profile().MaximumBitrate;
@@ -200,7 +206,9 @@ internal static partial class Mp4Transcoder
         using var firstVideo = primed;
         using var videoInput = reader.GetCurrentMediaType(SourceReaderIndex.FirstVideoStream);
         var directNvenc = NvencH264Session.IsNvidia(device);
-        bitrate ??= VideoBitrate(maximumBytes, duration, audioFormat is not null, quality, fillBudget: fillBudget, maximumFrameRate: maximumFrameRate);
+        var separate = clipAudio is not null && (clipAudio.Tracks.Count > 1 || sourceLayout is not null) ? clipAudio.Tracks.Count : 0;
+        if (edit is null) separate = SharedTracks(maximumBytes, duration, separate);
+        bitrate ??= VideoBitrate(maximumBytes, duration, audioFormat is not null, quality, separate, fillBudget: fillBudget, maximumFrameRate: maximumFrameRate);
         var compressionProfile = quality.Profile();
         var maximumHeight = edit is not null ? 2160 : compressionProfile.Height;
         var cropWidth = crop.Right - crop.Left; var cropHeight = crop.Bottom - crop.Top;
@@ -241,22 +249,23 @@ internal static partial class Mp4Transcoder
             edit?.Filters is { Count: > 0 } ? time=>edit.FilterAt(edit.SourceAt(time/(double)TimeSpan.TicksPerSecond)):null);
         var audioStream = -1;
         var sourceStreams = new List<ClipAudioTrack>();
-        if (edit is not null && clipAudio is not null && (clipAudio.Tracks.Count > 1 || sourceLayout is not null))
-        foreach (var track in clipAudio.Tracks)
-        {
-            using var pcm = Mp4Remuxer.CreatePcmType(new AudioPcmFormat(48000, 2));
-            using var aac = Mp4Remuxer.CreateAacType(new AudioPcmFormat(48000, 2), 128_000);
-            var stream = writer.AddStream(aac); writer.SetInputMediaType(stream, pcm, null);
-            sourceStreams.Add(new ClipAudioTrack(stream, track.Name, edit is null?1:edit.TrackGains?.GetValueOrDefault(track.Stream, track.Gain) ?? track.Gain));
-        }
+        // The full mix is the first audio track: browsers and Discord play only that one.
         if (audioFormat is not null)
         {
             using var pcm = Mp4Remuxer.CreatePcmType(audioFormat);
             // Windows prefers the highest-bitrate audio stream as its default.
-            // Keep the compatibility mix above the retained 128 kb/s sources.
+            // Keep the compatibility mix above the retained sources.
             using var aac = Mp4Remuxer.CreateAacType(audioFormat with { SampleRate = audioFormat.SampleRate is 44100 or 48000 ? audioFormat.SampleRate : 48000 },
-                sourceStreams.Count > 0 ? 192_000u : 96_000u);
+                separate == 0 ? 96_000u : edit is null ? SharedMixBits : 192_000u);
             audioStream = writer.AddStream(aac); writer.SetInputMediaType(audioStream, pcm, null);
+        }
+        if (separate > 0)
+        foreach (var track in clipAudio!.Tracks)
+        {
+            using var pcm = Mp4Remuxer.CreatePcmType(new AudioPcmFormat(48000, 2));
+            using var aac = Mp4Remuxer.CreateAacType(new AudioPcmFormat(48000, 2), edit is null ? SharedTrackBits : 128_000);
+            var stream = writer.AddStream(aac); writer.SetInputMediaType(stream, pcm, null);
+            sourceStreams.Add(new ClipAudioTrack(stream, track.Name, edit is null?1:edit.TrackGains?.GetValueOrDefault(track.Stream, track.Gain) ?? track.Gain));
         }
         writer.BeginWriting();
         if (nvenc is null && dynamicCrop is null && edit?.Crop != new VideoCrop() && edit is not null) ConfigureCrop(writer, videoStream, crop, outputWidth, outputHeight);

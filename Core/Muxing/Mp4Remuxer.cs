@@ -55,6 +55,14 @@ internal static class Mp4Remuxer
 
             var audioStream = -1;
             var sourceStreams = new List<ClipAudioTrack>();
+            // The full mix is the first audio track: browsers and Discord play only that one.
+            if (audioFormat is not null)
+            {
+                using var audioInput = CreatePcmType(audioFormat);
+                using var audioOutput = CreateAacType(aacFormat!);
+                audioStream = writer.AddStream(audioOutput);
+                writer.SetInputMediaType(audioStream, audioInput, null);
+            }
             if (preserveSources)
             foreach (var input in audioInputs)
             {
@@ -62,13 +70,6 @@ internal static class Mp4Remuxer
                 using var aac = CreateAacType(input.Format with { SampleRate = input.Format.SampleRate is 44100 or 48000 ? input.Format.SampleRate : 48000 }, 128_000);
                 var stream = writer.AddStream(aac); writer.SetInputMediaType(stream, pcm, null);
                 sourceStreams.Add(new ClipAudioTrack(stream, input.Name!, input.Gain));
-            }
-            if (audioFormat is not null)
-            {
-                using var audioInput = CreatePcmType(audioFormat);
-                using var audioOutput = CreateAacType(aacFormat!);
-                audioStream = writer.AddStream(audioOutput);
-                writer.SetInputMediaType(audioStream, audioInput, null);
             }
 
             writer.BeginWriting();

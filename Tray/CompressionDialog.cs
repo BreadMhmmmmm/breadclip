@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using InstantReplay.Poc.Audio;
 using InstantReplay.Poc.Diagnostics;
 using InstantReplay.Poc.Encoding;
 
@@ -162,6 +163,7 @@ internal sealed class CompressionDialog : Form
         && Equals(_frameRate.SelectedItem, _frameRate.Items.FirstOrDefault());
 
 
+    private int _audioTracks;
     private void SelectSourceMaximum()
     {
         _quality.SelectedIndex = _quality.Items.Count - 1;
@@ -175,8 +177,9 @@ internal sealed class CompressionDialog : Form
         try
         {
             var target=EncodeTarget();
-            var bitrate=Mp4Transcoder.VideoBitrate(target,_metadata.Duration,true,SelectedQuality, fillBudget:FillUploadBudget, maximumFrameRate:SelectedFrameRate);
-            var bytes=Math.Min(target,(long)((bitrate+96_000)*_metadata.Duration.TotalSeconds/8+64_000));
+            var tracks=Mp4Transcoder.SharedTracks(target,_metadata.Duration,_audioTracks);
+            var bitrate=Mp4Transcoder.VideoBitrate(target,_metadata.Duration,true,SelectedQuality, tracks, fillBudget:FillUploadBudget, maximumFrameRate:SelectedFrameRate);
+            var bytes=Math.Min(target,(long)((bitrate+Mp4Transcoder.AudioBits(tracks))*_metadata.Duration.TotalSeconds/8+64_000));
             _hint.Text=$"About {bytes/1_000_000d:0.00} MB of the {MaximumBytes/1_000_000d:0.#} MB limit";
             _sizeEstimate.Value=(int)Math.Clamp(bytes*100d/MaximumBytes,0,100);
             _sizeEstimate.AccessibleDescription=_hint.Text;
@@ -188,10 +191,10 @@ internal sealed class CompressionDialog : Form
         _start.Enabled=false;
         try
         {
-            var metadata=await Task.Run(()=>ClipMediaAnalysis.ReadMetadata(_source,CancellationToken.None));
+            var (metadata,tracks)=await Task.Run(()=>(ClipMediaAnalysis.ReadMetadata(_source,CancellationToken.None),ClipAudioLayout.Read(_source)?.Tracks.Count??0));
             if(IsDisposed||Disposing)return false;
             if (_edits is { } edits) metadata = metadata with { Duration = TimeSpan.FromSeconds(edits.Seconds), Height = (int)Math.Round(metadata.Height * edits.PictureHeight) };
-            _metadata=metadata;
+            _metadata=metadata;_audioTracks=tracks;
             var requestedQuality=_quality.SelectedIndex;
             var maximumQuality=metadata.Height>=2160?4:metadata.Height>=1440?3:metadata.Height>=1080?2:metadata.Height>=720?1:0;
             _quality.SetOptions(new[]{"480p","720p","1080p","1440p","2160p"}.Take(maximumQuality+1));

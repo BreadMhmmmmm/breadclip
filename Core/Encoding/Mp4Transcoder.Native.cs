@@ -35,8 +35,9 @@ internal static partial class Mp4Transcoder
             if(shared is not null)
             {
                 var format=new AudioPcmFormat(48000,2);using var pcm=Mp4Remuxer.CreatePcmType(format);
-                foreach(var track in shared.Tracks){using var aac=Mp4Remuxer.CreateAacType(format,128_000);var stream=writer.AddStream(aac);writer.SetInputMediaType(stream,pcm,null);outputs.Add(new(stream,track.Name,1));}
+                // The full mix is the first audio track: browsers and Discord play only that one.
                 using var mix=Mp4Remuxer.CreateAacType(format,192_000);audio=writer.AddStream(mix);writer.SetInputMediaType(audio,pcm,null);
+                foreach(var track in shared.Tracks){using var aac=Mp4Remuxer.CreateAacType(format,128_000);var stream=writer.AddStream(aac);writer.SetInputMediaType(stream,pcm,null);outputs.Add(new(stream,track.Name,1));}
             }
             else if(audioType is not null){audio=writer.AddStream(audioType);writer.SetInputMediaType(audio,audioType,null);}
             writer.BeginWriting();
