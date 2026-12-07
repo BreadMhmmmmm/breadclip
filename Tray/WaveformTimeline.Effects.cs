@@ -8,17 +8,19 @@ internal sealed record TimelineEffect(double Start,double End,string Label,doubl
 internal sealed partial class WaveformTimeline
 {
     private readonly Font _effectIconFont=new("Segoe Fluent Icons",11);
-    private readonly TimelineEffect[][] _effects=[[],[],[],[]];
-    private bool _showZoom,_showSpeed,_showFilters,_showSounds;
+    private readonly TimelineEffect[][] _effects=[[],[],[],[],[],[]];
+    private bool _showZoom,_showSpeed,_showFilters,_showSounds,_showText,_showBlur;
+    // From the top: zoom, speed, filters, text, blur, sound effects.
+    private static readonly int[] Lanes=[1,2,3,5,6,4];
+    // Sounds, words and hidden areas may share the same moment.
+    private static bool Overlaps(int lane)=>lane>=4;
+    private static string LaneName(int lane)=>lane switch{1=>"Zoom",2=>"Speed",4=>"Sound effects",5=>"Text",6=>"Blur",_=>"Filters"};
     private int _selectedMotion,_selectedEffect=-1,_motionDrag,_motionIndex=-1,_dragLane;
     private double _motionAnchor,_gapStart,_gapEnd;
     private TimelineEffect[]? _beforeDrag;
     private TimelineEffect? _newEffect;
-    private int SoundTop=>FilterTop+(Shown(3)?MotionHeight:0);
-    private int AudioTop=>SoundTop+(Shown(4)?MotionHeight:0);
+    private int AudioTop=>ZoomTop+MotionRows*MotionHeight;
     private int ZoomTop=>RulerHeight+(_videoVisible?VideoHeight:0);
-    private int SpeedTop=>ZoomTop+(Shown(1)?MotionHeight:0);
-    private int FilterTop=>SpeedTop+(Shown(2)?MotionHeight:0);
     internal event Action? MotionEditStarted;
     internal event Action<int,int,TimelineEffect?>? EffectEdited;
     internal event Action<int,int>? EffectSelected;
@@ -35,6 +37,11 @@ internal sealed partial class WaveformTimeline
     }
     internal event Action<string,double>? SoundDropped;
     internal void SetSoundEffects(IReadOnlyList<TimelineEffect> sounds){_effects[3]=sounds.ToArray();Invalidate();}
+    internal void SetOverlays(IReadOnlyList<TimelineEffect> texts,IReadOnlyList<TimelineEffect> blurs)
+    {
+        _effects[4]=texts.ToArray();_effects[5]=blurs.ToArray();
+        if(_selectedMotion>=5&&_selectedEffect>=_effects[_selectedMotion-1].Length)ClearMotionSelection();Invalidate();
+    }
     protected override void OnDragEnter(DragEventArgs e)
     {
         base.OnDragEnter(e);e.Effect=SoundId(e.Data) is not null?DragDropEffects.Copy:DragDropEffects.None;
@@ -62,9 +69,9 @@ internal sealed partial class WaveformTimeline
         var text=data?.GetData(DataFormats.UnicodeText) as string;
         return text is not null&&text.StartsWith("BreadClip.Sound/",StringComparison.Ordinal)&&Guid.TryParseExact(text[16..],"N",out _)?text[16..]:null;
     }
-    internal bool Shown(int lane)=>lane==1?_showZoom:lane==2?_showSpeed:lane==3?_showFilters:_showSounds;
-    private int LaneTop(int lane)=>lane==1?ZoomTop:lane==2?SpeedTop:lane==3?FilterTop:SoundTop;
-    private int MotionLane(int y)=>Enumerable.Range(1,4).FirstOrDefault(l=>Shown(l)&&y>=LaneTop(l)&&y<LaneTop(l)+MotionHeight);
+    internal bool Shown(int lane)=>lane switch{1=>_showZoom,2=>_showSpeed,3=>_showFilters,5=>_showText,6=>_showBlur,_=>_showSounds};
+    private int LaneTop(int lane)=>ZoomTop+Lanes.TakeWhile(l=>l!=lane).Count(Shown)*MotionHeight;
+    private int MotionLane(int y)=>Lanes.FirstOrDefault(l=>Shown(l)&&y>=LaneTop(l)&&y<LaneTop(l)+MotionHeight);
     private double FrameSeconds=>1/Math.Clamp(double.IsFinite(FrameRate)?FrameRate:30,1,240);
     private double SnapMotion(double seconds)=>Math.Clamp(Math.Round(seconds/FrameSeconds)*FrameSeconds,0,_duration);
     // Where each part of a block is. A block too small to hold keeps its true length,
@@ -77,8 +84,10 @@ internal sealed partial class WaveformTimeline
     internal double ShortestBlock=>Math.Max(FrameSeconds,InstantReplay.Poc.Encoding.VideoEdit.ShortestEffect);
     private BlockShape Shape(int lane,TimelineEffect r,bool selected)
     {
-        var s=BlockScale;var top=LaneTop(lane)+6;var height=MotionHeight-12f;float x=X(r.Start),width=Math.Max(3*s,X(r.End)-x);
-        var body=new RectangleF(x,top,width,height);var small=width<60*s;var cross=18*s;var crossTop=top+(height-cross)/2;
+        var s=BlockScale;var top=LaneTop(lane)+6f;var height=MotionHeight-12f;
+        if(lane>=5){var(level,levels)=Level(lane,r);if(levels>1){var each=(height+2*s)/levels;top+=level*each;height=each-2*s;}}
+        float x=X(r.Start),width=Math.Max(3*s,X(r.End)-x);
+        var body=new RectangleF(x,top,width,height);var small=width<60*s;var cross=Math.Min(18*s,height);var crossTop=top+(height-cross)/2;
         if(!small)
         {
             // A long block that runs out of view keeps its name and delete button in view.
@@ -92,6 +101,18 @@ internal sealed partial class WaveformTimeline
         var beside=selected?right.Right+6*s:body.Right+8*s;
         if(beside+words+cross+6*s>PaintSize.Width-RightInset)beside=(selected?left.Left-6*s:body.Left-8*s)-words-cross-4*s;
         return new(body,hold,left,right,new(beside,top,words,height),new(beside+words+2*s,crossTop,cross,cross),true);
+    }
+    // Words or blurs that share a moment stand above each other in their row, up to three deep.
+    private (int Level,int Levels) Level(int lane,TimelineEffect block)
+    {
+        var blocks=_effects[lane-1];if(blocks.Length<2)return(0,1);
+        var ends=new double[3];var own=0;var levels=1;
+        for(var i=0;i<blocks.Length;i++)
+        {
+            var at=Array.FindIndex(ends,end=>end<=blocks[i].Start+1e-6);if(at<0)at=2;
+            ends[at]=Math.Max(ends[at],blocks[i].End);levels=Math.Max(levels,at+1);if(ReferenceEquals(blocks[i],block))own=at;
+        }
+        return(own,levels);
     }
     private bool ShowsDelete(int lane,int index)=>_selectedMotion==lane&&_selectedEffect==index||_hoverLane==lane&&_hoverEffect==index;
     private (int Index,BlockPart Part) BlockAt(int lane,Point at)
@@ -129,7 +150,7 @@ internal sealed partial class WaveformTimeline
     }
     internal void SelectMotion(int lane,int index,bool quiet=false)
     {
-        if(lane is <1 or >4||index < -1||index>=_effects[lane-1].Length)return;
+        if(lane is <1 or >6||index < -1||index>=_effects[lane-1].Length)return;
         _selectedMotion=lane;_selectedEffect=index;_hoverDeleteEffect=false;if(!quiet)EffectSelected?.Invoke(lane,index);
         AccessibilityNotifyClients(AccessibleEvents.Selection,-1);Invalidate();
     }
@@ -156,6 +177,7 @@ internal sealed partial class WaveformTimeline
             _motionAnchor=SnapMotion(_motionAnchor);
             _gapStart=ranges.Where(r=>r.End<=_motionAnchor).Select(r=>r.End).DefaultIfEmpty(0).Max();
             _gapEnd=ranges.Where(r=>r.Start>=_motionAnchor).Select(r=>r.Start).DefaultIfEmpty(_duration).Min();
+            if(Overlaps(lane)){_gapStart=0;_gapEnd=_duration;}
         }
         Capture=true;return true;
     }
@@ -165,7 +187,7 @@ internal sealed partial class WaveformTimeline
         if((ModifierKeys&Keys.Alt)!=0)return null;
         var reach=6*BlockScale*SecondsPerPixel;double? shift=null;_snapLine=null;
         var targets=new List<double>{_magnetHead,_start,_end};targets.AddRange(_markers.Select(m=>m.Seconds));
-        for(var lane=1;lane<=4;lane++)if(Shown(lane))for(var i=0;i<_effects[lane-1].Length;i++)if(lane!=_dragLane||i!=_motionIndex){targets.Add(_effects[lane-1][i].Start);targets.Add(_effects[lane-1][i].End);}
+        foreach(var lane in Lanes)if(Shown(lane))for(var i=0;i<_effects[lane-1].Length;i++)if(lane!=_dragLane||i!=_motionIndex){targets.Add(_effects[lane-1][i].Start);targets.Add(_effects[lane-1][i].End);}
         foreach(var edge in edges)foreach(var target in targets)
             if(Math.Abs(target-edge)<=reach&&(shift is null||Math.Abs(target-edge)<Math.Abs(shift.Value))){shift=target-edge;_snapLine=target;}
         return shift;
@@ -191,7 +213,7 @@ internal sealed partial class WaveformTimeline
         else
         {
             var original=_beforeDrag![_motionIndex];var r=ranges[_motionIndex];var by=time-_motionAnchor;
-            var lower=_dragLane==4?0:_motionIndex>0?ranges[_motionIndex-1].End:0;var upper=_dragLane==4?_duration:_motionIndex+1<ranges.Length?ranges[_motionIndex+1].Start:_duration;
+            var lower=Overlaps(_dragLane)?0:_motionIndex>0?ranges[_motionIndex-1].End:0;var upper=Overlaps(_dragLane)?_duration:_motionIndex+1<ranges.Length?ranges[_motionIndex+1].Start:_duration;
             if(_motionDrag==1)
             {
                 var length=original.End-original.Start;var start=SnapMotion(original.Start+by);if(Magnet(start,start+length) is{} shift)start+=shift;
@@ -227,6 +249,8 @@ internal sealed partial class WaveformTimeline
         _effects[lane-1]=_beforeDrag!;_beforeDrag=null;_motionDrag=0;_newEffect=null;_snapLine=null;
         if(index<0&&clicked){Position=TimeSpan.FromSeconds(_motionAnchor);SeekRequested?.Invoke(Position);Invalidate();return;}
         if(changed)EffectEdited?.Invoke(lane,index,value);
+        // The editor already chose the right one of several that start together.
+        if(changed&&lane>=5&&_selectedMotion==lane&&_selectedEffect>=0){SelectMotion(lane,_selectedEffect);Invalidate();return;}
         if(value is not null)
         {
             // Sounds can start together, so prefer the one that was held.
@@ -239,7 +263,7 @@ internal sealed partial class WaveformTimeline
     {if(_beforeDrag is not null&&_dragLane>0)_effects[_dragLane-1]=_beforeDrag;_beforeDrag=null;_motionDrag=0;_newEffect=null;_snapLine=null;Invalidate();}
     private void PaintMotion(Graphics g,Rectangle area)
     {
-        for(var lane=1;lane<=4;lane++)
+        foreach(var lane in Lanes)
         {
             if(!Shown(lane))continue;var top=LaneTop(lane);var colour=EditorTrackColors.TimelineMotion(lane);
             using var background=new SolidBrush(WindowTheme.Blend(WindowTheme.TimelineSurface,colour,.035));g.FillRectangle(background,area.Left,top+2,area.Width,MotionHeight-4);
@@ -248,7 +272,7 @@ internal sealed partial class WaveformTimeline
             if(_selectedMotion==lane&&_selectedEffect>=0&&_selectedEffect<_effects[lane-1].Length)Draw(_effects[lane-1][_selectedEffect],true,false,_hoverLane==lane&&_hoverEffect==_selectedEffect);
             if(_dragLane==lane&&_newEffect is{} ghost)Draw(ghost,false,true,false);
             if(lane==4&&_soundGhost is{} carried)Draw(carried,false,true,true);
-            if(_effects[lane-1].Length==0&&!(_dragLane==lane&&_newEffect is not null)&&!(lane==4&&_soundGhost is not null))WindowTheme.DrawText(g,lane switch{1=>"Drag across the moment to zoom in",2=>"Drag across the moment to change its speed",4=>"Drag a sound here",_=>"Drag across the moment to add a filter"},Font,new(area.Left+10,top,Math.Max(1,area.Width-20),MotionHeight),WindowTheme.TimelineMuted,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis,transparentSurface:true);
+            if(_effects[lane-1].Length==0&&!(_dragLane==lane&&_newEffect is not null)&&!(lane==4&&_soundGhost is not null))WindowTheme.DrawText(g,lane switch{1=>"Drag across the moment to zoom in",2=>"Drag across the moment to change its speed",4=>"Drag a sound here",5=>"Drag across the moment to add text",6=>"Drag a box on the video to hide something",_=>"Drag across the moment to add a filter"},Font,new(area.Left+10,top,Math.Max(1,area.Width-20),MotionHeight),WindowTheme.TimelineMuted,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis,transparentSurface:true);
             void Draw(TimelineEffect r,bool selected,bool ghost,bool hover)
             {
                 if(X(r.End)<area.Left-200||X(r.Start)>area.Right+200)return;
@@ -271,7 +295,7 @@ internal sealed partial class WaveformTimeline
                     }
                     if(shape.Small){using var join=new Pen(WindowTheme.Blend(WindowTheme.TimelineSurface,colour,.6),1.5f*s);g.DrawLine(join,left.Right,body.Top+body.Height/2,body.Left,body.Top+body.Height/2);g.DrawLine(join,body.Right,body.Top+body.Height/2,right.Left,body.Top+body.Height/2);}
                 }
-                WindowTheme.DrawText(g,r.Label,Font,Rectangle.Round(shape.Label),WindowTheme.TimelineText,(shape.Small?TextFormatFlags.Left:TextFormatFlags.Left|TextFormatFlags.EndEllipsis)|TextFormatFlags.VerticalCenter,transparentSurface:true);
+                if(shape.Label.Height>=12*s)WindowTheme.DrawText(g,r.Label,Font,Rectangle.Round(shape.Label),WindowTheme.TimelineText,(shape.Small?TextFormatFlags.Left:TextFormatFlags.Left|TextFormatFlags.EndEllipsis)|TextFormatFlags.VerticalCenter,transparentSurface:true);
                 if(ghost||!(selected||hover)||_motionDrag!=0)return;
                 var del=shape.Delete;var hot=hover&&_hoverDeleteEffect;
                 using var badge=new SolidBrush(hot?Color.FromArgb(235,229,72,77):WindowTheme.Blend(WindowTheme.TimelineSurface,WindowTheme.TimelineText,.2));g.FillEllipse(badge,del);
@@ -283,12 +307,12 @@ internal sealed partial class WaveformTimeline
     }
     private void PaintMotionLabels(Graphics g)
     {
-        for(var lane=1;lane<=4;lane++)if(Shown(lane))
-        {var top=LaneTop(lane);WindowTheme.DrawText(g,lane==1?"\uE8A3":lane==2?"\uE917":lane==4?"\uE8D6":"\uE71C",_effectIconFont,new(12,top,24,MotionHeight),EditorTrackColors.TimelineMotion(lane),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter,transparentSurface:true);WindowTheme.DrawText(g,lane==1?"Zoom":lane==2?"Speed":lane==4?"Sound effects":"Filters",Font,new(42,top,LabelWidth-50,MotionHeight),WindowTheme.TimelineText,TextFormatFlags.VerticalCenter,transparentSurface:true);}
+        foreach(var lane in Lanes)if(Shown(lane))
+        {var top=LaneTop(lane);WindowTheme.DrawText(g,lane==1?"\uE8A3":lane==2?"\uE917":lane==4?"\uE8D6":lane==5?"\uE8D2":lane==6?"\uED1A":"\uE71C",_effectIconFont,new(12,top,24,MotionHeight),EditorTrackColors.TimelineMotion(lane),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter,transparentSurface:true);WindowTheme.DrawText(g,LaneName(lane),Font,new(42,top,LabelWidth-50,MotionHeight),WindowTheme.TimelineText,TextFormatFlags.VerticalCenter,transparentSurface:true);}
     }
     private bool MotionKey(KeyEventArgs e)
     {
-        var effects=Enumerable.Range(1,4).Where(Shown).SelectMany(l=>Enumerable.Range(0,_effects[l-1].Length).Select(i=>(Lane:l,Index:i))).ToArray();
+        var effects=Lanes.Where(Shown).SelectMany(l=>Enumerable.Range(0,_effects[l-1].Length).Select(i=>(Lane:l,Index:i))).ToArray();
         if(_selectedMotion==1&&_selectedEffect>=0&&e.Control&&e.KeyCode is Keys.Left or Keys.Right or Keys.Up or Keys.Down)
         {ZoomFocusNudged?.Invoke(e.KeyCode==Keys.Left?-1:e.KeyCode==Keys.Right?1:0,e.KeyCode==Keys.Up?-1:e.KeyCode==Keys.Down?1:0);}
         else if(e.KeyCode is Keys.Up or Keys.Down&&effects.Length>0)
@@ -297,21 +321,21 @@ internal sealed partial class WaveformTimeline
         else if(_selectedMotion!=0&&_selectedEffect>=0&&e.KeyCode is Keys.Delete or Keys.Back&&_selectedMotion!=0&&_selectedEffect>=0)DeleteSelectedMotion();
         else if(_selectedMotion!=0&&_selectedEffect>=0&&e.KeyCode is Keys.Left or Keys.Right)
         {
-            MotionEditStarted?.Invoke();var ranges=_effects[_selectedMotion-1];var r=ranges[_selectedEffect];var lower=_selectedMotion==4||_selectedEffect==0?0:ranges[_selectedEffect-1].End;var upper=_selectedMotion==4||_selectedEffect+1==ranges.Length?_duration:ranges[_selectedEffect+1].Start;
+            MotionEditStarted?.Invoke();var ranges=_effects[_selectedMotion-1];var r=ranges[_selectedEffect];var lower=Overlaps(_selectedMotion)||_selectedEffect==0?0:ranges[_selectedEffect-1].End;var upper=Overlaps(_selectedMotion)||_selectedEffect+1==ranges.Length?_duration:ranges[_selectedEffect+1].Start;
             var start=Math.Clamp(r.Start+(e.Shift?1:FrameSeconds)*(e.KeyCode==Keys.Left?-1:1),lower,Math.Max(lower,upper-r.End+r.Start));EffectEdited?.Invoke(_selectedMotion,_selectedEffect,r with{Start=start,End=start+r.End-r.Start});
         }
         else return false;e.Handled=e.SuppressKeyPress=true;return true;
     }
-    private int MotionChildrenCount=>Enumerable.Range(1,4).Where(Shown).Sum(l=>_effects[l-1].Length);
+    private int MotionChildrenCount=>Lanes.Where(Shown).Sum(l=>_effects[l-1].Length);
     private AccessibleObject? MotionChild(int index,AccessibleObject parent)
     {
-        if(index<0)return null;for(var lane=1;lane<=4;lane++)if(Shown(lane)){if(index<_effects[lane-1].Length)return new MotionAccessibility(this,parent,lane,index);index-=_effects[lane-1].Length;}return null;
+        if(index<0)return null;foreach(var lane in Lanes)if(Shown(lane)){if(index<_effects[lane-1].Length)return new MotionAccessibility(this,parent,lane,index);index-=_effects[lane-1].Length;}return null;
     }
     private sealed class MotionAccessibility(WaveformTimeline owner,AccessibleObject parent,int lane,int index):AccessibleObject
     {
         public override AccessibleObject? Parent=>parent;
         public override AccessibleRole Role=>AccessibleRole.PushButton;
-        public override string? Name{get=>index>=owner._effects[lane-1].Length?"Removed effect":$"{(lane==1?"Zoom":lane==2?"Speed":lane==4?"Sound effect":"Filter")} {owner._effects[lane-1][index].Start:0.00} to {owner._effects[lane-1][index].End:0.00} seconds, {owner._effects[lane-1][index].Label}";set{}}
+        public override string? Name{get=>index>=owner._effects[lane-1].Length?"Removed effect":$"{(lane==4?"Sound effect":lane==3?"Filter":LaneName(lane))} {owner._effects[lane-1][index].Start:0.00} to {owner._effects[lane-1][index].End:0.00} seconds, {owner._effects[lane-1][index].Label}";set{}}
         public override string DefaultAction=>"Select effect";
         public override void DoDefaultAction(){if(index>=owner._effects[lane-1].Length)return;owner.Focus();owner.SelectMotion(lane,index);}
     }

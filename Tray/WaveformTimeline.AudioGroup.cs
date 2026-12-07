@@ -10,10 +10,10 @@ internal sealed partial class WaveformTimeline
     // Video stays visible; only overlay and audio tracks can be hidden.
     private bool _videoVisible=>true;
     private readonly RoundedButton _audioGroupButton=new("Audio"){Name="TimelineAudioGroup",AccentTint=EditorTrackColors.Audio,Borderless=true,ScaleOnPress=false,AutoSize=false,MinimumSize=Size.Empty};
-    internal void SetTrackVisibility(bool zoom,bool speed,bool filters,bool audio,bool sounds=false)
+    internal void SetTrackVisibility(bool zoom,bool speed,bool filters,bool audio,bool sounds=false,bool text=false,bool blur=false)
     {
-        if(_showZoom==zoom&&_showSpeed==speed&&_showFilters==filters&&_audioVisible==audio&&_showSounds==sounds)return;
-        if(!_together)TracksChanging?.Invoke();CancelMotionDrag();_showZoom=zoom;_showSpeed=speed;_showFilters=filters;_audioVisible=audio;_showSounds=sounds;
+        if(_showZoom==zoom&&_showSpeed==speed&&_showFilters==filters&&_audioVisible==audio&&_showSounds==sounds&&_showText==text&&_showBlur==blur)return;
+        if(!_together)TracksChanging?.Invoke();CancelMotionDrag();_showZoom=zoom;_showSpeed=speed;_showFilters=filters;_audioVisible=audio;_showSounds=sounds;_showText=text;_showBlur=blur;
         if(_selectedMotion>0&&!Shown(_selectedMotion))ClearMotionSelection();
         LayoutLevels();if(!_together)TracksChanged?.Invoke();Invalidate();
     }

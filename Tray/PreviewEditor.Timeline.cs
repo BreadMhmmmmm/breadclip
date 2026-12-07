@@ -10,7 +10,7 @@ internal sealed partial class PreviewEditor
     {
         Timeline.MotionEditStarted+=()=>{var view=Timeline.ViewFraction;_preview.Pause();Timeline.ViewFraction=view;FlushHistory();};
         Timeline.EffectEdited+=(lane,index,effect)=>ChangeTimelineEffect(lane,index,effect);Timeline.EffectMenuRequested+=ShowBlockMenu;Timeline.EdgeShown+=time=>ShowEdge(time.TotalSeconds);
-        Timeline.EffectSelectionCleared+=()=>{_preview.PickFocus=false;_selectedZoom=_selectedFilter=_selectedSound=-1;_speedList.ClearSelected();SyncSelectedMotionFields();};
+        Timeline.EffectSelectionCleared+=()=>{_preview.PickFocus=false;_selectedZoom=_selectedFilter=_selectedSound=_selectedText=_selectedBlur=-1;_speedList.ClearSelected();SyncSelectedMotionFields();};
         Timeline.ZoomFocusNudged+=(x,y)=>
         {
             if(_selectedZoom<0||_selectedZoom>=_zoomRegions.Length||!CanEditCreator())return;
@@ -22,12 +22,10 @@ internal sealed partial class PreviewEditor
         {
             _preview.Pause();_preview.PickFocus=lane==1;
             // One block is chosen at a time.
-            if(lane!=1)_selectedZoom=-1;if(lane!=2)_speedList.ClearSelected();if(lane!=3)_selectedFilter=-1;if(lane!=4)_selectedSound=-1;
+            if(lane!=1)_selectedZoom=-1;if(lane!=2)_speedList.ClearSelected();if(lane!=3)_selectedFilter=-1;if(lane!=4)_selectedSound=-1;if(lane!=5)_selectedText=-1;if(lane!=6)_selectedBlur=-1;
             if(lane==4){SelectSound(index);SyncSelectedMotionFields();if(!Timeline.MotionHeld)_ = FocusMotionToolAsync(4);return;}
-            if(lane==1)_selectedZoom=index;else if(lane==2)_speedList.SelectedIndex=index;else _selectedFilter=index;
-            var range=lane==1&&index>=0&&index<_zoomRegions.Length?(_zoomRegions[index].Start,_zoomRegions[index].End):
-                lane==2&&index>=0&&index<_speedSections.Length?(_speedSections[index].Start,_speedSections[index].End):
-                lane==3&&index>=0&&index<_filters.Length?(_filters[index].Start,_filters[index].End):(0d,0d);
+            if(lane==1)_selectedZoom=index;else if(lane==2)_speedList.SelectedIndex=index;else if(lane==5)_selectedText=index;else if(lane==6)_selectedBlur=index;else _selectedFilter=index;
+            var blocks=Blocks(lane);var range=index>=0&&index<blocks.Length?blocks[index]:(0d,0d);
             if(!Timeline.MotionHeld&&range.Item2>range.Item1&&(_preview.Position.TotalSeconds<range.Item1-1e-6||_preview.Position.TotalSeconds>range.Item2+1e-6))
             {var view=Timeline.ViewFraction;_preview.Seek(TimeSpan.FromSeconds((range.Item1+range.Item2)/2));Timeline.ViewFraction=view;}
             SyncSelectedMotionFields();if(!Timeline.MotionHeld)_ = FocusMotionToolAsync(lane);
@@ -41,7 +39,7 @@ internal sealed partial class PreviewEditor
     private async Task FocusMotionToolAsync(int lane)
     {
         var request=++_motionToolRequest;
-        var index=lane==4?4:lane-1;
+        var index=lane>=4?lane:lane-1;
         await FocusTrackToolAsync(index,request);
     }
     private void SyncMotionTracks()
@@ -54,6 +52,7 @@ internal sealed partial class PreviewEditor
     {
         if(!CanEditCreator())return;
         if(lane==4){ChangeSound(index,effect,keepOpen);return;}
+        if(lane>=5){ChangeOverlay(lane,index,effect,keepOpen);return;}
         if(!keepOpen)FlushHistory();
         T[] Change<T>(T[] values,Func<T,T> change,Func<T> create)
         {
@@ -89,7 +88,7 @@ internal sealed partial class PreviewEditor
             {var r=_filters[_selectedFilter];_chosenFilter=r.Filter;_filterStrength.Value=(int)Math.Round(r.Strength*100);_filterRange.Text=$"Selected range  {r.Start:0.00}–{r.End:0.00} s";}
             else _filterRange.Text="Drag a filter range, or apply to the full clip.";
             foreach(var tile in _filterTiles)tile.Selected=tile.Filter==_chosenFilter;
-            SyncMotionActions();
+            SyncOverlayFields();SyncMotionActions();
         }
         finally{_syncingMotionFields=false;}
     }

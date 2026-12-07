@@ -44,6 +44,7 @@
     <EmbeddedResource Include="Assets\bread-clip.ico" />
     <EmbeddedResource Include="Assets\bread-clip-reference.png" />
     <EmbeddedResource Include="Effects\Colour.ps" />
+    <EmbeddedResource Include="Effects\Blur.ps" />
   </ItemGroup>
   <ItemGroup><EmbeddedResource Include="Assets/theme-mascots.png" /><EmbeddedResource Include="Assets/football-mascots.png" /></ItemGroup>
 </Project>

@@ -134,6 +134,8 @@ internal sealed partial class PreviewEditor
         EditorTool.Zoom=>_zoomRegions.Length>0,
         EditorTool.Speed=>_speedSections.Length>0,
         EditorTool.Filters=>_filters.Length>0,
+        EditorTool.Text=>_texts.Length>0,
+        EditorTool.Blur=>_blurs.Length>0,
         EditorTool.Highlights=>_clipMarkers.Length>0,
         EditorTool.Audio=>AudioOptions!=_defaultProcessing||
             Math.Abs((double)_clipVolume.Value/100-(_waveforms?.DefaultMasterGain??_sourceMasterGain))>.0001||

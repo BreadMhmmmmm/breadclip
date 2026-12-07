@@ -17,6 +17,8 @@ internal static class EditorRailChecks
         (EditorTool.Zoom, ["_zoomAction", "_motionZoom"]),
         (EditorTool.Speed, ["_speedAction", "_speedChoices"]),
         (EditorTool.Filters, ["_styleGrid", "_filterStrength", "_filterRange"]),
+        (EditorTool.Text, ["_textLookBar", "_addText"]),
+        (EditorTool.Blur, ["_blurLookBar", "_addBlur"]),
         (EditorTool.Highlights, ["_markerBefore", "_markerAfter"]),
         (EditorTool.Audio, ["_masterVolume", "_clipVolume", "_trackTools", "_duckAudio", "_duckLevel", "_limitAudio", "_voice"]),
         (EditorTool.Sounds, ["_soundPads"]),
@@ -77,7 +79,7 @@ internal static class EditorRailChecks
         Console.WriteLine("Motion frames: " + string.Join(", ", captured.Select(entry => entry.Key + "=" + entry.Value)));
         Require(!UiMotion.Enabled || captured.Count == 6 && captured.Values.All(count => count > 2), "A pane motion did not play.");
 
-        Require(rail.Buttons.Count == 10 && rail.Buttons.All(button => button.Visible && button.AccessibleName!.Length > 0), "The rail lost a tool.");
+        Require(rail.Buttons.Count == 12 && rail.Buttons.All(button => button.Visible && button.AccessibleName!.Length > 0), "The rail lost a tool.");
         foreach (var entry in EditorToolRail.Tools)
         {
             await OpenAsync(entry.Tool);
@@ -100,7 +102,7 @@ internal static class EditorRailChecks
                 Require(bounds.Right <= viewport.ClientSize.Width + 1, $"{control.GetType().Name} '{control.Name}{control.Text}' is cut off in {entry.Title}: {bounds}.");
             }
         }
-        var times = All(editor).OfType<ClipTimeInput>().Count(); Require(times == 7, $"Trim, Zoom, Speed and Sound effects should have 2, 2, 2 and 1 time fields; {times} exist.");
+        var times = All(editor).OfType<ClipTimeInput>().Count(); Require(times == 11, $"Trim, Zoom, Speed, Text, Blur and Sound effects should have 2, 2, 2, 2, 2 and 1 time fields; {times} exist.");
         Pass("nine tools and Export; every editing control appears in exactly one tool, uncropped");
 
         foreach (var right in new[] { false, true })
@@ -127,10 +129,10 @@ internal static class EditorRailChecks
         Press(Keys.Home); Press(Keys.Down); Require(Tool(EditorTool.Trim).Focused && rail.Buttons.Count(button => button.TabStop) == 1, "Arrow keys or the single tab stop failed.");
         Press(Keys.End); Require(Tool(EditorTool.Export).Focused, "End did not reach the last tool.");
         editor.Timeline.Focus(); await OpenAsync(EditorTool.Crop); editor.Timeline.Focus();
-        for (var step = 1; step <= 10; step++)
+        for (var step = 1; step <= 12; step++)
         {
             Require(window.TryEditorShortcut(Keys.Control | Keys.Tab), "Ctrl+Tab was not handled."); await editor.SectionTransition;
-            Require((int)editor.SelectedTool == (step + 1) % 10 - 1, $"Ctrl+Tab step {step} opened {editor.SelectedTool}.");
+            Require(editor.SelectedTool == EditorToolRail.Tools[(Array.FindIndex(EditorToolRail.Tools.ToArray(), entry => entry.Tool == EditorTool.Crop) + step) % 12].Tool, $"Ctrl+Tab step {step} opened {editor.SelectedTool}.");
         }
         Require(window.TryEditorShortcut(Keys.Control | Keys.Shift | Keys.Tab), "Ctrl+Shift+Tab was not handled."); await editor.SectionTransition;
         Require(editor.SelectedTool == EditorTool.Export, "Ctrl+Shift+Tab did not go back."); Save("export-options");

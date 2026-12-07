@@ -9,7 +9,7 @@ internal sealed partial class PreviewEditor
     {
         "Crop" or "Magnify" or "Frame" or "Trim & frame" or "Precise framing"=>EditorTool.Crop,
         "Trim"=>EditorTool.Trim,"Zoom" or "Motion" or "Smoothing"=>EditorTool.Zoom,"Slow motion & speed"=>EditorTool.Speed,
-        "Filters" or "Style" or "Filter controls"=>EditorTool.Filters,"Highlights" or "Trim around a marker"=>EditorTool.Highlights,
+        "Filters" or "Style" or "Filter controls"=>EditorTool.Filters,"Text"=>EditorTool.Text,"Blur"=>EditorTool.Blur,"Highlights" or "Trim around a marker"=>EditorTool.Highlights,
         "Master volume (%)" or "Source levels" or "Voice & mix protection"=>EditorTool.Audio,"Sound effects"=>EditorTool.Sounds,
         "Local AI captions" or "Transcript"=>EditorTool.Captions,_=>EditorTool.Export
     };

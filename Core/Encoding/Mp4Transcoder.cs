@@ -16,6 +16,7 @@ internal sealed record VideoExportProgress(int Percent, int Attempt);
 internal static partial class Mp4Transcoder
 {
     // A shared file keeps the mix that every player uses, plus each source on its own track.
+    internal static bool AvoidDirectEncoder; // Checks compare both export paths on one computer.
     private const uint SharedMixBits = 128_000, SharedTrackBits = 96_000;
     internal static int AudioBits(int tracks) => tracks > 0 ? (int)(SharedMixBits + tracks * SharedTrackBits) : 96_000;
     // Only where the limit is so small that separate sound would take over a third of the file does it hold the mix alone.
@@ -205,7 +206,7 @@ internal static partial class Mp4Transcoder
         } while (primed is null);
         using var firstVideo = primed;
         using var videoInput = reader.GetCurrentMediaType(SourceReaderIndex.FirstVideoStream);
-        var directNvenc = NvencH264Session.IsNvidia(device);
+        var directNvenc = !AvoidDirectEncoder && NvencH264Session.IsNvidia(device);
         var separate = clipAudio is not null && (clipAudio.Tracks.Count > 1 || sourceLayout is not null) ? clipAudio.Tracks.Count : 0;
         if (edit is null) separate = SharedTracks(maximumBytes, duration, separate);
         bitrate ??= VideoBitrate(maximumBytes, duration, audioFormat is not null, quality, separate, fillBudget: fillBudget, maximumFrameRate: maximumFrameRate);
@@ -228,9 +229,10 @@ internal static partial class Mp4Transcoder
         MediaFactory.MFSetAttributeRatio(outputType, MediaTypeAttributeKeys.FrameRate, (uint)frameRate, 1).CheckError();
         MediaFactory.MFSetAttributeRatio(outputType, MediaTypeAttributeKeys.PixelAspectRatio, 1, 1).CheckError();
         var decodedSize = videoInput.GetUInt64(MediaTypeAttributeKeys.FrameSize);
-        using var dynamicInput = !directNvenc && (edit?.DynamicFraming==true || edit?.Filters is { Count: > 0 }) ? Nv12Type(outputWidth, outputHeight, frameRate) : null;
+        using var dynamicInput = !directNvenc && (edit?.DynamicFraming==true || edit?.Filters is { Count: > 0 } || edit?.HasOverlays==true) ? Nv12Type(outputWidth, outputHeight, frameRate) : null;
         using var dynamicCrop = dynamicInput is null ? null : new GpuVideoProcessor(device, (int)(decodedSize >> 32), (int)(uint)decodedSize, outputWidth, outputHeight, frameRate, crop, false);
         using var colourFilter = !directNvenc && edit?.Filters is {Count:>0} ? new Nv12ColourFilter(device) : null;
+        using var overlay = edit?.HasOverlays == true ? new Nv12Overlay(device, edit, width, height) : null;
         using var dynamicSurface = dynamicInput is null ? null : new DecodedVideoSurface(device, videoInput);
         using var videoSamplesPool = directNvenc ? null : new GpuVideoSamplePool(manager, dynamicInput ?? videoInput);
         using var nvenc = directNvenc ? new NvencH264Session(device, (int)(decodedSize >> 32), (int)(uint)decodedSize,
@@ -246,7 +248,8 @@ internal static partial class Mp4Transcoder
         using var nvencVideo = nvenc is null ? null : new NvencTranscodeStream(device, nvenc, writer, videoStream, videoInput,
             edit is null ? frameRate : outputHeight > 1440 ? RecordingQuality.Uhd.MaximumFrameRate() : VideoFrameRate.Maximum,
             edit?.DynamicFraming==true ? time => edit.CropAt(edit.SourceAt(time / (double)TimeSpan.TicksPerSecond)).Pixels(width, height) : null,
-            edit?.Filters is { Count: > 0 } ? time=>edit.FilterAt(edit.SourceAt(time/(double)TimeSpan.TicksPerSecond)):null);
+            edit?.Filters is { Count: > 0 } ? time=>edit.FilterAt(edit.SourceAt(time/(double)TimeSpan.TicksPerSecond)):null,
+            overlay, overlay is null ? null : time => edit!.SourceAt(time / (double)TimeSpan.TicksPerSecond));
         var audioStream = -1;
         var sourceStreams = new List<ClipAudioTrack>();
         // The full mix is the first audio track: browsers and Discord play only that one.
@@ -359,7 +362,10 @@ internal static partial class Mp4Transcoder
                 using var decoded = dynamicSurface!.Read(sample);
                 dynamicCrop.SetCrop(edit!.CropAt(Math.Max(time, start) / (double)TimeSpan.TicksPerSecond).Pixels(width, height));
                 var filtered=colourFilter is null?(decoded.Texture,decoded.Subresource):colourFilter.Apply(decoded.Texture,decoded.Subresource,edit.FilterAt(Math.Max(time,start)/(double)TimeSpan.TicksPerSecond));
+                var at = Math.Max(time, start) / (double)TimeSpan.TicksPerSecond;
+                if (overlay is not null) filtered = overlay.Hide(filtered.Item1, filtered.Item2, at, owned: !ReferenceEquals(filtered.Item1, decoded.Texture));
                 dynamicCrop.Process(filtered.Item1, filtered.Item2);
+                overlay?.Write(dynamicCrop.Output, at);
                 WriteGpuSample(device, videoSamplesPool!, writer, stream, dynamicCrop.Output, sample.SampleTime, sample.SampleDuration, token);
                 return true;
             }

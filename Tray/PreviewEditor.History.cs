@@ -7,7 +7,7 @@ internal sealed partial class PreviewEditor
 {
     private sealed record EditState(decimal Start, decimal End, VideoCrop Crop, int Aspect, decimal Volume,
         Dictionary<int, double> Gains, ZoomSection[] Zoom, SpeedSection[] Speed, FilterSection[] Filters, AudioProcessing Processing,
-        IReadOnlyList<CaptionCue> Captions, bool CaptionsOn, bool Speakers, SharingPreset Sharing,SoundEffectClip[] Sounds,double CaptionPlace);
+        IReadOnlyList<CaptionCue> Captions, bool CaptionsOn, bool Speakers, SharingPreset Sharing,SoundEffectClip[] Sounds,double CaptionPlace,TextSection[] Texts,BlurSection[] Blurs);
     private readonly List<EditState> _history = [];
     private int _historyAt;
     private bool _applyingHistory, _historyReady;
@@ -15,9 +15,9 @@ internal sealed partial class PreviewEditor
     private readonly RoundedButton _undo = new("Undo · Ctrl+Z") { Name = "UndoEdit", Borderless = true },
         _redo = new("Redo · Ctrl+Y") { Name = "RedoEdit", Borderless = true };
     private EditState CaptureEdit() => new(_start.Value, _end.Value, _preview.Crop, _cropAspect.SelectedIndex,
-        _clipVolume.Value, new(Timeline.TrackGains), _zoomRegions, _speedSections, _filters, AudioOptions, _captionCues, _captionsOn.Checked, _speakerLabels.Checked,ShareOptions,_soundEffects,_captionPlace);
+        _clipVolume.Value, new(Timeline.TrackGains), _zoomRegions, _speedSections, _filters, AudioOptions, _captionCues, _captionsOn.Checked, _speakerLabels.Checked,ShareOptions,_soundEffects,_captionPlace,_texts,_blurs);
     private static bool SameEdit(EditState a, EditState b) => a.Start == b.Start && a.End == b.End && a.Crop == b.Crop && a.Aspect == b.Aspect && a.Volume == b.Volume &&
-        a.CaptionPlace==b.CaptionPlace&&a.Sounds.SequenceEqual(b.Sounds)&&a.Sharing==b.Sharing && a.Processing == b.Processing && a.CaptionsOn == b.CaptionsOn && a.Speakers == b.Speakers && a.Zoom.SequenceEqual(b.Zoom) && a.Speed.SequenceEqual(b.Speed) && a.Filters.SequenceEqual(b.Filters) &&
+        a.Texts.SequenceEqual(b.Texts)&&a.Blurs.SequenceEqual(b.Blurs)&&a.CaptionPlace==b.CaptionPlace&&a.Sounds.SequenceEqual(b.Sounds)&&a.Sharing==b.Sharing && a.Processing == b.Processing && a.CaptionsOn == b.CaptionsOn && a.Speakers == b.Speakers && a.Zoom.SequenceEqual(b.Zoom) && a.Speed.SequenceEqual(b.Speed) && a.Filters.SequenceEqual(b.Filters) &&
         a.Gains.Count == b.Gains.Count && a.Gains.All(g => b.Gains.TryGetValue(g.Key, out var v) && v == g.Value) && a.Captions.SequenceEqual(b.Captions);
     private void BuildHistory()
     {
@@ -61,7 +61,7 @@ internal sealed partial class PreviewEditor
         {
             _start.Value = state.Start; _end.Value = state.End; _clipVolume.Value = state.Volume;
             _cropAspect.SelectedIndex = state.Aspect; _preview.SetCrop(state.Crop); _drawCrop.Checked = false;
-            _zoomRegions = state.Zoom; _speedSections = state.Speed; _filters=state.Filters;
+            _zoomRegions = state.Zoom; _speedSections = state.Speed; _filters=state.Filters;_texts=state.Texts;_blurs=state.Blurs;ShowOverlays();
             _duckAudio.Checked = state.Processing.DuckGame; _duckLevel.Value = (decimal)state.Processing.DuckLevel * 100; _limitAudio.Checked = state.Processing.Limiter;
             foreach (var track in _waveforms?.Tracks ?? []) Timeline.SetTrackGain(track.Stream, state.Gains.GetValueOrDefault(track.Stream, track.DefaultGain));
             _preview.SetEditVolume((double)state.Volume / 100); Timeline.Gain = (double)state.Volume / 100;

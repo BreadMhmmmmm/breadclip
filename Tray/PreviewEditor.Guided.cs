@@ -90,11 +90,13 @@ internal sealed partial class PreviewEditor
 
         _guidedStyle=GuidedGroup("Filters","\uE71C",[..source["Filters"],.._filterRangeControls]);
         _toolGroups["Style"]=_toolGroups["Filters"]=_toolGroups["Filter controls"]=_guidedStyle;
+        var text=GuidedGroup("Text","\uE8D2",source["Text"]);var blur=GuidedGroup("Blur","\uED1A",source["Blur"]);
+        _toolGroups["Text"]=text;_toolGroups["Blur"]=blur;_toolOwners[text]=EditorTool.Text;_toolOwners[blur]=EditorTool.Blur;
         _guidedHighlights = GuidedGroup("Highlights", "\uE734", source["Highlights"]); _toolGroups["Highlights"] = _guidedHighlights;
         _toolGroups["Trim around a marker"] = _guidedHighlights;
         _toolOwners[crop] = EditorTool.Crop; _toolOwners[trim] = EditorTool.Trim; _toolOwners[zoom] = EditorTool.Zoom; _toolOwners[speed] = EditorTool.Speed;
         _toolOwners[_guidedStyle] = EditorTool.Filters; _toolOwners[_guidedHighlights] = EditorTool.Highlights;
-        _tools.Controls.AddRange([crop,trim,zoom,speed,_guidedStyle,_guidedHighlights]);
+        _tools.Controls.AddRange([crop,trim,zoom,speed,_guidedStyle,text,blur,_guidedHighlights]);
         _preview.CropChanged += _ =>
         {
             if (!_preview.CropMode && _status.Text == "Drag a frame on the video. Esc cancels.") _status.Text = "";

@@ -55,7 +55,7 @@ internal static class TrackMotionChecks
             foreach (var (time, picture) in kept) { var folder = Directory.CreateDirectory(Path.Combine(evidence, name)).FullName; picture.Save(Path.Combine(folder, $"{time - pressed:0000}.png")); picture.Dispose(); }
             sheet.Save(Path.Combine(evidence, name + ".png"));
         }
-        var tools = new[] { EditorTool.Crop, EditorTool.Zoom, EditorTool.Crop, EditorTool.Speed, EditorTool.Crop, EditorTool.Filters, EditorTool.Crop, EditorTool.Sounds, EditorTool.Crop, EditorTool.Zoom, EditorTool.Speed, EditorTool.Crop };
+        var tools = new[] { EditorTool.Crop, EditorTool.Zoom, EditorTool.Crop, EditorTool.Speed, EditorTool.Crop, EditorTool.Filters, EditorTool.Crop, EditorTool.Sounds, EditorTool.Crop, EditorTool.Text, EditorTool.Blur, EditorTool.Crop, EditorTool.Zoom, EditorTool.Speed, EditorTool.Crop };
         await editor.ShowToolAsync(EditorTool.Crop); await Task.Delay(1000);
         for (var i = 1; i < tools.Length; i++) { var to = tools[i]; await Film($"{i:00}-{tools[i - 1]}-{to}", () => { editor.Rail.Buttons.Single(b => b.Tool == to).PerformClick(); return Task.CompletedTask; }); await Task.Delay(300); }
         foreach (var fault in faults) Console.WriteLine("FAULT " + fault); if (faults.Count > 0) throw new InvalidDataException("A track did not grow or shrink smoothly."); Console.WriteLine("PASS tracks");

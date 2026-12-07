@@ -27,7 +27,7 @@ internal sealed partial class PreviewEditor
     private ClipMarker[] _clipMarkers=[];
     private AudioProcessing AudioOptions=>new(_duckAudio.Checked,(double)_duckLevel.Value/100,_limitAudio.Checked);
     internal VideoEdit CurrentEdit=>new(TimeSpan.FromSeconds((double)_start.Value),TimeSpan.FromSeconds((double)_end.Value),_preview.Crop,
-        (double)_clipVolume.Value/100,Timeline.TrackGains,Speeds:_speedSections,Processing:AudioOptions,ZoomRanges:_zoomRegions,Filters:_filters,SoundEffects:_soundEffects);
+        (double)_clipVolume.Value/100,Timeline.TrackGains,Speeds:_speedSections,Processing:AudioOptions,ZoomRanges:_zoomRegions,Filters:_filters,SoundEffects:_soundEffects,Texts:_texts,Blurs:_blurs,DrawText:TextPainter.Picture);
     private static ListBox ToolList(string name)=>new ClipToolList{Name=name,AccessibleName=name,Width=300,Height=70};
     private readonly RoundedButton _removeZoom=new("Remove range"){Name="RemoveZoomRange"},_removeSpeed=new("Remove section"){Name="RemoveSpeedSection"},_removeMarker=new("Remove marker"){Name="RemoveClipMarker"};
     private void BuildCreatorTools()
@@ -61,7 +61,7 @@ internal sealed partial class PreviewEditor
         _removeSpeed.Click+=(_,_)=>{if(SelectedBlock(2)>=0){Timeline.SelectMotion(2,_speedList.SelectedIndex,quiet:true);DeleteSelection();}};
         _speedList.Click+=(_,_)=>{if(SelectedBlock(2)>=0)Timeline.SelectMotion(2,_speedList.SelectedIndex);};
         _tools.Controls.Add(_speedList);
-        BuildMotionTimeline();BuildMarkerTools();
+        BuildTextControls();BuildBlurControls();BuildMotionTimeline();BuildMarkerTools();
         _duckAudio.AccentTint=_limitAudio.AccentTint=StudioAudio;
         _audioTools.Controls.Add(Heading("Voice & mix protection"));_audioTools.Controls.Add(ToggleRow("Lower the game when someone speaks",_duckAudio));
         _audioTools.Controls.Add(StudioRow(StudioLabel("Game level during speech (%)"),_duckLevel,80,40));_audioTools.Controls.Add(ToggleRow("Prevent clipping",_limitAudio));_audioTools.Controls.Add(_effectHint);
@@ -97,10 +97,11 @@ internal sealed partial class PreviewEditor
     private void ResetCreatorTools()
     {
         _soundEffects=[];_selectedSound=-1;_preview.SetSoundEffects([]);Timeline.SetSoundEffects([]);
+        _texts=[];_blurs=[];_selectedText=_selectedBlur=-1;ShowOverlays();
         _zoomRegions=[];_speedSections=[];_filters=[];_selectedZoom=_selectedFilter=-1;_preview.PickFocus=false;
         _duckAudio.Checked=_defaultProcessing.DuckGame;_limitAudio.Checked=_defaultProcessing.Limiter;_duckLevel.Value=(decimal)_defaultProcessing.DuckLevel*100;
         _speedList.ClearSelected();_syncingMotionFields=true;
-        try{foreach(var field in new[]{_speedIn,_speedOut,_zoomIn,_zoomOut,_soundIn})field.Maximum=Math.Max(0,(decimal)_preview.Duration.TotalSeconds);_speedIn.Value=0;_speedOut.Value=Math.Min(2,_speedOut.Maximum);}
+        try{foreach(var field in new[]{_speedIn,_speedOut,_zoomIn,_zoomOut,_soundIn,_textIn,_textOut,_blurIn,_blurOut})field.Maximum=Math.Max(0,(decimal)_preview.Duration.TotalSeconds);_speedIn.Value=0;_speedOut.Value=Math.Min(2,_speedOut.Maximum);}
         finally{_syncingMotionFields=false;}
         SyncMotionLists();ApplyCreatorPreview();
     }

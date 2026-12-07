@@ -1386,7 +1386,7 @@ internal sealed class RoundedButton : Button
 
                 {
 
-                    var compact=Parent?.Name=="CropAspectChoices";
+                    var compact=Parent?.Name is "CropAspectChoices" or "TextLookChoices";
 
                     var iconSize=compact&&IconPainter is not null?(int)(44*DeviceDpi/96f):UiScale.Px(compact?18:28,compact?14:20);
 

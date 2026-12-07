@@ -37,6 +37,18 @@ internal interface IOnVideoEdits
     string? FilterAtPlayhead { get; }
     double CaptionPlace { get; }
     void SetCaptionPlace(double place, bool final);
+    IReadOnlyList<TextSection> Texts { get; }
+    IReadOnlyList<BlurSection> Blurs { get; }
+    int SelectedText { get; }
+    int SelectedBlur { get; }
+    BlurLook NextBlur { get; }
+    // Where the typing line is in the chosen text, or -1 when nothing is being typed.
+    int TextCaret { get; }
+    void ChooseOverlay(EditorTool tool, int index);
+    void ChangeText(int index, TextSection text);
+    // An index of -1 adds one.
+    void ChangeBlur(int index, VideoCrop area);
+    void TypeText();
 }
 
 // The open editing tool, drawn over the video. It redraws only when something
@@ -60,7 +72,7 @@ internal sealed class OnVideoLayer : FrameworkElement, IDisposable
     internal OnVideoLayer(ClipPreview preview, IOnVideoEdits edits)
     {
         Preview = preview; Edits = edits; Focusable = false; ClipToBounds = true;
-        _tools = new OnVideoTool[] { new TrimTool(this), new ZoomFrameTool(this), new FilterWipeTool(this), new PinsTool(this), new SoundDropTool(this), new CaptionTool(this) }
+        _tools = new OnVideoTool[] { new TrimTool(this), new ZoomFrameTool(this), new FilterWipeTool(this), new PinsTool(this), new SoundDropTool(this), new CaptionTool(this), new TextTool(this), new BlurTool(this) }
             .ToDictionary(tool => tool.Tool);
         foreach (var tool in _tools.Values) _shown[tool.Tool] = new(0, value => { tool.ShownChanged(value); InvalidateVisual(); }, rest: .004);
     }

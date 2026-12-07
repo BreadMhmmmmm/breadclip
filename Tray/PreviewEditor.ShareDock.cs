@@ -43,7 +43,7 @@ internal sealed partial class PreviewEditor
     }
     private async Task FocusTrackToolAsync(int index,int request)
     {
-        var title=index switch{0=>"Zoom",1=>"Slow motion & speed",2=>"Filters",4=>"Sound effects",_=>"Source levels"};
+        var title=index switch{0=>"Zoom",1=>"Slow motion & speed",2=>"Filters",4=>"Sound effects",5=>"Text",6=>"Blur",_=>"Source levels"};
         var tool=ToolFor(title);
         if(!_paneExpanded&&_expandPane is{} expand){await expand(()=>{SettleTool(tool);OpenTool(title);});return;}
         if(IsDisposed||request!=_motionToolRequest)return;

@@ -36,7 +36,7 @@ internal sealed partial class PreviewEditor : IOnVideoEdits
         if (_onVideo is null && tool is not null and not EditorTool.Crop and not EditorTool.Export)
         { _onVideo = new(_preview, this); _onVideo.SetFilm(_film); _preview.AddOnVideo(_onVideo); }
         _onVideo?.Show(tool);
-        _preview.LensOpen = tool == EditorTool.Zoom && !_preview.IsPlaying;
+        _preview.LensOpen = tool is EditorTool.Zoom or EditorTool.Blur && !_preview.IsPlaying; _preview.Writing = tool == EditorTool.Text;
         var frame = tool == EditorTool.Crop && !_preview.IsPlaying && !_frameHidden;
         if (_preview.CropDragging || frame == _preview.CropMode || !frame && !_frameShown) return;
         _frameShown = frame; _preview.ShowCropFrame(frame);

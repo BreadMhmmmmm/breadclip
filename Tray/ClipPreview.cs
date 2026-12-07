@@ -212,7 +212,7 @@ internal sealed partial class ClipPreview : GlassUserControl
         if (_playing && HasCustomSpeed && Math.Abs((_media.Position - Position).TotalSeconds) > .12 && Stopwatch.GetElapsedTime(_lastClockCorrection).TotalMilliseconds > 200)
         { _media.Position = Position; _lastClockCorrection = Stopwatch.GetTimestamp(); }
         if (_zoomKeys.Count > 0||_zoomRanges.Count>0) ApplyFraming(false);
-        UpdateFilter();
+        UpdateFilter(); UpdateOverlays();
     }
     private WasapiOut? _audioOutput;
     private TimeSpan _duration;
@@ -1052,7 +1052,7 @@ internal sealed partial class ClipPreview : GlassUserControl
         if (animate && !oldClip.IsEmpty) _viewClip.BeginAnimation(WpfMedia.RectangleGeometry.RectProperty,
             new WpfAnimation.RectAnimation(oldClip, source, duration)
             { EasingFunction = new WpfAnimation.CubicEase { EasingMode = WpfAnimation.EasingMode.EaseOut }, FillBehavior = WpfAnimation.FillBehavior.Stop });
-        PlaceCaption(); _onVideo?.Refresh();
+        PlaceCaption(); UpdateOverlays(); _onVideo?.Refresh();
     }
 
     private void RevealDecodedPreview()
@@ -1280,7 +1280,7 @@ internal sealed partial class ClipPreview : GlassUserControl
     internal void Release()
     {
         CancelDecoderSeek(); ClearLoadingPoster();
-        SetCaptions([], false);
+        SetCaptions([], false); _texts = []; _blurs = []; UpdateOverlays();
         _zoomKeys = []; _zoomRanges=[]; _filterRanges=[]; if (_media is not null) _media.Effect=null; PickFocus=false; _speedSections = []; _processing = new(); if (_media is not null) _media.SpeedRatio = 1; _playTiming = null; _motionPosition = TimeSpan.Zero;
         _timer.Stop();
         StopAudio(); _audio?.Dispose(); _audio = null; _soundEffects=[]; if (_media is not null) _media.IsMuted = false;

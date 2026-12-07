@@ -210,7 +210,7 @@ internal sealed class FramedTextBox : GlassPanel
     }
     public override Size GetPreferredSize(Size proposedSize) => new(proposedSize.Width, Math.Max(UiScale.Px(38, 30), _box.PreferredHeight + 10));
     protected override void OnLayout(LayoutEventArgs e)
-    { base.OnLayout(e); if (_box is not null) _box.SetBounds(10, Math.Max(1, (Height - _box.PreferredHeight) / 2), Math.Max(1, Width - 20), _box.PreferredHeight); }
+    { base.OnLayout(e); if (_box is { Multiline: true }) _box.SetBounds(12, 10, Math.Max(1, Width - 24), Math.Max(1, Height - 20)); else if (_box is not null) _box.SetBounds(10, Math.Max(1, (Height - _box.PreferredHeight) / 2), Math.Max(1, Width - 20), _box.PreferredHeight); }
     protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); if (_box is not null) { _box.Font = Font; PerformLayout(); } }
     protected override void OnPaint(PaintEventArgs e)
     {

@@ -2,7 +2,7 @@ using System.ComponentModel;
 
 namespace InstantReplay.Tray;
 
-internal enum EditorTool { Export = -1, Crop, Trim, Zoom, Speed, Filters, Highlights, Audio, Sounds, Captions }
+internal enum EditorTool { Export = -1, Crop, Trim, Zoom, Speed, Filters, Text, Blur, Highlights, Audio, Sounds, Captions }
 
 // The editing tools as one column of native buttons on the pane's outer edge.
 // It stays in place when the pane is hidden, so a tool is always one click away.
@@ -17,6 +17,7 @@ internal sealed class EditorToolRail : GlassPanel
     {
         EditorTool.Trim => "#ffd02e", EditorTool.Zoom => "#b69df5", EditorTool.Speed => "#dda56c", EditorTool.Filters => "#dd97c0",
         EditorTool.Highlights => "#e8b36c", EditorTool.Audio => "#63ccb3", EditorTool.Sounds => "#e16c6d", EditorTool.Export => "#8fd18f",
+        EditorTool.Text => "#7fd6e8", EditorTool.Blur => "#aeb9cc",
         _ => "#73aef1"
     });
     internal static readonly IReadOnlyList<(EditorTool Tool, string Label, string Title, string Glyph)> Tools =
@@ -26,6 +27,8 @@ internal sealed class EditorToolRail : GlassPanel
         (EditorTool.Zoom, "Zoom", "Zoom", ""),
         (EditorTool.Speed, "Speed", "Speed", ""),
         (EditorTool.Filters, "Filters", "Filters", ""),
+        (EditorTool.Text, "Text", "Text", "\uE8D2"),
+        (EditorTool.Blur, "Blur", "Blur", "\uED1A"),
         (EditorTool.Highlights, "Highlights", "Highlights", ""),
         (EditorTool.Audio, "Audio", "Audio", ""),
         (EditorTool.Sounds, "Sound effects", "Sound effects", ""),

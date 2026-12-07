@@ -19,7 +19,10 @@ internal sealed record VideoCrop(double Left = 0, double Top = 0, double Right =
 internal sealed partial record VideoEdit(TimeSpan Start, TimeSpan End, VideoCrop Crop, double Volume = 1,
     IReadOnlyDictionary<int, double>? TrackGains = null, IReadOnlyList<ZoomKeyframe>? Zooms = null,
     IReadOnlyList<SpeedSection>? Speeds = null, AudioProcessing? Processing = null,
-    IReadOnlyList<ZoomSection>? ZoomRanges = null, IReadOnlyList<FilterSection>? Filters = null,IReadOnlyList<SoundEffectClip>? SoundEffects=null)
+    IReadOnlyList<ZoomSection>? ZoomRanges = null, IReadOnlyList<FilterSection>? Filters = null,IReadOnlyList<SoundEffectClip>? SoundEffects=null,
+    // What someone wrote or hid is never written to the log.
+    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<TextSection>? Texts = null, [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<BlurSection>? Blurs = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] Func<TextSection, int, int, TextPicture?>? DrawText = null)
 {
     internal void Validate(TimeSpan duration, int width, int height)
     {
@@ -30,6 +33,7 @@ internal sealed partial record VideoEdit(TimeSpan Start, TimeSpan End, VideoCrop
         Crop.Pixels(width, height);
         ValidateTiming(duration, width, height);
         ValidateEffects(duration, width, height);
+        ValidateOverlays(duration);
         AudioMixSettings.ValidateGain(Volume);
         if (TrackGains is not null)
         foreach (var (stream, gain) in TrackGains)

@@ -47,7 +47,7 @@ internal sealed partial class WaveformTimeline : Control
     private int NoAudioReserve => !_analyzingAudio && _audioVisible && _tracks.Count == 0 && _message.Length > 0 ? 28 : 0;
     internal int PreferredHeight => Math.Max(ContentHeight,RulerHeight+MinimumVideoHeight+MotionRows*MinimumMotionHeight+(_audioVisible?Math.Max(_reservedAudioRows*MinimumAudioHeight,NoAudioReserve):0)+8);
     private int AudioRows=>_audioVisible?(_analyzingAudio?_reservedAudioRows:_tracks.Count>0?(_audioExpanded?_tracks.Count:1):0):0;
-    private int MotionRows=>(_showZoom?1:0)+(_showSpeed?1:0)+(_showFilters?1:0)+(_showSounds?1:0);
+    private int MotionRows=>(_showZoom?1:0)+(_showSpeed?1:0)+(_showFilters?1:0)+(_showSounds?1:0)+(_showText?1:0)+(_showBlur?1:0);
     private int VisibleRows=>1+MotionRows+AudioRows;
     private int MinimumContentHeight=>RulerHeight+MinimumVideoHeight+MotionRows*MinimumMotionHeight+AudioRows*MinimumAudioHeight+8+NoAudioReserve;
     internal int ContentHeight=>MinimumContentHeight+(_stableRowExtra??0)*VisibleRows+(_stableRowExtra is null?0:_stableVideoRemainder);
@@ -67,7 +67,7 @@ internal sealed partial class WaveformTimeline : Control
         var at=root.PointToClient(PointToScreen(Point.Empty));var result=new Dictionary<string,Rectangle>();
         void Add(string key,int top,int height)=>result[key]=new(at.X,at.Y+top,Width,height);
         Add("ruler",0,RulerHeight);Add("video",RulerHeight,VideoHeight);
-        for(var lane=1;lane<=4;lane++)if(Shown(lane))Add("effect-"+lane,LaneTop(lane),MotionHeight);
+        foreach(var lane in Lanes)if(Shown(lane))Add("effect-"+lane,LaneTop(lane),MotionHeight);
         for(var i=0;!_analyzingAudio&&i<AudioRows;i++)Add(_audioExpanded&&i<_tracks.Count?"audio-"+_tracks[i].Stream:"audio-row-"+i,AudioTop+i*LaneHeight,LaneHeight);
         return result;
     }
@@ -446,7 +446,7 @@ internal sealed partial class WaveformTimeline : Control
     // Bring one block up to a size that is easy to work with.
     internal void ShowCloseUp(int lane, int index, bool onlyIfSmall = false)
     {
-        if (_duration <= 0 || lane is < 1 or > 4 || index < 0 || index >= _effects[lane - 1].Length) return;
+        if (_duration <= 0 || lane is < 1 or > 6 || index < 0 || index >= _effects[lane - 1].Length) return;
         var block = _effects[lane - 1][index]; var length = Math.Max(1e-4, block.End - block.Start); var visibleNow = _duration / _zoom;
         if (onlyIfSmall && length / visibleNow * Math.Max(1, Width - LabelWidth - RightInset) >= 90 * BlockScale) return;
         var zoom = ZoomLevels.LastOrDefault(level => level <= MaximumZoom && _duration / level >= length * 2.5, 1);

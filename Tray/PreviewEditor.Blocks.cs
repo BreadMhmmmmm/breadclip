@@ -6,7 +6,7 @@ namespace InstantReplay.Tray;
 internal sealed partial class PreviewEditor
 {
     private readonly NumericUpDown _zoomIn = Seconds("Zoom start"), _zoomOut = Seconds("Zoom end"), _soundIn = Seconds("Sound start");
-    private readonly Dictionary<int, List<Control>> _blockControls = new() { [1] = [], [2] = [], [4] = [] };
+    private readonly Dictionary<int, List<Control>> _blockControls = new() { [1] = [], [2] = [], [4] = [], [5] = [], [6] = [] };
     private RoundedButton[] _trackChips = [];
 
     private int SelectedBlock(int lane) => lane switch
@@ -14,6 +14,8 @@ internal sealed partial class PreviewEditor
         1 => _selectedZoom < _zoomRegions.Length ? _selectedZoom : -1,
         2 => _speedList.SelectedIndex < _speedSections.Length ? _speedList.SelectedIndex : -1,
         3 => _selectedFilter < _filters.Length ? _selectedFilter : -1,
+        5 => _selectedText < _texts.Length ? _selectedText : -1,
+        6 => _selectedBlur < _blurs.Length ? _selectedBlur : -1,
         _ => _selectedSound < _soundEffects.Length ? _selectedSound : -1
     };
     private (double Start, double End)[] Blocks(int lane) => lane switch
@@ -21,9 +23,11 @@ internal sealed partial class PreviewEditor
         1 => _zoomRegions.Select(r => (r.Start, r.End)).ToArray(),
         2 => _speedSections.Select(r => (r.Start, r.End)).ToArray(),
         3 => _filters.Select(r => (r.Start, r.End)).ToArray(),
+        5 => _texts.Select(r => (r.Start, r.End)).ToArray(),
+        6 => _blurs.Select(r => (r.Start, r.End)).ToArray(),
         _ => _soundEffects.Select(r => (r.Start, r.End)).ToArray()
     };
-    private static string BlockName(int lane) => lane switch { 1 => "Zoom", 2 => "Speed change", 3 => "Filter", _ => "Sound" };
+    private static string BlockName(int lane) => lane switch { 1 => "Zoom", 2 => "Speed change", 3 => "Filter", 5 => "Text", 6 => "Blur", _ => "Sound" };
 
     // The first space at or after a time, shortened to what is free.
     private (double Start, double End)? FreeSpace(int lane, double from, double length)
@@ -55,6 +59,7 @@ internal sealed partial class PreviewEditor
     private void DuplicateBlock(int lane)
     {
         var index = SelectedBlock(lane); if (index < 0 || !CanEditCreator()) return;
+        if (lane >= 5) { DuplicateOverlay(lane, index); return; }
         var block = Blocks(lane)[index]; var length = block.End - block.Start; double start;
         if (lane == 4)
         {
@@ -89,9 +94,10 @@ internal sealed partial class PreviewEditor
         var index = SelectedBlock(lane); if (index < 0 || !CanEditCreator()) return;
         var blocks = Blocks(lane); var block = blocks[index]; var duration = _preview.Duration.TotalSeconds; var least = Timeline.ShortestBlock;
         if (lane == 4) { var length = block.End - block.Start; block.Start = Math.Clamp(time, 0, Math.Max(0, duration - length)); block.End = block.Start + length; }
-        else if (end) block.End = Math.Clamp(time, block.Start + least, index + 1 < blocks.Length ? blocks[index + 1].Start : duration);
-        else block.Start = Math.Clamp(time, index > 0 ? blocks[index - 1].End : 0, block.End - least);
+        else if (end) block.End = Math.Clamp(time, block.Start + least, lane < 4 && index + 1 < blocks.Length ? blocks[index + 1].Start : duration);
+        else block.Start = Math.Clamp(time, lane < 4 && index > 0 ? blocks[index - 1].End : 0, block.End - least);
         _preview.Pause(); ChangeTimelineEffect(lane, index, new(block.Start, block.End, ""), keepOpen: step);
+        if (lane >= 5) index = SelectedBlock(lane);
         if (lane == 4) index = Array.FindIndex(Blocks(4), value => Math.Abs(value.Start - block.Start) < 1e-6);
         Timeline.SelectMotion(lane, index, quiet: true); if (lane == 4) SelectSound(index);
         ShowEdge(end ? block.End : block.Start); SyncSelectedMotionFields();
@@ -109,7 +115,7 @@ internal sealed partial class PreviewEditor
     // Close up, duplicate and delete sit together under every chosen block.
     private Control[] BlockActions(int lane, RoundedButton delete, string deleteText)
     {
-        var name = lane switch { 1 => "Zoom", 2 => "Speed", _ => "Sound" };
+        var name = lane switch { 1 => "Zoom", 2 => "Speed", 5 => "Text", 6 => "Blur", _ => "Sound" };
         var close = new RoundedButton("Close up") { Name = name + "CloseUp", AccessibleDescription = "Enlarge the timeline around this block." }.WithIcon("\uE8A3");
         var copy = new RoundedButton("Duplicate") { Name = name + "Duplicate" }.WithIcon("\uE8C8");
         close.Click += (_, _) => { if (!Timeline.WholeClipShown && close.Text != "Close up") Timeline.ShowWholeClip(); else Timeline.ShowCloseUp(lane, SelectedBlock(lane)); };
@@ -134,15 +140,16 @@ internal sealed partial class PreviewEditor
     }
 
     // A tool that works on a track shows that track.
-    private void ShowTrack(int lane) { if (_trackChips.Length == 5 && !Timeline.Shown(lane)) _trackChips[lane == 4 ? 4 : lane - 1].PerformClick(); }
+    private void ShowTrack(int lane) { if (_trackChips.Length > 0 && !Timeline.Shown(lane)) _trackChips[ChipOf(lane)].PerformClick(); }
+    private static int ChipOf(int lane) => lane >= 4 ? lane : lane - 1;
     // A track opened by a tool goes away again if nothing was put on it, so looking
     // through the tools does not keep shrinking the video.
     private int _borrowedTrack; private bool _holdTracks;
-    private void ApplyTracks() => Timeline.SetTrackVisibility(_trackChips[0].Emphasized, _trackChips[1].Emphasized, _trackChips[2].Emphasized, _trackChips[3].Emphasized, _trackChips[4].Emphasized);
-    private static int TrackOf(EditorTool tool) => tool switch { EditorTool.Zoom => 1, EditorTool.Speed => 2, EditorTool.Sounds => 4, _ => 0 };
+    private void ApplyTracks() => Timeline.SetTrackVisibility(_trackChips[0].Emphasized, _trackChips[1].Emphasized, _trackChips[2].Emphasized, _trackChips[3].Emphasized, _trackChips[4].Emphasized, _trackChips[5].Emphasized, _trackChips[6].Emphasized);
+    private static int TrackOf(EditorTool tool) => tool switch { EditorTool.Zoom => 1, EditorTool.Speed => 2, EditorTool.Sounds => 4, EditorTool.Text => 5, EditorTool.Blur => 6, _ => 0 };
     private bool MovesTracks(EditorTool tool)
     {
-        if (_preview.LoadedPath is null || _trackChips.Length != 5) return false; var lane = TrackOf(tool);
+        if (_preview.LoadedPath is null || _trackChips.Length == 0) return false; var lane = TrackOf(tool);
         return lane > 0 && !Timeline.Shown(lane) || _borrowedTrack > 0 && _borrowedTrack != lane && Timeline.Shown(_borrowedTrack) && Blocks(_borrowedTrack).Length == 0;
     }
     private void ToolOpened(EditorTool tool)
@@ -152,31 +159,33 @@ internal sealed partial class PreviewEditor
         var lane = TrackOf(tool); _holdTracks = true;
         try
         {
-            if (_borrowedTrack is > 0 and var borrowed && borrowed != lane) { _borrowedTrack = 0; if (Timeline.Shown(borrowed) && Blocks(borrowed).Length == 0) _trackChips[borrowed == 4 ? 4 : borrowed - 1].PerformClick(); }
+            if (_borrowedTrack is > 0 and var borrowed && borrowed != lane) { _borrowedTrack = 0; if (Timeline.Shown(borrowed) && Blocks(borrowed).Length == 0) _trackChips[ChipOf(borrowed)].PerformClick(); }
             if (lane > 0) { if (!Timeline.Shown(lane)) _borrowedTrack = lane; ShowTrack(lane); }
         }
-        finally { _holdTracks = false; if (_trackChips.Length == 5) ApplyTracks(); }
+        finally { _holdTracks = false; if (_trackChips.Length > 0) ApplyTracks(); }
         if (lane == 0) return;
         if (SelectedBlock(lane) >= 0 || !CanEditCreator()) return;
         var at = _preview.Position.TotalSeconds; var here = Array.FindIndex(Blocks(lane), block => at >= block.Start && at < block.End);
         if (here < 0 || lane == 4) return;
-        if (lane == 1) _selectedZoom = here; else _speedList.SelectedIndex = here;
+        if (lane == 1) _selectedZoom = here; else if (lane == 5) _selectedText = here; else if (lane == 6) _selectedBlur = here; else _speedList.SelectedIndex = here;
         Timeline.SelectMotion(lane, here, quiet: true); SyncSelectedMotionFields();
     }
 
     internal Control TimelineOptions()
     {
         var row = Row(); row.Margin = Padding.Empty; row.Padding = new(8, 0, 0, 0);
-        var tools = new[] { EditorTool.Zoom, EditorTool.Speed, EditorTool.Filters, EditorTool.Audio, EditorTool.Sounds };
-        var names = new[] { "Zoom", "Speed", "Filters", "Audio", "SoundEffects" }; var labels = new[] { "Zoom", "Speed", "Filters", "Audio", "Sound effects" };
+        var tools = new[] { EditorTool.Zoom, EditorTool.Speed, EditorTool.Filters, EditorTool.Audio, EditorTool.Sounds, EditorTool.Text, EditorTool.Blur };
+        var names = new[] { "Zoom", "Speed", "Filters", "Audio", "SoundEffects", "Text", "Blur" }; var labels = new[] { "Zoom", "Speed", "Filters", "Audio", "Sound effects", "Text", "Blur" };
         _trackChips = tools.Select((tool, i) => new RoundedButton(labels[i], i == 3) { Name = "Show" + names[i] + "Tracks", TrackChip = true, AccentTint = EditorToolRail.Tint(tool), AutoSize = false, MinimumSize = Size.Empty }).ToArray();
         for (var i = 0; i < _trackChips.Length; i++)
         {
             var chip = _trackChips[i]; chip.WithIcon(EditorToolRail.Tools.First(entry => entry.Tool == tools[i]).Glyph); chip.MinimumSize = Size.Empty; chip.Size = new(i == 4 ? 136 : 88, 30); chip.Margin = new(0, 5, 6, 0);
             void Describe() => chip.AccessibleDescription = $"{(chip.Emphasized ? "Shown. Hide" : "Hidden. Show")} the {labels[Array.IndexOf(_trackChips, chip)].ToLowerInvariant()} track. Edits are kept.";
             chip.Click += (_, _) => { chip.Emphasized = !chip.Emphasized; Describe(); if (!_holdTracks) ApplyTracks(); };
-            row.Controls.Add(chip); Describe();
+            Describe();
         }
+        // In the order of the rows below.
+        foreach (var i in new[] { 0, 1, 2, 5, 6, 4, 3 }) row.Controls.Add(_trackChips[i]);
         Timeline.SetTrackVisibility(false, false, false, true);
         return row;
     }

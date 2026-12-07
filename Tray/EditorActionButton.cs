@@ -7,6 +7,10 @@ internal sealed class EditorActionButton : Button
     private Color _accent;
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal Color AccentTint {get=>_accent;set{_accent=value;Invalidate();}}
+    private bool _quiet;
+    // Present, but not the main thing to press.
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool Quiet {get=>_quiet;set{if(_quiet==value)return;_quiet=value;Invalidate();}}
     private string _detail = "";
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal string Detail { get => _detail; set { if (_detail == value) return; _detail = value; AccessibleDescription = value; Invalidate(); } }
@@ -30,7 +34,7 @@ internal sealed class EditorActionButton : Button
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; WindowTheme.PaintCanvas(g,this,Parent?.BackColor??WindowTheme.Surface); g.SmoothingMode = SmoothingMode.AntiAlias;
-        var scale = DeviceDpi / 96f; var tint = EditorTrackColors.OnSurface(_accent); var ink = WindowTheme.Readable(tint);
+        var scale = DeviceDpi / 96f; var tint = _quiet ? WindowTheme.Blend(WindowTheme.Raised, WindowTheme.Text, .12) : EditorTrackColors.OnSurface(_accent); var ink = WindowTheme.Readable(tint);
         using var path = WindowTheme.Round(new RectangleF(.5f, 1.5f, Math.Max(1, Width - 1.5f), Math.Max(1, Height - 3.5f)), Math.Min(Height / 2f - 2, 21 * scale));
         var hover = ClientRectangle.Contains(PointToClient(MousePosition)); var pressed = hover && MouseButtons == MouseButtons.Left && Capture;
         using (var fill = new SolidBrush(!Enabled ? WindowTheme.Raised : WindowTheme.Blend(tint, ink, pressed ? .14 : hover ? .06 : 0))) g.FillPath(fill, path);

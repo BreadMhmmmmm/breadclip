@@ -116,7 +116,7 @@ internal sealed class NvencH264Session : IDisposable
     }
 
     internal void SetCrop(RawRect crop) => _processor!.SetCrop(crop);
-    internal unsafe IMFSample Encode(ID3D11Texture2D texture, uint subresource, long time, long duration)
+    internal unsafe IMFSample Encode(ID3D11Texture2D texture, uint subresource, long time, long duration, Action<ID3D11Texture2D>? finish = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_completed || time < 0 || duration <= 0) throw new InvalidOperationException("NVENC requires an active session and positive frame duration.");
@@ -125,6 +125,7 @@ internal sealed class NvencH264Session : IDisposable
         if (hardwareTime < _nextTimestamp) throw new InvalidOperationException("NVENC frame timestamps must not overlap.");
         var preprocess = Stopwatch.GetTimestamp();
         _processor!.Process(texture, subresource);
+        finish?.Invoke(_processor.Output);
         LastPreprocessTime = Stopwatch.GetElapsedTime(preprocess);
         var mapped = new NvEncMapInputResource { Version = NV_ENC_MAP_INPUT_RESOURCE_VER, RegisteredResource = _registered };
         _encoder.MapInputResource(ref mapped);

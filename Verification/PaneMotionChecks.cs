@@ -41,7 +41,7 @@ internal static class PaneMotionChecks
             static Bitmap Small(Bitmap a) { var s = new Bitmap(a.Width / 12, a.Height / 12); using var g = Graphics.FromImage(s); g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(a, 0, 0, s.Width, s.Height); return s; }
             static double Apart(Bitmap a, Bitmap b) { using var p = Small(a); using var q = Small(b); double sum = 0; for (var y = 0; y < p.Height; y++) for (var x = 0; x < p.Width; x++) { var c = p.GetPixel(x, y); var d = q.GetPixel(x, y); sum += Math.Abs(c.R - d.R) + Math.Abs(c.G - d.G) + Math.Abs(c.B - d.B); } return sum / p.Width / p.Height / 3; }
             static bool Pale(Bitmap a) { var n = 0; for (var y = 10; y < a.Height; y += 40) if (a.GetPixel(a.Width / 4, y).GetBrightness() > .9f) n++; return n > 5; }
-            var all = frames.ToArray(); var pale = all.Where(f => Pale(f.Image)).ToArray(); if (pale.Length > 0) faults.Add($"{name}: {pale.Length} pale frames, {pale[0].At - pressed:0} to {pale[^1].At - pressed:0} ms");
+            var all = frames.ToArray(); var pale = all.Where(f => Pale(f.Image)).ToArray(); if (pale.Length > 0) pale[0].Image.Save(Path.Combine(evidence, name + "-pale.png")); if (pale.Length > 0) faults.Add($"{name}: {pale.Length} pale frames, {pale[0].At - pressed:0} to {pale[^1].At - pressed:0} ms");
             if (steps.Where(s => s.Width >= 0).ToArray() is { Length: > 0 } shown && !name.EndsWith("playing"))
             {
                 var final = shown[^1].Width; var landed = shown.Reverse().TakeWhile(s => Math.Abs(s.Width - final) <= 1).Last().At + 20;

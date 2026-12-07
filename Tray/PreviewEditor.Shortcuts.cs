@@ -32,8 +32,8 @@ internal sealed partial class PreviewEditor
             case Keys.O: _end.Value = Math.Clamp((decimal)_preview.Position.TotalSeconds,0,_end.Maximum); return true;
             case Keys.Control | Keys.Tab:
             case Keys.Control | Keys.Shift | Keys.Tab:
-                // Rail order: nine editing tools, then Export.
-                _ = ShowToolAsync((EditorTool)(((int)_requestedTool + 1 + (keys.HasFlag(Keys.Shift) ? 9 : 1)) % 10 - 1)); return true;
+                var order = EditorToolRail.Tools.Select(entry => entry.Tool).ToArray();
+                _ = ShowToolAsync(order[(Array.IndexOf(order, _requestedTool) + (keys.HasFlag(Keys.Shift) ? order.Length - 1 : 1)) % order.Length]); return true;
         }
         return false;
     }

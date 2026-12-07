@@ -16,11 +16,13 @@ internal sealed class NvencTranscodeStream : IDisposable
     private readonly Func<long, Vortice.RawRect>? _cropAt;
     private readonly Func<long, FilterSection?>? _filterAt;
     private readonly Nv12ColourFilter? _filter;
+    private readonly Nv12Overlay? _overlay; // Owned by the export.
+    private readonly Func<long, double>? _sourceAt;
 
-    internal NvencTranscodeStream(CaptureDevice device, NvencH264Session encoder, IMFSinkWriter writer, int stream, IMFMediaType input, int fps, Func<long, Vortice.RawRect>? cropAt = null, Func<long, FilterSection?>? filterAt = null)
+    internal NvencTranscodeStream(CaptureDevice device, NvencH264Session encoder, IMFSinkWriter writer, int stream, IMFMediaType input, int fps, Func<long, Vortice.RawRect>? cropAt = null, Func<long, FilterSection?>? filterAt = null, Nv12Overlay? overlay = null, Func<long, double>? sourceAt = null)
     {
         _surface = new(device, input); _encoder = encoder; _writer = writer; _stream = stream; _fps = VideoFrameRate.Validate(fps);
-        _cropAt = cropAt; _filterAt=filterAt; _filter=filterAt is null?null:new(device);
+        _cropAt = cropAt; _filterAt=filterAt; _filter=filterAt is null?null:new(device); _overlay = overlay; _sourceAt = sourceAt;
     }
     internal bool Submit(IMFSample sample)
     {
@@ -43,7 +45,13 @@ internal sealed class NvencTranscodeStream : IDisposable
             if (duration <= 0) throw new InvalidDataException("Decoded frame timestamps moved backwards.");
             if (_cropAt is not null) _encoder.SetCrop(_cropAt(sample.SampleTime));
             var pixels=_filter is null?(lease.Texture,lease.Subresource):_filter.Apply(lease.Texture,lease.Subresource,_filterAt!(sample.SampleTime));
-            using var encoded = _encoder.Encode(pixels.Item1, pixels.Item2, sample.SampleTime, duration);
+            Action<Vortice.Direct3D11.ID3D11Texture2D>? words = null;
+            if (_overlay is { } overlay)
+            {
+                var at = _sourceAt!(sample.SampleTime);
+                pixels = overlay.Hide(pixels.Item1, pixels.Item2, at, owned: !ReferenceEquals(pixels.Item1, lease.Texture)); words = finished => overlay.Write(finished, at);
+            }
+            using var encoded = _encoder.Encode(pixels.Item1, pixels.Item2, sample.SampleTime, duration, words);
             _writer.WriteSample(_stream, encoded);
         }
     }
