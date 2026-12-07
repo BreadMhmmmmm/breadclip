@@ -1,6 +1,6 @@
 # Audit report (2026-12-07)
 
-**Result.** 0.347.0-preview builds, passes the 99-check suite and has a verified package. No P0 was found. All three P1s are fixed. Seven lower-severity issues remain open. This is not a claim that Bread Clip is bug-free: real games and physical device or display changes are untested.
+**Result.** 0.348.0-preview builds, passes the default suite and has a verified package. No P0 was found. All three P1s are fixed. No recorded issue remains open. This is not a claim that Bread Clip is bug-free: real games and physical device or display changes are untested.
 
 ## What mattered most
 
@@ -13,12 +13,12 @@
 | Launching Bread Clip did nothing while it was only in the tray (BC-055) | The window opens |
 | The log had grown to 489 MB (BC-002) | Bounded |
 | Surround outputs could record silence (BC-037) | Converted; no surround device to test with |
-| Window froze for about 5.7 s soon after first opening (BC-051) | About 2.1 s in development builds; still noticeable |
+| Window froze for about 5.7 s soon after first opening (BC-051) | Longest stall 0.43 s in the 0.348 package (BC-022) |
 | Damaged clips showed an error code in a pop-up, then no explanation (BC-053) | Plain message on the page |
 
 ## Redesigns (chosen by the user)
 
-Editing pane B (tool rail), Settings B (cards) and Customisation A (categories with a fixed preview) are built. Replay controls were made roomier in narrow and portrait windows at the user's request.
+The editing pane was rebuilt in 0.348 as "On the video": each tool is used on the picture, beside a wider pane with titled tools. Settings B (cards) and Customisation A (categories with a fixed preview) are built. Replay controls were made roomier in narrow and portrait windows at the user's request.
 
 ## Performance
 
@@ -26,7 +26,7 @@ Idle CPU, memory, save time and interface timing show no meaningful difference f
 
 ## Open
 
-BC-022, BC-023, BC-024, BC-025, BC-047, BC-048 and BC-054.
+No recorded issue. See `TEST_REPORT.md` for what is untested.
 
 ## Review
 

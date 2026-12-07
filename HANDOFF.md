@@ -104,7 +104,7 @@ Low CPU/RAM/GPU is the top priority.
 ## 6. Known issues and open gates
 
 - Rare native NVIDIA H.264 encoder/finalization stalls (up to ~5 s); causes unproven. No automatic GPU-reset/device-loss recovery.
-- High-refresh delivery: 240 cap delivered ~150–175 samples/s; shortfall seen at WGC frame arrival; unresolved (source presentation vs DWM vs WGC unknown). Heavy uncapped games gave ~41 FPS with ≤1 s gaps. No capture tuning shipped.
+- High-refresh delivery: 240 cap delivered ~150–175 samples/s in earlier runs; with a source presenting ~238/s, 0.348 saves 235–237 FPS (BC-024). Heavy uncapped games gave ~41 FPS with ≤1 s gaps. No capture tuning shipped.
 - Game FPS impact not certified; ETW/PresentMon blocked by access denied for EA FC (needs authorised ETW account). Earlier Wardogs run: -0.01% presentation rate difference, ~7% of one core.
 - Intermittent A/V onset outliers (unexplained); A/V sync "provisional".
 - B-frame H.264 export unsupported (rejected cleanly).
@@ -129,6 +129,12 @@ Low CPU/RAM/GPU is the top priority.
 10. Only one agent edits at a time; log start/finish in Section 8 if a task spans sessions.
 
 ## 8. Change log
+
+- 2026-12-08 (Claude): **Edit on the video, and the known issues, 0.348.0-preview** (same local branch, `6bc7d81`):
+  - Editing pane rebuilt as "On the video", chosen by the user (`Tray/OnVideo/`, `ClipPreview.OnVideo.cs`, `PreviewEditor.OnVideo.cs`, `PaneControls.cs`, `UiSpring.cs`). Pane 672 px, titled rail, no open button.
+  - BC-022: the editor is built in steps after the window opens. `_editor` is set only once it is whole; use `EnsureEditor()` to finish it at once. Containers created in a `LayoutBatch` are laid out at the end.
+  - BC-023, BC-025, BC-047, BC-048 and BC-054 fixed; BC-024 needed no app change. Details in `audit/BUG_REGISTER.md`.
+  - Verification: `audit/TEST_REPORT.md`. Package `artifacts/portable-20261207-v0.348.0-preview/BreadClip-win-x64.zip` passed 508 file checks, SHA-256 `F7F2A196996C16BFFEE72FD2F5D55EAE7003EC29F8992C960009BA87FB179C8F`. Windows start-up still opens 0.347.
 
 - 2026-12-07 (Claude): **Replay history survives screen changes, 0.347.0-preview** (same local branch):
   - BC-017, approved by the user: display capture reopens on the same clock and frame channel (`Core/Capture/WgcDisplayCapture.Resume.cs`). The clip keeps its first size. If the screen is missing for longer than the replay retention, the session fails and retries as before. Game-window capture is unchanged.
@@ -388,7 +394,7 @@ Low CPU/RAM/GPU is the top priority.
 
 ## 9. Outstanding tasks
 
-- Audit follow-up (2026-12-07): start with `audit/CHECKLIST.md` and `audit/FINAL_RECOMMENDATIONS.md`. Open: BC-022 to BC-025, BC-047, BC-048, BC-054. BC-017 still needs a real resolution change and sleep/wake test.
+- Audit follow-up (2026-12-07): start with `audit/CHECKLIST.md` and `audit/FINAL_RECOMMENDATIONS.md`. No recorded bug is open. BC-017 still needs a real resolution change and sleep/wake test.
 
 - Desktop Companion still needs physical multimonitor and mixed DPI coverage, hardware capture and clip save validation, and a sustained gameplay profile including Desktop Window Manager GPU cost. A short idle run surfaced no measurable GPU engine usage attributed to the fixture process. The broad verification run passed scaling and original sprite checks before reaching its 26-second time limit.
 

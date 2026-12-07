@@ -46,7 +46,7 @@ The stall is the editor being prepared in advance. It now lays its tool groups o
 
 ## Capture
 
-`capture-cadence-60-smoke`: 59.9 and 60.0 FPS on the two monitors with generated motion. 240 FPS delivering about 150-175 is an earlier finding (BC-024), not remeasured.
+`capture-cadence-60-smoke`: 59.9 and 60.0 FPS on the two monitors with generated motion. 240 FPS delivering about 150-175 was an earlier finding (BC-024). With a source presenting about 238 a second, saved clips hold 235-237 FPS on both monitors. Not measured under a heavy game.
 
 ## Packaged start-up
 
@@ -57,6 +57,15 @@ The stall is the editor being prepared in advance. It now lays its tool groups o
 - Longest stall afterwards: 2,414-2,902 ms.
 
 The normal launch with the splash screen was not timed, the last two figures were not compared with 0.345, and 0.347 was not timed.
+
+0.347 against 0.348, alternating, 3 runs each, private profile, recording off, window opened by the same message a second launch sends:
+
+| | 0.347 | 0.348 |
+|---|---|---|
+| Window visible | 1,149-1,158 ms | 1,133-1,160 ms |
+| Longest stall afterwards | 1,228-1,340 ms | 420-431 ms |
+
+The machine was quieter than in the 0.346 runs, so compare only within this table.
 
 ## Not measured
 

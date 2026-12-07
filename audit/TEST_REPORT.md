@@ -1,8 +1,22 @@
 # Test report (2026-12-07)
 
-Final code: `31cbb5c`, version 0.347.0-preview. Tests used private profiles, sample clips and a private temp folder. The user's own Bread Clip was not touched.
+Final code: `6bc7d81`, version 0.348.0-preview. Tests used private profiles, sample clips and a private temp folder. The user's own Bread Clip was not touched.
 
-## Run on the final code (0.347)
+## Run on the final code (0.348)
+
+| Check | Result |
+|---|---|
+| Default suite | Exit 0, 102 PASS lines |
+| `editor-gestures`, `editor-on-video`, `editor-rail` | Passed. Pane motion: median 4-5 ms a frame, worst 22 ms. Sound effects drag: median 11-14 ms, worst 35 ms |
+| `editor-prewarm` (new) | 3 passed |
+| `sidebar`, `sidebar-badge`, `sidebar-card-motion` | Passed |
+| Missing and reconnecting microphone and output | Passed earlier in 0.348 work; that code did not change afterwards |
+| Caption position in exports | The real drawing code placed captions within about 1 px of the preview's formula at 3 sizes. The video reader was a stand-in; **no captioned video was exported** |
+| Package | 508 files verified; launched with a private profile for timing only |
+
+Only the version number and one space in a check changed after these runs. Older editor checks still fail as they did before.
+
+## Run on 0.347 (`31cbb5c`)
 
 | Check | Result |
 |---|---|
@@ -47,7 +61,6 @@ The suite and the failure, timing and cadence checks ran just before the version
 | `motion-interactions` | Sidebar part passes (84-88 frames); then stops at "Home widget shrank below its supported layout" |
 | `exit-motion` | "Selection exit did not fade through intermediate colours" |
 | `library-motion` | "Continuous view retained headings or lost clips" |
-| `sidebar-card-motion` | The test process crashes while painting |
 | `scroll-splash`, `interaction-polish`, 16 older editor modes | Outdated or already failing before the audit |
 | `customisation` | Times out |
 
@@ -55,7 +68,7 @@ Whether each is an app fault or an outdated check was not established. `settings
 
 ## Not tested
 
-- The 0.347 package running. The 0.346 package was launched for start-up timing only.
+- Everyday use of the 0.348 package.
 - Real games, game FPS cost and anti-cheat.
 - Physically unplugging devices, sleep and wake, `device-loss-smoke`, `physical-capture-smoke`: these could disturb the user's recorder or display.
 - Real 125-200% scaling, Snap gestures, High Contrast, a real screen reader.

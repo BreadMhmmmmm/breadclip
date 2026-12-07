@@ -1,6 +1,12 @@
-# Audit changes (0.345.0-preview to 0.347.0-preview)
+# Audit changes (0.345.0-preview to 0.348.0-preview)
 
 Branch `audit/2026-12-comprehensive`, local only. IDs refer to `BUG_REGISTER.md`.
+
+**0.348**
+- Tools are used on the video itself, with spring motion. Wider pane, titled tools, and every audio track visible on 1080p and larger windows.
+- The window stays responsive after opening (BC-022), and large libraries refresh quickly (BC-025).
+- A microphone or output missing at the start joins when it appears (BC-047).
+- New badges and the status bar stay whole while the sidebar moves (BC-054). Oversized old logs are trimmed (BC-048).
 
 **Recording and sound**
 - Replay history is kept when a screen disconnects or changes size. The last picture is held during the gap, and a different size is fitted with black bars (BC-017).
