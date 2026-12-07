@@ -19,7 +19,7 @@ internal sealed partial class PreviewEditor
     private EditorToolGroup StudioGroup(FlowLayoutPanel column,string title,string glyph,Color tint,IEnumerable<Control> controls,bool expanded=true)
     {
         var group=new EditorToolGroup(title,glyph,controls,expanded)
-        { SectionTint=tint,Padding=new(14,8,14,10),Margin=new(0,0,0,20) };
+        { SectionTint=tint,Padding=new(14,8,14,10),Margin=new(0,0,0,8) };
         group.AnimateWith(open=>AnimateToolGroupAsync(column,group,open));
         return group;
     }
@@ -34,22 +34,10 @@ internal sealed partial class PreviewEditor
     }
     private GlassLayout StudioMasterVolume()
     {
-        var row=new GlassLayout{ColumnCount=3,RowCount=1,Height=42,Width=340,Margin=new(0,3,0,6)};
-        row.ColumnStyles.Add(new(SizeType.Absolute,80));
-        row.ColumnStyles.Add(new(SizeType.Percent,100));
-        row.ColumnStyles.Add(new(SizeType.Absolute,64));
-        row.RowStyles.Add(new(SizeType.Percent,100));
-        var label=new GlassLayout{ColumnCount=2,RowCount=1,Dock=DockStyle.Fill,Margin=Padding.Empty};
-        label.ColumnStyles.Add(new(SizeType.Absolute,24));label.ColumnStyles.Add(new(SizeType.Percent,100));
-        label.RowStyles.Add(new(SizeType.Percent,100));
-        label.Controls.Add(new ControlFace((graphics,bounds)=>AppIcons.Draw(graphics,"\uE767",bounds,EditorTrackColors.OnSurface(_masterVolume.AccentTint??StudioAudio))),0,0);
-        var caption=StudioLabel("Volume");caption.Dock=DockStyle.Fill;caption.Margin=Padding.Empty;
-        label.Controls.Add(caption,1,0);
-        _masterVolume.Dock=DockStyle.Fill;
-        _clipVolume.Dock=DockStyle.None;_clipVolume.Anchor=AnchorStyles.Left|AnchorStyles.Right;
-        _masterVolume.Margin=new(6,7,10,7);
-        row.Controls.Add(label,0,0);row.Controls.Add(_masterVolume,1,0);row.Controls.Add(_clipVolume,2,0);
-        return row;
+        _clipVolume.Dock=DockStyle.None;_clipVolume.Anchor=AnchorStyles.Left|AnchorStyles.Right;_clipVolume.Margin=Padding.Empty;
+        _masterVolume.FaderValue=_=>"";
+        _masterVolume.FaderIcon=(graphics,bounds,color)=>AppIcons.DrawVolume(graphics,bounds,color,_masterVolume.Value/100d);
+        return SliderRow("Whole clip",_masterVolume,_clipVolume,72);
     }
     private static GlassLabel StudioLabel(string text)=>new(){Text=text,AutoSize=false,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
     private static NavigationSidebar StudioChoices(string name,RoundedButton[] buttons,Color tint,Action<int> choose)

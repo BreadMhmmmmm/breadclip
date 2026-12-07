@@ -20,8 +20,10 @@ internal sealed class ClipDragPreview : NativeWindow, IDisposable
     private Point? _position;
     private bool _disposed;
     private Form? _owner;
-    internal ClipDragPreview(Bitmap thumbnail,Form? owner)
+    private readonly Point? _anchor;
+    internal ClipDragPreview(Bitmap thumbnail,Form? owner,Point? anchor=null)
     {
+        _anchor=anchor;
         _surface=new(thumbnail.Width,thumbnail.Height,premultipliedAlpha:true);
         try
         {
@@ -54,7 +56,7 @@ internal sealed class ClipDragPreview : NativeWindow, IDisposable
     }
     private Point PointerPosition()
     {
-        var point=Cursor.Position;var screen=Screen.FromPoint(point).Bounds;
+        var point=Cursor.Position;if(_anchor is {} held)return new(point.X-held.X,point.Y-held.Y);var screen=Screen.FromPoint(point).Bounds;
         var x = point.X - 18 - _surface.Width;
         var y = point.Y - 18 - _surface.Height;
         if (x < screen.Left) x = point.X + 18;

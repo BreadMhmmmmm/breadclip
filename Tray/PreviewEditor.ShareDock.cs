@@ -10,16 +10,16 @@ internal sealed partial class PreviewEditor
     private readonly GlassLabel _videoDetails = new() { Name="EditorVideoDetailsValue", Dock=DockStyle.Fill, AutoEllipsis=true, TextAlign=ContentAlignment.MiddleLeft, AccessibleName="Video details" };
     private void BuildShareDock()
     {
-        _voice.WithIcon("\uE72D");_voice.Height=40;
+        _voice.WithIcon("\uE72D");_voice.Dock=DockStyle.None;Wide(_voice);_voice.Margin=new(3,3,3,6);_export.PaneAction=_export.Emphasized=true;
         if(_toolGroups.TryGetValue("Voice & mix protection",out var protection))
             protection.AddControl(_voice);
         else _audioTools.Controls.Add(_voice);
         _actions.RowStyles[1].SizeType=SizeType.Absolute;_actions.RowStyles[1].Height=0;
-        _actions.Dock=DockStyle.None;_actions.Margin=new Padding(0,2,0,10);
+        _actions.Dock=DockStyle.None;_actions.Margin=new Padding(0,2,0,2);
         _shareFooter.Dock=DockStyle.None;_shareFooter.Height=76;_exportTools.Controls.Add(_shareFooter);
-        if(_toolGroups.TryGetValue("File details",out var details)){details.FlatSection=true;details.Padding=new(12,6,12,12);details.Margin=new(0,8,0,8);details.AddControl(_actions);_exportTools.Controls.Add(details);}
+        if(_toolGroups.TryGetValue("File details",out var details)){details.FlatSection=true;details.Padding=new(12,6,12,12);details.Margin=new(0,2,0,2);_exportTools.Controls.Add(_actions);_exportTools.Controls.Add(details);}
         _shareDock.Visible=false;
-        foreach(var button in new[]{_export,_voice}){button.Borderless=false;button.LinkStyle=false;button.MinimumSize=new(90,36);button.Margin=new(0,3,0,3);}
+        foreach(var button in new[]{_export}){button.Borderless=false;button.LinkStyle=false;button.MinimumSize=new(90,36);button.Margin=new(0,3,0,3);}
         _cancel.MinimumSize=Size.Empty;_cancel.Size=new(28,28);_cancel.Margin=Padding.Empty;
         _shareDock.Resize+=(_,_)=>SizeShareDock(Math.Max(180,_shareDock.ClientSize.Width));
         SizeShareDock(Math.Max(180,_sectionContent.ClientSize.Width-8));
@@ -31,7 +31,7 @@ internal sealed partial class PreviewEditor
         try
         {
             var height=(int)Math.Round(52*DeviceDpi/96d);
-            var actionWidth=Math.Min(width,Math.Max(1,(_toolGroups.GetValueOrDefault("File details")?.ClientSize.Width??width)-(_toolGroups.GetValueOrDefault("File details")?.Padding.Horizontal??0)-_actions.Margin.Horizontal));
+            var actionWidth=Math.Max(1,width+8-_actions.Margin.Horizontal);
             _actions.MinimumSize=new(0,height);_actions.MaximumSize=new(0,height);_actions.Size=new(actionWidth,height);
             if(_toolGroups.TryGetValue("File details",out var details))details.Width=width;
         }
@@ -40,7 +40,7 @@ internal sealed partial class PreviewEditor
     internal void ClearTransientFeedback()
     {
         _motionToolRequest++;_sectionMotion.Cancel();
-        _soundDragOrigin=null;_soundLibrary.Capture=false;Timeline.Capture=false;Timeline.ClearMotionSelection();
+        CancelSoundCarry();Timeline.Capture=false;Timeline.ClearMotionSelection();
         _preview.PickFocus=false;_preview.CancelCropDraw();Invalidate(true);
     }
     private async Task FocusTrackToolAsync(int index,int request)

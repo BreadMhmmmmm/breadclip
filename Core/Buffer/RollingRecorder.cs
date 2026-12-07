@@ -97,10 +97,12 @@ internal sealed class RollingRecorder : IAsyncDisposable
     public Task Failure => _failure.Task;
     public string BufferDirectory => _buffer.DirectoryPath;
     public string EncoderDescription { get; private set; } = "Media Foundation H.264";
-    public bool CapturesAudio => _audio is not null;
+    public bool CapturesAudio => _audio?.HasOpened == true;
     internal Task? MicrophoneFailure => _microphone?.Failure;
     internal Task? MicrophoneAvailabilityChanged => _microphone?.AvailabilityChanged;
     internal Exception? MicrophoneInterruption => _microphone?.Interruption;
+    internal Exception? MicrophoneMissingSinceStart => _microphone is { HasOpened: false } ? _microphone.Interruption : null;
+    internal Exception? PlaybackMissingSinceStart => _audio is { HasOpened: false } ? _audio.Interruption : null;
     public bool CapturesMicrophone => _microphone is { Failure.IsFaulted: false, Interruption: null };
     public string? MicrophoneDevice => _microphone?.DeviceName;
     internal Task? PlaybackAvailabilityChanged => _audio?.AvailabilityChanged;
@@ -397,7 +399,8 @@ internal sealed class RollingRecorder : IAsyncDisposable
     private async Task<RemuxResult> SaveCoreAsync(TimeSpan duration, string output)
     {
         SegmentBuffer.Lease? retainedVideo = null, lease = null;
-        var sources = new[] { _audio, _microphone, _discord }.OfType<WasapiPcmBuffer>().ToArray();
+        // A device that was never connected adds no empty track to the clip.
+        var sources = new[] { _audio, _microphone, _discord }.OfType<WasapiPcmBuffer>().Where(source => source.HasOpened).ToArray();
         var mix = Volatile.Read(ref _mix);
         var retainedAudio = new Dictionary<WasapiPcmBuffer, AudioSegmentBuffer.Lease>();
         var audioLeases = new List<AudioSegmentBuffer.Lease>();

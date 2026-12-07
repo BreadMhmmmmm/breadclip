@@ -47,6 +47,12 @@ internal sealed partial class WaveformTimeline
         if(SoundId(e.Data) is {} id)
             SoundDropped?.Invoke(id,SnapMotion(TimeAt(PointToClient(new(e.X,e.Y)).X)));
     }
+    // Where a carried sound would land, or nothing when it is not over the sounds track.
+    internal double? SoundTimeAt(Point screen)
+    {
+        var at=PointToClient(screen);
+        return _showSounds&&Visible&&ClientRectangle.Contains(at)&&MotionLane(at.Y)==4?SnapMotion(TimeAt(at.X)):null;
+    }
     private static string? SoundId(IDataObject? data)
     {
         var text=data?.GetData(DataFormats.UnicodeText) as string;

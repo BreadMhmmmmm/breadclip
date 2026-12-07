@@ -16,8 +16,54 @@ internal sealed class ControlFace : Control
 
 internal sealed class ModernSlider : TrackBar
 {
-    private float TrackMargin => Parent is RecordingChoiceSlider ? Math.Max(6f, 8f * Math.Clamp(Height / 34f, 0.68f, 1.45f)) : 8f;
+    private float TrackMargin => Fader ? 0 : Parent is RecordingChoiceSlider ? Math.Max(6f, 8f * Math.Clamp(Height / 34f, 0.68f, 1.45f)) : 8f;
     private readonly ControlFace _face;
+    // A fader is one large bar. Its name and value sit inside it, and the bar itself is held.
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool Fader { get; set; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal string FaderLabel { get; set; } = "";
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal Func<int, string> FaderValue { get; set; } = value => $"{value}%";
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal Action<Graphics, Rectangle, Color>? FaderIcon { get; set; }
+    private readonly UiSpring _fill;
+    internal double FillValue => _fill.Value;
+    // The bar follows the hand exactly, and glides when something else changes the value.
+    private void MoveFill()
+    {
+        if (!IsHandleCreated || !Visible) { _fill.Place(Value); return; }
+        if (_dragging && _dragged && Math.Abs(_fill.Value - Value) <= (Maximum - Minimum) * .03) _fill.Set(Value);
+        else _fill.To(Value, response: _dragging ? .14 : .32);
+    }
+    private void DrawFader(Graphics g)
+    {
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var scale = DeviceDpi / 96f; var bounds = new RectangleF(.5f, .5f, Math.Max(1, Width - 1.5f), Math.Max(1, Height - 1.5f));
+        var tint = !Enabled ? WindowTheme.Muted : AccentTint is { } chosen ? EditorTrackColors.OnSurface(chosen) : WindowTheme.Accent;
+        if (SystemInformation.HighContrast) tint = SystemColors.Highlight;
+        var fraction = Math.Clamp((_fill.Value - Minimum) / Math.Max(1, Maximum - Minimum), 0, 1); var edge = (float)(bounds.Left + bounds.Width * fraction);
+        using var shape = WindowTheme.Round(bounds, Math.Min(13 * scale, bounds.Height / 2));
+        using (var well = new SolidBrush(WindowTheme.Light ? WindowTheme.Input : WindowTheme.Blend(WindowTheme.Surface, Color.Black, .34))) g.FillPath(well, shape);
+        var filled = new RectangleF(0, 0, edge, Height); var ink = SystemInformation.HighContrast ? SystemColors.HighlightText : WindowTheme.Readable(tint);
+        var inset = (int)(16 * scale); var text = FaderIcon is null ? inset : inset + (int)(30 * scale); var value = FaderValue(Value);
+        var valueWidth = value.Length == 0 ? 0 : TextRenderer.MeasureText(value, Font, Size.Empty, TextFormatFlags.NoPadding).Width + 4;
+        void Words(Color color, Color iconColor)
+        {
+            FaderIcon?.Invoke(g, new Rectangle(inset - (int)(2 * scale), 0, (int)(24 * scale), Height), iconColor);
+            WindowTheme.DrawText(g, FaderLabel, Font, new Rectangle(text, 0, Math.Max(1, Width - text - inset - valueWidth - 6), Height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            if (valueWidth > 0) WindowTheme.DrawText(g, value, Font, new Rectangle(Width - inset - valueWidth, 0, valueWidth, Height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+        }
+        var plain = Enabled ? WindowTheme.Text : WindowTheme.Muted;
+        var state = g.Save(); g.SetClip(new RectangleF(edge, 0, Math.Max(0, Width - edge), Height), System.Drawing.Drawing2D.CombineMode.Intersect); Words(plain, plain); g.Restore(state);
+        if (edge > 1)
+        {
+            state = g.Save(); g.SetClip(filled, System.Drawing.Drawing2D.CombineMode.Intersect);
+            using (var fill = new SolidBrush(WindowTheme.Blend(tint, Color.White, _thumbFeedback * .07))) g.FillPath(fill, shape);
+            Words(ink, ink); g.Restore(state);
+        }
+        if (Focused && ShowFocusCues) { using var focus = new Pen(WindowTheme.Text, 2 * scale); g.DrawPath(focus, shape); }
+    }
     private bool _dragging;
     private double? _dragFraction;
     private bool _dragged;
@@ -89,6 +135,7 @@ internal sealed class ModernSlider : TrackBar
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         AutoSize = false; Height = 28; TickStyle = TickStyle.None;
         _face = new ControlFace(Draw) { Cursor = Cursors.Hand };
+        _fill = new(0, _ => _face.Invalidate(), rest: .12);
         Controls.Add(_face); _face.BringToFront();
         ValueChanged+=(_,_)=>{if(Value>SelectionLimit)Value=SelectionLimit;};
         _face.MouseDown += (_, args) =>
@@ -124,7 +171,7 @@ internal sealed class ModernSlider : TrackBar
             }
             var m = TrackMargin;
             var thumbX = m + (Width - m * 2f) * (Value - Minimum) / (double)Math.Max(1, Maximum - Minimum);
-            var hover=Math.Abs(args.X-thumbX)<=13&&Math.Abs(args.Y-Height/2d)<=13;
+            var hover=Fader||Math.Abs(args.X-thumbX)<=13&&Math.Abs(args.Y-Height/2d)<=13;
             if(hover!=_hoverThumb){_hoverThumb=hover;AnimateThumb(hover?1:0);}
         };
         _face.MouseLeave += (_,_)=>{_hoverThumb=false;if(!_dragging)AnimateThumb(0);};
@@ -167,6 +214,7 @@ internal sealed class ModernSlider : TrackBar
     private void Draw(Graphics g, Rectangle bounds)
     {
         WindowTheme.PaintCanvas(g, this, Parent?.BackColor ?? WindowTheme.Surface, TimelineSurface && Parent is WaveformTimeline ? Parent : null);
+        if (Fader) { DrawFader(g); return; }
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         var replaySlider = Parent is RecordingChoiceSlider && !WindowTheme.Light && !SystemInformation.HighContrast;
         var s = Parent is RecordingChoiceSlider ? Math.Clamp(Height / 34f, 0.68f, 1.45f) : 1f;
@@ -278,6 +326,7 @@ internal sealed class ModernSlider : TrackBar
             _positionMotion.Start(StepDuration?.Invoke(target) ?? 160,t=>{_displayValue=start+(target-start)*t;_face?.Invalidate();},()=>Settled?.Invoke());
         }
         else _displayValue=Value;
+        if (_fill is not null) { if (Fader) MoveFill(); else _fill.Place(Value); }
         if(MicrophoneGainColors&&_gainColorMotion is not null)
         {
             var start=_gainColor;var target=MicrophoneGainColor(Value);
@@ -288,5 +337,5 @@ internal sealed class ModernSlider : TrackBar
     protected override void OnEnabledChanged(EventArgs args) { base.OnEnabledChanged(args); _face?.Invalidate(); }
     protected override void OnGotFocus(EventArgs args) { base.OnGotFocus(args); _face.Invalidate(); }
     protected override void OnLostFocus(EventArgs args) { base.OnLostFocus(args); _face.Invalidate(); }
-    protected override void Dispose(bool disposing){if(disposing){_thumbMotion.Dispose();_gainColorMotion.Dispose();_positionMotion.Dispose();}base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){_fill.Dispose();_thumbMotion.Dispose();_gainColorMotion.Dispose();_positionMotion.Dispose();}base.Dispose(disposing);}
 }

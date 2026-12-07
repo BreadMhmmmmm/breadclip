@@ -13,7 +13,7 @@ internal sealed partial class PreviewEditor
     private readonly Font _sectionFont=new(UiFonts.Family,9.5f,FontStyle.Bold);
     private EditorScrollFade[] _sectionEdges=[];
     private readonly UiTransition _sectionMotion = new();
-    private readonly Dictionary<int, (TrackBar Slider, Label Level, RoundedButton Mute)> _trackControls = [];
+    private readonly Dictionary<int, (TrackBar Slider, RoundedButton Mute)> _trackControls = [];
     private readonly EditorTool[] _sectionTool = [EditorTool.Export, EditorTool.Crop, EditorTool.Audio, EditorTool.Captions];
     private EditorTool _tool = EditorTool.Crop, _requestedTool = EditorTool.Crop;
     private int _section => SectionOf(_tool);
@@ -147,6 +147,8 @@ internal sealed partial class PreviewEditor
         _toolTitle.Text = EditorToolRail.Tools.First(entry => entry.Tool == tool).Title;
         _rail.Select(tool);
         _sections[index].BringToFront(); _sectionEdges[index].RefreshEdge(); _sectionContent.PerformLayout();
+        if (changed) _frameHidden = false;
+        SyncOnVideo();
     }
 
     private void ClearTrackTools()
@@ -161,40 +163,27 @@ internal sealed partial class PreviewEditor
         {
             var slider = new ModernSlider { Name = "AudioTrackGain-" + track.Stream, AccessibleName = track.Name + " volume",
                 Minimum = 0, Maximum = InstantReplay.Poc.Audio.AudioMixSettings.MaximumPercent, Value = (int)Math.Round(track.DefaultGain * 100), Width = 180, Height = 28, AutoSize = false, TickStyle = TickStyle.None };
-            var level = new GlassLabel { AutoSize = false, Width = 42, Height = 28, TextAlign = ContentAlignment.MiddleRight };
             var mute = new RoundedButton("Mute " + track.Name) { Name = "AudioTrackMute-" + track.Stream, Borderless = true }.WithIcon("\uE767", true);
-            var group = new GlassLayout { ColumnCount = 4, RowCount = 1, Width = 340, Height = 36, Margin = new(0, 3, 0, 7) };
-            group.RowStyles.Add(new(SizeType.Percent,100));
-            group.ColumnStyles.Add(new(SizeType.Absolute, 88)); group.ColumnStyles.Add(new(SizeType.Percent, 100));
-            group.ColumnStyles.Add(new(SizeType.Absolute, 44)); group.ColumnStyles.Add(new(SizeType.Absolute, 32));
-            var sourceName = track.Name.Contains("Microphone", StringComparison.OrdinalIgnoreCase) ? "Mic" :
-                track.Name.Contains("Discord", StringComparison.OrdinalIgnoreCase) ? "Discord" :
-                track.Name.Contains("Gameplay", StringComparison.OrdinalIgnoreCase) ? "Game" : track.Name;
-            var name = new GlassLabel { Text = sourceName, AccessibleName = track.Name, ForeColor = EditorTrackColors.Source(track.Name), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = Padding.Empty };
-            var sourceCell=new GlassLayout{ColumnCount=2,RowCount=1,Dock=DockStyle.Fill,Margin=Padding.Empty};
-            sourceCell.ColumnStyles.Add(new(SizeType.Absolute,22));sourceCell.ColumnStyles.Add(new(SizeType.Percent,100));
-            sourceCell.RowStyles.Add(new(SizeType.Percent,100));
-            var sourceIcon=new ControlFace((graphics,bounds)=>
+            var sourceName = WaveformTimeline.ShortAudioName(track.Name); var tint = EditorTrackColors.Source(track.Name);
+            mute.Dock = DockStyle.None; mute.Anchor = AnchorStyles.None; mute.AutoSize = false; mute.MinimumSize = Size.Empty; mute.Size = new(40, 40); mute.Margin = Padding.Empty;
+            slider.AccentTint = mute.AccentTint = tint;
+            slider.FaderIcon = (graphics, bounds, color) =>
             {
-                if(sourceName=="Discord")DiscordBrand.DrawTrackIcon(graphics,bounds);
-                else AppIcons.Draw(graphics,sourceName=="Mic"?"\uE1D6":"\uE990",bounds,EditorTrackColors.Source(track.Name));
-            });
-            sourceCell.Controls.Add(sourceIcon,0,0);sourceCell.Controls.Add(name,1,0);
-            slider.Dock = level.Dock = DockStyle.Fill; mute.Dock=DockStyle.None;mute.Anchor=AnchorStyles.None;mute.Size=new(32,32); mute.AutoSize = false; mute.MinimumSize = Size.Empty;
-            slider.AccentTint=EditorTrackColors.Source(track.Name);
-            mute.AccentTint=EditorTrackColors.Source(track.Name);
-            mute.IconPainter=(graphics,bounds,color)=>AppIcons.DrawVolume(graphics,bounds,color,slider.Value/100d);
-            slider.Margin = new(0, 5, 8, 5); level.Margin = mute.Margin = Padding.Empty;
-            group.Controls.Add(sourceCell, 0, 0); group.Controls.Add(slider, 1, 0); group.Controls.Add(level, 2, 0); group.Controls.Add(mute, 3, 0);
+                if (sourceName == "Discord") AppIcons.Draw(graphics, "\uE95E", bounds, color);
+                else AppIcons.Draw(graphics, sourceName == "Mic" ? "\uE1D6" : "\uE990", bounds, color);
+            };
+            mute.IconPainter = (graphics, bounds, color) => AppIcons.DrawVolume(graphics, bounds, color, slider.Value / 100d);
+            var group = SliderRow(sourceName == "Mic" ? "Microphone" : sourceName, slider, mute, 72);
+            group.Margin = new(3, 3, 3, 6); group.Width = Math.Max(1, _trackTools.MaximumSize.Width > 0 ? _trackTools.MaximumSize.Width : group.Width);
             _trackTools.Controls.Add(group);
-            _trackControls.Add(track.Stream, (slider, level, mute));
+            _trackControls.Add(track.Stream, (slider, mute));
             slider.ValueChanged += (_, _) =>
             {
                 if (_syncingTracks) return;
                 Timeline.SetTrackGain(track.Stream, slider.Value / 100.0);
             };
             mute.Click += (_, _) => Timeline.ToggleTrackMute(track.Stream);
-            WindowTheme.Apply(group);
+            WindowTheme.Apply(group); slider.Font = _compactBodyFont;
         }
         SyncTrackTools();
     }
@@ -207,9 +196,11 @@ internal sealed partial class PreviewEditor
             foreach (var (stream, controls) in _trackControls)
             {
                 var gain = gains.GetValueOrDefault(stream, 1);
-                controls.Slider.Value = Math.Clamp((int)Math.Round(gain * 100), 0, controls.Slider.Maximum); controls.Level.Text = $"{controls.Slider.Value}%";
-                controls.Mute.Text = (gain == 0 ? "Unmute " : "Mute ") + _waveforms?.Tracks.FirstOrDefault(track => track.Stream == stream)?.Name;
-                controls.Mute.WithIcon(gain == 0 ? "\uE74F" : "\uE767", true); controls.Mute.MinimumSize = new Size(30, 30); controls.Mute.Size = controls.Mute.MinimumSize;
+                controls.Slider.Value = Math.Clamp((int)Math.Round(gain * 100), 0, controls.Slider.Maximum);
+                // This runs for every step of a drag, so only a real change touches the button.
+                var name = (gain == 0 ? "Unmute " : "Mute ") + _waveforms?.Tracks.FirstOrDefault(track => track.Stream == stream)?.Name;
+                if (controls.Mute.Text != name) { controls.Mute.Text = controls.Mute.AccessibleName = name; controls.Mute.UpdateIcon(gain == 0 ? "\uE74F" : "\uE767"); }
+                else controls.Mute.Invalidate();
             }
         }
         finally { _syncingTracks = false; }

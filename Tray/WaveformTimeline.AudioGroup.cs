@@ -19,7 +19,12 @@ internal sealed partial class WaveformTimeline
     }
     private static double NiceTickStep(double raw)
     {foreach(var step in new[]{.1,.2,.5,1,2,5,10,15,30,60,120,300,600,1800,3600,7200,14400})if(step>=raw)return step;return 28800;}
-    private static string ShortAudioName(string name)=>name.Contains("Microphone")?"Mic":name.Contains("Discord")?"Discord":name.Contains("Gameplay")||name.Contains("System")?"Game":name;
+    private void ForgetWave(int stream)
+    {
+        if(!_audioExpanded){_waveGeometry.Clear();return;}
+        for(var i=0;i<_tracks.Count;i++)if(_tracks[i].Stream==stream)_waveGeometry.Remove(AudioTop+i*LaneHeight);
+    }
+    internal static string ShortAudioName(string name)=>name.Contains("Microphone")?"Mic":name.Contains("Discord")?"Discord":name.Contains("Gameplay")||name.Contains("System")?"Game":name;
     private void PaintAudio(Graphics g,Rectangle area)
     {
         if(!_audioVisible||_tracks.Count==0)return;

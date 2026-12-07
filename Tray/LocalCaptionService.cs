@@ -168,12 +168,13 @@ internal sealed class LocalCaptionService(string appDirectory)
         }
         if (at > 0) writer.Write(buffer, 0, at);
     }
-    internal Task BurnAsync(string source, string destination, IReadOnlyList<CaptionCue> cues, double offset, bool speakers, IProgress<string>? progress, CancellationToken token) =>
+    internal Task BurnAsync(string source, string destination, IReadOnlyList<CaptionCue> cues, double offset, bool speakers, IProgress<string>? progress, CancellationToken token, double place = 1) =>
         InWorkspaceAsync(async job =>
         {
             source = Path.GetFullPath(source); destination = Path.GetFullPath(destination);
             if (!InstalledAlready) throw new InvalidOperationException("The local caption tools are unavailable.");
             if (source.Equals(destination, StringComparison.OrdinalIgnoreCase) || File.Exists(destination)) throw new IOException("Choose a new file for caption export.");
+            if (!double.IsFinite(place) || place is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(place));
             if (!double.IsFinite(offset) || offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
             double duration;
             using (var reader = new DecodedClipAudio(source)) duration = reader.Duration.TotalSeconds;
@@ -183,7 +184,7 @@ internal sealed class LocalCaptionService(string appDirectory)
             var json = Path.Combine(job, "captions.json"); await File.WriteAllTextAsync(json, JsonSerializer.Serialize(cues, Json), token);
             try
             {
-                await RunAsync(Installed, ["burn", source, destination, json, offset.ToString(CultureInfo.InvariantCulture), speakers ? "1" : "0"], progress, token);
+                await RunAsync(Installed, ["burn", source, destination, json, offset.ToString(CultureInfo.InvariantCulture), speakers ? "1" : "0", place.ToString(CultureInfo.InvariantCulture)], progress, token);
                 ClipAudioLayout.Read(source)?.Append(destination);
                 using var check = new DecodedClipAudio(destination); // Validate copied source-track mapping.
                 _ = InstantReplay.Poc.Diagnostics.ClipMediaAnalysis.Thumbnail(destination, token);

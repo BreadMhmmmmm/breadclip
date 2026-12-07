@@ -20,16 +20,14 @@ internal sealed partial class PreviewEditor
 
     private void BuildCaptionControls()
     {
-        _captionsOn.ToggleStyle=true;_captionsOn.AccentTint=StudioCaptions;_captionsOn.AutoSize=false;_captionsOn.Text="";_captionsOn.AccessibleName="Include AI captions";
-        _speakerLabels.ToggleStyle=true;_speakerLabels.AccentTint=StudioCaptions;_speakerLabels.AutoSize=false;_speakerLabels.Text="";_speakerLabels.AccessibleName="Show speaker labels";
         _captionTools.Controls.Add(Heading("Local AI captions"));
-        _captionTools.Controls.Add(StudioRow(StudioLabel("Include captions"),_captionsOn,48));
+        _captionTools.Controls.Add(ToggleRow("Show captions",_captionsOn));
+        _captionTools.Controls.Add(ToggleRow("Show who is speaking",_speakerLabels));
+        _captionTools.Controls.Add(Pair(_captionReview,_captionRegenerate));
+        _captionTools.Controls.Add(Wide(_captionDownload));_captionTools.Controls.Add(_captionStatus);_captionTools.Controls.Add(Wide(_captionCancel));
         _captionTools.Controls.Add(Copy("Processed on your PC."));
-        _captionTools.Controls.Add(_captionDownload);_captionTools.Controls.Add(_captionStatus);_captionTools.Controls.Add(_captionCancel);
         _captionTools.Controls.Add(Heading("Transcript"));
         _captionTools.Controls.Add(_captionTranscript);
-        _captionTools.Controls.Add(Pair(_captionReview,_captionRegenerate));
-        _captionTools.Controls.Add(StudioRow(StudioLabel("Speaker labels"),_speakerLabels,48));
         _captionDownload.Click += (_, _) => { if (!Busy && ConfirmCaptionDownload()) _operation = GenerateCaptionsAsync(downloadOnly: true); };
         _captionsOn.CheckedChanged += (_, _) =>
         {
@@ -59,11 +57,11 @@ internal sealed partial class PreviewEditor
     private void ClearCaptions()
     {
         _syncingCaptions = true;
-        try { _captionCues = []; _captionsOn.Checked = false; }
+        try { _captionCues = []; _captionsOn.Checked = false; _captionPlace = 1; }
         finally { _syncingCaptions = false; }
         UpdateCaptionPreview(); SyncCaptionControls();
     }
-    private void UpdateCaptionPreview() => _preview.SetCaptions(CaptionsEnabled ? _captionCues : [], _speakerLabels.Checked);
+    private void UpdateCaptionPreview() => _preview.SetCaptions(CaptionsEnabled ? _captionCues : [], _speakerLabels.Checked,_captionPlace);
     private void SyncCaptionControls()
     {
         _captionTranscript.SetCues(_captionCues);
@@ -108,7 +106,6 @@ internal sealed partial class PreviewEditor
             if (failure is not null) { _syncingCaptions = true; try { _captionsOn.Checked = wanted && previous.Count > 0; } finally { _syncingCaptions = false; } }
             SyncCaptionControls(); SyncMagnifier(); UpdateCaptionPreview(); BusyChanged?.Invoke();
             RecordEdit();
-            if (failure is null && _captionCues.Count > 0 && _toolGroups.TryGetValue("Transcript", out var transcript)) transcript.SetExpanded(true);
             if (failure is not null) _captionStatus.Text = failure;
             else if (!downloadOnly && _captionCues.Count == 0) _captionStatus.Text = "No speech detected. Captions remain off.";
         }
@@ -122,7 +119,7 @@ internal sealed partial class PreviewEditor
         {
             var progress = new Progress<string>(message => { if (active && !IsDisposed) _status.Text = message; });
             var cues = LocalCaptionService.Retime(_captionCues, edit);
-            await _context.Captions.BurnAsync(result.Path, rendered, cues, 0, _speakerLabels.Checked, progress, token);
+            await _context.Captions.BurnAsync(result.Path, rendered, cues, 0, _speakerLabels.Checked, progress, token, _captionPlace);
             token.ThrowIfCancellationRequested();
             File.Move(rendered, result.Path, overwrite: true);
             return result with { Bytes = new FileInfo(result.Path).Length, Encoder = result.Encoder + " + local captions" };

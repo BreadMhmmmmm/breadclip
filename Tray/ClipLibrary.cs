@@ -15,20 +15,38 @@ internal sealed class ClipLibrary(string directory)
 {
     public string DirectoryPath { get; } = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
 
+    // Notes rarely change, so a refresh only opens the ones whose size or time differ.
+    private sealed record KnownNotes(long Length, DateTime Written, ClipNotes.Tag Tag);
+    private readonly object _knownGate = new();
+    private Dictionary<string, KnownNotes> _known = new(StringComparer.OrdinalIgnoreCase);
+
     public IReadOnlyList<SavedClip> Read()
     {
-        var clips = new List<SavedClip>();
-        foreach (var file in new DirectoryInfo(DirectoryPath).EnumerateFiles("*.mp4"))
+        var clips = new List<SavedClip>(); var media = new List<FileInfo>();
+        var sidecars = new Dictionary<string, FileInfo>(StringComparer.OrdinalIgnoreCase);
+        // One listing supplies the size and time of every clip and its notes.
+        foreach (var file in new DirectoryInfo(DirectoryPath).EnumerateFiles())
+            if (file.Name.EndsWith(ClipNotes.Suffix, StringComparison.OrdinalIgnoreCase)) sidecars[file.Name] = file;
+            else if (file.Name.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) && !file.Name.EndsWith(".partial.mp4", StringComparison.OrdinalIgnoreCase)) media.Add(file);
+        Dictionary<string, KnownNotes> before; lock (_knownGate) before = _known;
+        var after = new Dictionary<string, KnownNotes>(sidecars.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var file in media)
         {
             try
             {
-                if (file.Name.EndsWith(".partial.mp4", StringComparison.OrdinalIgnoreCase) ||
-                    (file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                var notes=ClipNotes.Read(file.FullName, file);
-                clips.Add(new SavedClip(file.FullName,file.Name,file.LastWriteTime,file.Length,notes.Game,notes.Executable));
+                if ((file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                var tag = ClipNotes.Tag.None;
+                if (sidecars.TryGetValue(file.Name + ClipNotes.Suffix, out var sidecar))
+                {
+                    if (before.TryGetValue(sidecar.Name, out var known) && known.Length == sidecar.Length && known.Written == sidecar.LastWriteTimeUtc) { after[sidecar.Name] = known; tag = known.Tag; }
+                    else if (ClipNotes.ReadTag(sidecar) is { } read) { after[sidecar.Name] = new(sidecar.Length, sidecar.LastWriteTimeUtc, read); tag = read; }
+                    if (tag.Bytes != file.Length || tag.Written != file.LastWriteTimeUtc.Ticks) tag = ClipNotes.Tag.None;
+                }
+                clips.Add(new SavedClip(file.FullName,file.Name,file.LastWriteTime,file.Length,tag.Game,tag.Executable));
             }
             catch (FileNotFoundException) { } // Another save manager may remove a file during refresh.
         }
+        lock (_knownGate) _known = after;
         return clips.OrderByDescending(clip => clip.SavedAt).ThenBy(clip => clip.Name, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 

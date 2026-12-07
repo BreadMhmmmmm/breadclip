@@ -135,7 +135,7 @@ internal static class MotionRefinementChecks
                     actual.Save(Path.Combine(evidence,$"displayed-inspector-{run}.png"));
                 }
             }
-            transition.FramePresented+=InspectorFrame;window.ToggleInspector();await transition.Completion;transition.FramePresented-=InspectorFrame;
+            transition.FramePresented+=InspectorFrame;window.ToggleInspector();await window.InspectorMotion;transition.FramePresented-=InspectorFrame;
             var gaps=ticks.Zip(ticks.Skip(1),(a,b)=>Stopwatch.GetElapsedTime(a,b).TotalMilliseconds).Order().ToArray();
             Check(gaps.Length>8&&gpuFrames>8,"Inspector did not use the accelerated resize compositor.");
             if(run>=2)warmedIntervals.AddRange(gaps);

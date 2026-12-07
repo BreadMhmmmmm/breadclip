@@ -120,13 +120,13 @@ internal static class ControlRefinementChecks
         window.OpenClip(window.Gallery.Clips.First());await window.PreviewLoad;await motion.Completion;window.Preview.Pause();
         for(var run=0;run<2;run++)
         {
-            if(window.InspectorExpanded){window.ToggleInspector();await motion.Completion;}
+            if(window.InspectorExpanded){window.ToggleInspector();await window.InspectorMotion;}
             var frames=0;
             void Frame(object? sender,EventArgs args)
             {
                 if(motion.Kind!=NavigationMotion.Inspector||frames>=8)return;var cover=Field<object>(motion,"_cover");using var frame=(TransitionSurface)cover.GetType().GetMethod("CaptureSurface",Flags)!.Invoke(cover,[false])!;frame.Image.Save(Path.Combine(evidence,$"pane-opening-{run}-{frames++}.png"));
             }
-            motion.FramePresented+=Frame;window.ToggleInspector();await motion.Completion;motion.FramePresented-=Frame;
+            motion.FramePresented+=Frame;window.ToggleInspector();await window.InspectorMotion;motion.FramePresented-=Frame;
             Check(window.InspectorExpanded,"Pane opening did not settle expanded.");await Task.Delay(100);Capture(window.Editor,"pane-open-native");
             var closingFrames=0;
             void Closing(object? sender,EventArgs args)
@@ -137,7 +137,7 @@ internal static class ControlRefinementChecks
                 using var frame=(TransitionSurface)cover.GetType().GetMethod("CaptureSurface",Flags)!.Invoke(cover,[false])!;
                 frame.Image.Save(Path.Combine(evidence,$"pane-closing-{run}-{closingFrames++}.png"));
             }
-            motion.FramePresented+=Closing;window.ToggleInspector();await motion.Completion;motion.FramePresented-=Closing;
+            motion.FramePresented+=Closing;window.ToggleInspector();await window.InspectorMotion;motion.FramePresented-=Closing;
             Capture(window.Editor,"pane-collapsed-native");
         }
         await VerifyOccludedCaptureAsync(evidence);

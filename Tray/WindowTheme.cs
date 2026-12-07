@@ -533,6 +533,23 @@ internal static partial class WindowTheme
 internal sealed class RoundedButton : Button
 
 {
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool PaneAction { get; set; }
+    private void PaintPaneAction(Graphics g)
+    {
+        var tint = AccentTint is { } chosen ? EditorTrackColors.OnSurface(chosen) : WindowTheme.Accent; var scale = DeviceDpi / 96f;
+        var rest = WindowTheme.Blend(WindowTheme.Raised, WindowTheme.BorderHover, .55 + .45 * _hover);
+        var primary = Enabled ? _emphasis : 0; var ink = WindowTheme.Readable(tint);
+        var fill = WindowTheme.Blend(rest, WindowTheme.Blend(tint, ink, .06 * _hover + .08 * _pressMotion.Progress), primary);
+        using var shape = WindowTheme.Round(new RectangleF(.5f, .5f, Math.Max(1, Width - 1.5f), Math.Max(1, Height - 1.5f)), Math.Min(Height / 2f - 1, 21 * scale));
+        using (var brush = new SolidBrush(Enabled ? fill : WindowTheme.Blend(WindowTheme.Raised, WindowTheme.BorderHover, .25))) g.FillPath(brush, shape);
+        var color = Enabled ? WindowTheme.Blend(WindowTheme.Text, ink, primary) : WindowTheme.Muted;
+        var icon = _glyph is null && IconPainter is null ? 0 : (int)(26 * scale); var width = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + 4;
+        var left = Math.Max((int)(8 * scale), (Width - width - icon) / 2);
+        if (icon > 0) { var box = new Rectangle(left - (int)(2 * scale), 0, (int)(22 * scale), Height); if (IconPainter is { } paint) paint(g, box, color); else if (!AppIcons.Draw(g, _glyph, box, color)) WindowTheme.DrawText(g, _glyph, _iconFont, box, color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter); }
+        WindowTheme.DrawText(g, Text, Font, new Rectangle(left + icon, 0, Math.Max(1, Width - left - icon - (int)(6 * scale)), Height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        if (Focused && ShowFocusCues) { using var focus = new Pen(WindowTheme.Text, 2 * scale); g.DrawPath(focus, shape); }
+    }
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
 
@@ -1069,6 +1086,7 @@ internal sealed class RoundedButton : Button
         if (!NavigationStyle&&ScaleOnPress) _pressMotion.Apply(e.Graphics);
 
         if(HoverLift)e.Graphics.TranslateTransform(0,(float)(-2*_hover));
+        if (PaneAction) { PaintPaneAction(e.Graphics); return; }
 
         if (Borderless)
 
@@ -1253,7 +1271,7 @@ internal sealed class RoundedButton : Button
 
             var amount = Parent is NavigationSidebar owner ? owner.HighlightAmount(this) : _emphasis;
 
-            var selectedColor=Parent is NavigationSidebar{Segmented:true}?WindowTheme.Readable(accent):AccentTint is not null?accent:WindowTheme.AccentSelected;
+            var selectedColor=Parent is NavigationSidebar{Segmented:true,Cards:false}?WindowTheme.Readable(accent):AccentTint is not null?accent:WindowTheme.AccentSelected;
 
             var baseColor=Parent?.Name=="EditorToolTabs"&&AccentTint is not null?accent:WindowTheme.Secondary;
 
@@ -1287,7 +1305,7 @@ internal sealed class RoundedButton : Button
 
                     var compact=Parent?.Name=="CropAspectChoices";
 
-                    var iconSize=UiScale.Px(compact?18:28,compact?14:20);
+                    var iconSize=compact&&IconPainter is not null?(int)(44*DeviceDpi/96f):UiScale.Px(compact?18:28,compact?14:20);
 
                     // The font does not shrink with the layout; a shorter box would hide the label.
                     var gap=UiScale.Px(4,2);var labelH=Math.Max(UiScale.Px(compact?18:22,compact?14:16),Font.Height);
@@ -1297,7 +1315,8 @@ internal sealed class RoundedButton : Button
 
                     var iconBox = new Rectangle((Width-iconSize)/2, iconTop, iconSize, iconSize);
 
-                    if(!AppIcons.Draw(e.Graphics, _glyph, iconBox, color))WindowTheme.DrawText(e.Graphics,_glyph,_iconFont,iconBox,color,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+                    if(compact&&IconPainter is {} shapePainter)shapePainter(e.Graphics,iconBox,color);
+                    else if(!AppIcons.Draw(e.Graphics, _glyph, iconBox, color))WindowTheme.DrawText(e.Graphics,_glyph,_iconFont,iconBox,color,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
 
                     WindowTheme.DrawText(e.Graphics, Text, Font, new Rectangle(0, iconTop+iconSize+gap, Width, labelH), color, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis,transparentSurface:true);
 

@@ -399,8 +399,49 @@ internal sealed partial class RecorderWindow : Form
 
 	private PreviewEditor EnsureEditor()
 	{
-		if (_editor is not null) return _editor;
-		var editor = _editor = new PreviewEditor(_context, _preview);
+		while (AdvanceEditor()) { }
+		return _editor!;
+	}
+
+	// The editor is prepared in short steps after the window opens. Anything that
+	// needs it sooner runs the remaining steps at once through EnsureEditor.
+	private IEnumerator<bool>? _editorSteps;
+	private bool _advancingEditor;
+	private bool EditorReady => _editor is not null && _editorSteps is null;
+
+	private bool AdvanceEditor()
+	{
+		if (_advancingEditor || EditorReady) return false;
+		_advancingEditor = true;
+		try
+		{
+			_editorSteps ??= EditorSteps().GetEnumerator();
+			if (_editorSteps.MoveNext()) return true;
+			_editorSteps = null;
+			return false;
+		}
+		catch { _editorSteps = null; throw; }
+		finally { _advancingEditor = false; }
+	}
+
+	private IEnumerable<bool> EditorSteps()
+	{
+		var batch = new LayoutBatch();
+		var editor = batch.Collect(() => new PreviewEditor(_context, _preview));
+		try
+		{
+			yield return true;
+			using (var build = editor.BuildSteps().GetEnumerator())
+				while (batch.Collect(build.MoveNext)) yield return true;
+			using (var attach = AttachEditor(editor).GetEnumerator())
+				while (batch.Collect(attach.MoveNext)) yield return true;
+		}
+		finally { if (_editor != editor) editor.Dispose(); }
+		foreach (var step in batch.Release()) yield return step;
+	}
+
+	private IEnumerable<bool> AttachEditor(PreviewEditor editor)
+	{
 		_preview.UseEditorLayout();
 		editor.BusyChanged += UpdateClipActions;
 		editor.Edited += async () =>
@@ -413,11 +454,12 @@ internal sealed partial class RecorderWindow : Form
 			_titleRow.Controls.Add(editor.CompactVideoDetails);
 			_titleRow.Controls.SetChildIndex(editor.CompactVideoDetails, 3);
 		}
-		BuildEditor();
+		foreach (var step in BuildEditor(editor)) yield return step;
+		yield return true;
 		WindowTheme.Apply(_editorPage);
+		yield return true;
 		editor.ApplyStudioPalette();
 		ApplyPageUiScale();
-		return editor;
 	}
 
 
@@ -1066,7 +1108,7 @@ internal sealed partial class RecorderWindow : Form
 	}
 
 
-	private void BuildEditor()
+	private IEnumerable<bool> BuildEditor(PreviewEditor editor)
 	{
 		GlassLayout glassLayout = new GlassLayout
 		{
@@ -1075,10 +1117,7 @@ internal sealed partial class RecorderWindow : Form
 			RowCount = 1,
 			Margin = Padding.Empty
 		};
-		TableLayoutPanel tableLayoutPanel = glassLayout;
-		_editorBody = glassLayout;
-		var editor = _editor!;
-		TableLayoutPanel body = tableLayoutPanel;
+		TableLayoutPanel body = glassLayout;
 		body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 320f));
 		body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 		TimelineControlsBar controls = (_editorControlsBar = new TimelineControlsBar(editor.TimelineOptions()));
@@ -1100,13 +1139,10 @@ internal sealed partial class RecorderWindow : Form
 		GlassPanel deck = new GlassPanel();
 		deck.Controls.Add(timeline);
 		deck.Controls.Add(controls);
-		TimelineWorkspace timelineWorkspace = new TimelineWorkspace(_previewHost, deck, editor.Timeline)
+		TimelineWorkspace workspace = new TimelineWorkspace(_previewHost, deck, editor.Timeline)
 		{
 			Margin = new Padding(14, 0, 0, 0)
 		};
-		TimelineWorkspace timelineWorkspace2 = timelineWorkspace;
-		_editorWorkspace = timelineWorkspace;
-		TimelineWorkspace workspace = timelineWorkspace2;
 		_previewHost.Controls.Add(_preview);
 		bool sizingTimeline = false;
 		lanes.ClientSizeChanged += (object? _, EventArgs _) =>
@@ -1125,9 +1161,12 @@ internal sealed partial class RecorderWindow : Form
 		};
 		editor.Timeline.ViewChanged += RefreshTimelineSize;
 		RefreshTimelineSize();
+		yield return true;
 		editor.ConfigureActions(_compress, _rename, _delete, _clipDetails);
 		_compress.Font = _primaryButtonFont;
+		yield return true;
 		editor.UseCompactPane();
+		yield return true;
 		editor.ConfigurePaneToggle(_inspectorToggle, async (Action? prepare) =>
 		{
 			if (!_inspectorExpanded)
@@ -1142,12 +1181,20 @@ internal sealed partial class RecorderWindow : Form
 		_inspectorHost.Controls.Add(editor);
 		_inspectorHost.Resize += (object? _, EventArgs _) =>
 		{
-			editor.SetBounds(0, 0, _inspectorHost.Width, _inspectorHost.Height);
+			PlaceInspectorContent();
+		};
+		workspace.PaneToggled += ToggleInspector;
+		workspace.PaneDragStarted += BeginInspectorDrag;
+		workspace.PaneReleased += (bool open, double velocity) =>
+		{
+			_ = SetInspectorAsync(open, velocity);
 		};
 		body.Controls.Add(workspace, 0, 0);
 		body.SetColumnSpan(workspace, 2);
 		workspace.Margin = Padding.Empty;
 		_editorPage.Controls.Add(body);
+		// The rest of the window sees the editor only from here, once it is whole.
+		_editorBody = body; _editorWorkspace = workspace; _editor = editor;
 		SettleInspector();
 		_previous.Click += (object? _, EventArgs _) =>
 		{
@@ -1180,7 +1227,7 @@ internal sealed partial class RecorderWindow : Form
 			sizingTimeline = true;
 			try
 			{
-				workspace.SetAutomaticHeight(controls.Height + Math.Min(220, editor.Timeline.PreferredHeight + (editor.TimelineScroll.Visible ? editor.TimelineScroll.Height : 0) + 8));
+				workspace.SetAutomaticHeight(controls.Height + editor.Timeline.PreferredHeight + (editor.TimelineScroll.Visible ? editor.TimelineScroll.Height : 0) + 8);
 				editor.Timeline.Height = Math.Max(editor.Timeline.ContentHeight, lanes.ClientSize.Height);
 				lanes.AutoScrollMinSize = new Size(0, editor.Timeline.Height);
 			}
@@ -2149,20 +2196,44 @@ internal sealed partial class RecorderWindow : Form
 
 	internal async void ScheduleEditorPrewarm()
 	{
-		if (_editorPrewarmScheduled || _editor is not null || IsDisposed || _disposingResources) return;
+		if (_editorPrewarmScheduled || EditorReady || IsDisposed || _disposingResources) return;
 		_editorPrewarmScheduled = true;
+		bool Stopped() => IsDisposed || _disposingResources || !Visible || WindowState == FormWindowState.Minimized || _context.GamingUiPaused;
+		// Work for a moment, then let waiting input and painting through. Never compete with motion.
+		async Task<bool> InShortTurns(Func<bool> advance)
+		{
+			while (!Stopped())
+			{
+				if (_transition.CoversNativeVideo || !_transition.Completion.IsCompleted || UiFrameClock.Current.Interacting) { await Task.Delay(60); continue; }
+				var turn = Stopwatch.StartNew();
+				do { if (!advance()) return true; } while (turn.ElapsedMilliseconds < 10);
+				await Task.Delay(15);
+			}
+			return false;
+		}
+		var finished = false;
 		try
 		{
 			await Task.Delay(350);
-			if (IsDisposed || _disposingResources || !Visible || WindowState == FormWindowState.Minimized || _context.GamingUiPaused || _editor is not null) return;
+			if (Stopped() || EditorReady) return;
 			_preview.WarmLayout();
-			await Task.Delay(15); // Let waiting input through.
-			if (IsDisposed || _disposingResources || !Visible || WindowState == FormWindowState.Minimized || _context.GamingUiPaused || _editor is not null) return;
-			EnsureEditor();
-			await Task.Delay(15); // Let waiting input through.
-			if (!IsDisposed && !_disposingResources && _editorPage is { IsDisposed: false }) Warm(_editorPage);
+			await Task.Delay(15);
+			if (!await InShortTurns(AdvanceEditor)) return;
+			using var handles = WarmSteps(_editorPage).GetEnumerator();
+			finished = await InShortTurns(handles.MoveNext);
 		}
 		catch (Exception error) when (error is ObjectDisposedException or InvalidOperationException) { }
+		// Hidden or paused part-way: carry on the next time the window opens.
+		finally { if (!finished && !EditorReady) _editorPrewarmScheduled = false; }
+	}
+
+	private static IEnumerable<bool> WarmSteps(Control control)
+	{
+		if (control.IsDisposed) yield break;
+		_ = control.Handle;
+		yield return true;
+		foreach (Control child in control.Controls.Cast<Control>().ToArray())
+			foreach (var step in WarmSteps(child)) yield return step;
 	}
 
 	protected override void OnShown(EventArgs args)
@@ -2380,6 +2451,7 @@ internal sealed partial class RecorderWindow : Form
 		if (disposing)
 		{
 			_disposingResources = true;
+			_editorSteps?.Dispose(); _editorSteps = null;
 			_captureWindow?.Close();
 			_captureDropdown?.Dispose();
 			SystemEvents.UserPreferenceChanged -= WindowsAppearanceChanged;

@@ -5,7 +5,22 @@ namespace InstantReplay.Tray;
 internal sealed record ClipMarker(double Seconds, string Label = "Highlight");
 internal sealed record ClipNotes(string Game = "", IReadOnlyList<ClipMarker>? Markers = null, long Bytes = 0, long Written = 0, string? Executable = null)
 {
-    internal static string PathFor(string clip) => clip + ".breadclip.json";
+    internal const string Suffix = ".breadclip.json";
+    internal static string PathFor(string clip) => clip + Suffix;
+    // What the library lists. Bytes and Written say which video the notes belong to.
+    internal sealed record Tag(string Game, string? Executable, long Bytes, long Written) { internal static readonly Tag None = new("", null, -1, 0); }
+    // Null means the file could not be read just now, so the next refresh tries again.
+    internal static Tag? ReadTag(FileInfo file)
+    {
+        try
+        {
+            if (file.Length > 131072 || (file.Attributes & FileAttributes.ReparsePoint) != 0) return Tag.None;
+            var value = JsonSerializer.Deserialize<ClipNotes>(File.ReadAllText(file.FullName)) ?? new();
+            value.Validate(); return new(value.Game, value.Executable, value.Bytes, value.Written);
+        }
+        catch (Exception error) when (error is JsonException or ArgumentException) { return Tag.None; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
     internal static ClipNotes Read(string clip, FileInfo? media = null)
     {
         try

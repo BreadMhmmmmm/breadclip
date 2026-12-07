@@ -188,11 +188,10 @@ internal sealed partial class WaveformTimeline : Control
             slider.ValueChanged += (_, _) =>
             {
                 if (slider.Value > 0) { _audibleGains[track.Stream]=slider.Value/100d; }
-                _gains[track.Stream] = slider.Value / 100.0; _waveGeometry.Clear(); level.Text = $"{slider.Value}%";
+                _gains[track.Stream] = slider.Value / 100.0; ForgetWave(track.Stream); level.Text = $"{slider.Value}%";
                 mute.Text = $"{track.Name} volume · {slider.Value}%";
                 SyncVolumePopup(track.Stream, slider.Value);
                 mute.UpdateIcon(slider.Value == 0 ? "\uE74F" : "\uE767");
-                mute.MinimumSize = Size.Empty; mute.Size = new Size(22,22);
                 TrackGainChanged?.Invoke(track.Stream, _gains[track.Stream]); Invalidate();
             };
             mute.Borderless = true; mute.AccentTint = EditorTrackColors.TimelineSource(track.Name); mute.SurfaceOwner = this;

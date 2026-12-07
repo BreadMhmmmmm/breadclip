@@ -53,12 +53,21 @@ internal sealed partial class PreviewEditor : GlassUserControl
     internal PreviewEditor(TrayApplicationContext context, ClipPreview preview)
     {
         _context = context; _preview = preview;
+    }
+    // Run every step before using the editor. The caller may pause between them.
+    internal IEnumerable<bool> BuildSteps()
+    {
         // Hundreds of controls are added below. Lay them out once, at the end.
         Control[] building = [this, _sectionContent, .. _sections, _tools, _exportTools, _audioTools, _captionTools];
         foreach (var control in building) control.SuspendLayout();
-        EditorToolGroup.DeferLayout = true;
-        try { Build(context, preview); }
-        finally { EditorToolGroup.DeferLayout = false; }
+        using var steps = Build(_context, _preview).GetEnumerator();
+        bool Next()
+        {
+            EditorToolGroup.DeferLayout = true;
+            try { return steps.MoveNext(); }
+            finally { EditorToolGroup.DeferLayout = false; }
+        }
+        while (Next()) yield return true;
         LayOutGroups(this);
         foreach (var control in building.Reverse()) control.ResumeLayout(control == this);
     }
@@ -67,7 +76,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
         foreach (Control child in parent.Controls) LayOutGroups(child);
         if (parent is EditorToolGroup) parent.PerformLayout();
     }
-    private void Build(TrayApplicationContext context, ClipPreview preview)
+    private IEnumerable<bool> Build(TrayApplicationContext context, ClipPreview preview)
     {
         _status.Visible = false; _status.TextChanged += (_, _) => _status.Visible = !string.IsNullOrWhiteSpace(_status.Text);
         Dock = DockStyle.Fill; Padding = new Padding(14);
@@ -99,7 +108,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
         _fitVideo.Enabled = false; _fitVideo.Click += (_, _) => preview.SetMagnification(1);
         _tools.Controls.Add(Heading("Trim"));
         _tools.Controls.Add(Row(_start, new GlassLabel { Text = "to", AutoSize = true }, _end));
-        var markIn = new RoundedButton("Set start").WithIcon("\uE8C6"); var markOut = new RoundedButton("Set end").WithIcon("\uE8C6");
+        var markIn = new RoundedButton("Start here"); var markOut = new RoundedButton("End here");
         markIn.AccessibleName = "Set trim start at playhead"; markOut.AccessibleName = "Set trim end at playhead";
         markIn.Click += (_, _) => _start.Value = Math.Clamp((decimal)preview.Position.TotalSeconds, 0, _start.Maximum);
         markOut.Click += (_, _) => _end.Value = Math.Clamp((decimal)preview.Position.TotalSeconds, 0, _end.Maximum);
@@ -117,6 +126,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
             if (_syncing) return;
             ApplyCropFields();
         };
+        yield return true;
         _audioTools.Controls.Add(Heading("Master volume (%)"));
         _audioTools.Controls.Add(StudioMasterVolume());
         _masterVolume.ValueChanged += (_, _) => { if (!_syncingMaster && _clipVolume.Value != _masterVolume.Value) _clipVolume.Value = _masterVolume.Value; };
@@ -133,10 +143,14 @@ internal sealed partial class PreviewEditor : GlassUserControl
             Timeline.Gain = (double)_clipVolume.Value / 100; Timeline.Invalidate();
         };
         viewport.Controls.Add(content);
-        BuildCreatorTools(); BuildCaptionControls();
-        BuildSections(layout); BuildSharingControls();
-        GroupTools(_tools); GroupTools(_audioTools); GroupTools(_captionTools);
-        Controls.Add(layout); WindowTheme.Apply(this);
+        yield return true;
+        BuildCreatorTools(); yield return true;
+        BuildCaptionControls(); yield return true;
+        BuildSections(layout); yield return true;
+        BuildSharingControls(); yield return true;
+        GroupTools(_tools); yield return true;
+        GroupTools(_audioTools); GroupTools(_captionTools); yield return true;
+        Controls.Add(layout); WindowTheme.Apply(this); yield return true;
         void RaiseActions(Control parent)
         {
             foreach (Control child in parent.Controls)
@@ -174,7 +188,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
         Timeline.TrimChanged += (start, end) =>
         {
             if (preview.IsPlaying) preview.Pause();
-            _pendingTrim = (start, end);
+            _pendingTrim = (start, end); FollowTrim(start, end);
             preview.SetTrimRange(start, end);
         };
         foreach (var zoom in new[] { 1, 2, 4, 8, 16, 32, 64 }) ZoomControl.Items.Add(zoom);
@@ -191,7 +205,9 @@ internal sealed partial class PreviewEditor : GlassUserControl
         _export.Click += (_, _) => _ = SaveAsync();
         _cancel.Click += (_, _) => _cancellation?.Cancel();
         _voice.Click += async (_, _) => await ExportVoiceAsync();
-        BuildSoundEffects();ApplyStudioPalette(); Reset(); BuildHistory();
+        BuildSoundEffects(); yield return true;
+        ApplyStudioPalette(); yield return true;
+        Reset(); BuildHistory(); BuildOnVideo();
     }
 
     internal void ConfigureActions(Button share, Button rename, Button delete, Label details)
@@ -272,6 +288,7 @@ internal sealed partial class PreviewEditor : GlassUserControl
         if (_syncing) return;
         var start = TimeSpan.FromSeconds((double)_start.Value); var end = TimeSpan.FromSeconds((double)_end.Value);
         Timeline.SetTrim(start, end); _preview.SetTrimRange(start, end);
+        _trimLength.Value = ClipTimeInput.Format(Math.Max(0, (end - start).TotalSeconds));
         RefreshCompactVideoDetails();
         if (end - start < TimeSpan.FromMilliseconds(100)) _status.Text = "Choose at least 0.1 seconds between In and Out.";
         else if (_status.Text == "Choose at least 0.1 seconds between In and Out.") _status.Text = "";
@@ -393,24 +410,30 @@ internal sealed partial class PreviewEditor : GlassUserControl
     // Two equal actions on one line, whatever the pane width.
     private static GlassLayout Pair(RoundedButton first, RoundedButton second)
     {
-        var row = new GlassLayout { ColumnCount = 2, RowCount = 1, Width = 340, Height = 38, Margin = new(0, 3, 0, 6) };
+        var row = new GlassLayout { ColumnCount = 2, RowCount = 1, Width = 340, Height = 46, Margin = new(0, 3, 0, 6) };
         row.ColumnStyles.Add(new(SizeType.Percent, 50)); row.ColumnStyles.Add(new(SizeType.Percent, 50)); row.RowStyles.Add(new(SizeType.Percent, 100));
-        foreach (var button in new[] { first, second }) { button.AutoSize = false; button.MinimumSize = Size.Empty; button.Dock = DockStyle.Fill; button.Margin = button == first ? new(0, 2, 4, 2) : new(4, 2, 0, 2); row.Controls.Add(button); }
+        foreach (var button in new[] { first, second }) { button.AutoSize = false; button.MinimumSize = Size.Empty; button.Dock = DockStyle.Fill; button.PaneAction = true; button.Margin = button == first ? new(0, 2, 5, 2) : new(5, 2, 0, 2); row.Controls.Add(button); }
         return row;
     }
-    private static GlassLayout SliderRow(string name, ModernSlider slider, Control? value = null)
+    // The name and value are drawn inside the bar. A small control can sit beside it.
+    private static GlassLayout SliderRow(string name, ModernSlider slider, Control? beside = null, int besideWidth = 0)
     {
-        var row = new GlassLayout { ColumnCount = 3, RowCount = 1, Width = 340, Height = 36, Margin = new(0, 3, 0, 6) };
-        row.ColumnStyles.Add(new(SizeType.Absolute, 64)); row.ColumnStyles.Add(new(SizeType.Percent, 100)); row.ColumnStyles.Add(new(SizeType.Absolute, value is null ? 0 : 46)); row.RowStyles.Add(new(SizeType.Percent, 100));
-        var label = StudioLabel(name); label.Dock = slider.Dock = DockStyle.Fill; label.Margin = new(3, 0, 0, 0); slider.Margin = new(0, 4, 0, 4);
-        row.Controls.Add(label, 0, 0); row.Controls.Add(slider, 1, 0);
-        if (value is Label number) { number.AutoSize = false; number.MaximumSize = Size.Empty; number.TextAlign = ContentAlignment.MiddleRight; number.Dock = DockStyle.Fill; number.Margin = Padding.Empty; row.Controls.Add(number, 2, 0); }
+        var row = new GlassLayout { ColumnCount = 2, RowCount = 1, Width = 340, Height = 54, Margin = new(0, 3, 0, 6) };
+        row.ColumnStyles.Add(new(SizeType.Percent, 100)); row.ColumnStyles.Add(new(SizeType.Absolute, beside is null ? 0 : besideWidth)); row.RowStyles.Add(new(SizeType.Percent, 100));
+        slider.Fader = true; slider.FaderLabel = name; slider.Dock = DockStyle.Fill; slider.Margin = new(0, 2, beside is null ? 0 : 10, 2);
+        row.Controls.Add(slider, 0, 0); if (beside is not null) row.Controls.Add(beside, 1, 0);
         return row;
     }
+    private static GlassLayout ToggleRow(string text, ModernCheckBox toggle)
+    {
+        toggle.ToggleStyle = true; toggle.AutoSize = false; toggle.AccessibleName = text; toggle.Text = "";
+        return StudioRow(StudioLabel(text), toggle, 48, 40);
+    }
+    private static RoundedButton Wide(RoundedButton button) { button.PaneAction = true; button.AutoSize = false; button.MinimumSize = Size.Empty; button.Size = new(340, 42); return button; }
     protected override void OnPaintBackground(PaintEventArgs args)
     {
         WindowTheme.ClearCanvas(args.Graphics, Parent?.BackColor ?? WindowTheme.Background);
         WindowTheme.DrawPanel(args.Graphics, new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1)));
     }
-    protected override void Dispose(bool disposing) { if (disposing) { _studioValueFont.Dispose();_compactBodyFont.Dispose();_compactBoldFont.Dispose();_sectionFont.Dispose();_toolTitleFont.Dispose();ZoomControl.Dispose(); _shareTitleFont.Dispose();_historyTimer.Dispose(); _sectionMotion.Dispose(); _cancellation?.Dispose(); _filterThumbnailCancel?.Cancel(); _filterThumbnailCancel?.Dispose(); _filterThumbnailCancel = null; } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { _soundTestRequest++; StopSoundTest(); _carriedSound?.Dispose(); _soundLibrary.Dispose(); _speedRate.Dispose(); _onVideo?.Dispose(); _studioValueFont.Dispose();_compactBodyFont.Dispose();_compactBoldFont.Dispose();_sectionFont.Dispose();_toolTitleFont.Dispose();ZoomControl.Dispose(); _shareTitleFont.Dispose();_historyTimer.Dispose(); _sectionMotion.Dispose(); _cancellation?.Dispose(); _filterThumbnailCancel?.Cancel(); _filterThumbnailCancel?.Dispose(); _filterThumbnailCancel = null; } base.Dispose(disposing); }
 }

@@ -13,7 +13,7 @@ internal static class EditorRecoveryChecks
     internal static async Task RunAsync(RecorderWindow window, SavedClip source, string evidence)
     {
         window.OpenClip(source); await window.PreviewLoad;
-        if(!window.InspectorExpanded){window.ToggleInspector();await window.Controls.OfType<UiTransition>().Single().Completion;}
+        if(!window.InspectorExpanded){window.ToggleInspector();await window.InspectorMotion;}
         var editor = window.Editor; var preview = window.Preview;
         await editor.ShowSectionAsync((int)ClipToolSection.Video);
         editor.OpenTool("Magnify");
@@ -60,7 +60,7 @@ internal static class EditorRecoveryChecks
     internal static async Task CompressionAfterEditAsync(RecorderWindow window, SavedClip source, string evidence)
     {
         window.OpenClip(source); await window.PreviewLoad.WaitAsync(TimeSpan.FromSeconds(40));
-        if (!window.InspectorExpanded) { window.ToggleInspector(); await window.Controls.OfType<UiTransition>().Single().Completion; }
+        if (!window.InspectorExpanded) { window.ToggleInspector(); await window.InspectorMotion; }
         var editor = window.Editor; var preview = window.Preview;
         var start = window.Controls.Find("Trim start in seconds", true).OfType<NumericUpDown>().Single(); start.Value = .2m;
         window.Controls.Find("Trim end in seconds", true).OfType<NumericUpDown>().Single().Value = 2.8m;

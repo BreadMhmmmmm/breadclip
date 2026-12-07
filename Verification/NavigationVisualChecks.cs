@@ -66,7 +66,7 @@ internal static class NavigationVisualChecks
         await Capture("home-collapse");await Capture("home-open");
         window.OpenClip(window.Gallery.Clips.First());await window.PreviewLoad;await motion.Completion;window.Preview.Pause();
         await Capture("editor-open");await Capture("editor-collapse");
-        if(!window.InspectorExpanded){window.ToggleInspector();await motion.Completion;}
+        if(!window.InspectorExpanded){window.ToggleInspector();await window.InspectorMotion;}
         await window.Editor.ShowSectionAsync(2);
         var master=window.Controls.Find("ToolGroupMastervolume",true).OfType<EditorToolGroup>().Single();
         if(!master.ShowHeader)throw new InvalidDataException("Master volume has no card title.");

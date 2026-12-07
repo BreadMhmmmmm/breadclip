@@ -37,8 +37,44 @@ internal sealed class TimelineWorkspace:GlassPanel
     {
         _inspector=inspector;_inspectorExpanded=expanded;_inspectorRight=right;
         if(inspector.Parent!=this)Controls.Add(inspector);
-        inspector.Dock=DockStyle.None;inspector.BringToFront();
-        PerformLayout();
+        inspector.Dock=DockStyle.None;inspector.BringToFront();_paneGrip.BringToFront();
+        _pane.Settle();_paneWidth=null;_paneActive=false;PerformLayout();
+    }
+    // The pane edge follows the pointer, then a spring carries it open or shut.
+    // Its settings keep their open width and slide, so only the video is resized.
+    private readonly UiSpring _pane;
+    private readonly PaneGrip _paneGrip;
+    private double? _paneWidth;
+    private TaskCompletionSource? _paneDone;
+    private bool _paneActive;
+    private double PaneScale=>DeviceDpi/96d;
+    private int PaneGap=>(int)Math.Round(14*PaneScale);
+    private int PaneEdge=>(int)Math.Round(8*PaneScale);
+    internal int OpenPaneWidth=>Math.Max(0,Math.Min((int)Math.Round(PreviewEditor.PaneWidth(Width/PaneScale)*PaneScale),Width-PaneGap-180));
+    internal int ClosedPaneWidth=>Math.Min(OpenPaneWidth,(int)Math.Round(EditorToolRail.WidthFor((int)Math.Round(OpenPaneWidth/PaneScale))*PaneScale));
+    private double PaneWidth=>_paneWidth??(_inspectorExpanded?OpenPaneWidth:ClosedPaneWidth);
+    private double PaneFraction=>_inspector is null?0:OpenPaneWidth<=ClosedPaneWidth?_inspectorExpanded?1:0:Math.Clamp((PaneWidth-ClosedPaneWidth)/(OpenPaneWidth-ClosedPaneWidth),0,1);
+    internal bool PaneMoving=>_paneActive;
+    internal Task PaneMotion=>_paneDone?.Task??Task.CompletedTask;
+    internal event Action? PaneDragStarted;
+    internal event Action<bool,double>? PaneReleased;
+    internal event Action? PaneToggled;
+    internal Task SpringInspector(bool expanded,double? velocity=null)
+    {
+        // A layout before the first frame must still see the width on screen.
+        var from=PaneWidth;_paneWidth=from;_inspectorExpanded=expanded;_paneGrip.Describe(expanded);
+        _paneDone??=new(TaskCreationOptions.RunContinuationsAsynchronously);var done=_paneDone.Task;
+        if(!_pane.Running)_pane.Place(from);
+        _paneActive=true;
+        _pane.To(expanded?OpenPaneWidth:ClosedPaneWidth,velocity,.34,velocity is{} speed&&Math.Abs(speed)>400?.86:1);
+        return done;
+    }
+    private void PaneSettled(){_paneWidth=null;_paneActive=false;PerformLayout();var done=_paneDone;_paneDone=null;done?.TrySetResult();}
+    private void DragPane(double width)
+    {
+        // Catching a moving pane ends that movement here; the release starts a new one.
+        _paneActive=true;
+        _pane.Set(UiSpring.Rubber(width,ClosedPaneWidth,OpenPaneWidth,Math.Max(1,OpenPaneWidth-ClosedPaneWidth)/2d));
     }
     private readonly WaveformTimeline _timeline;
     private IReadOnlyDictionary<string,Rectangle>? _previousTracks;
@@ -67,11 +103,13 @@ internal sealed class TimelineWorkspace:GlassPanel
     {
         Name="TimelineWorkspace";Dock=DockStyle.Fill;Margin=Padding.Empty;BackColor=WindowTheme.TimelineBackground;
         _preview=preview;_deck=deck;_timeline=timeline;preview.Dock=deck.Dock=DockStyle.None;
-        _grip=new TimelineResizeGrip(this);Controls.AddRange([preview,deck,_grip,_trackTransition]);_grip.BringToFront();
+        _pane=new(0,width=>{_paneWidth=width;PerformLayout();},PaneSettled,.5);
+        _grip=new TimelineResizeGrip(this);_paneGrip=new PaneGrip(this);Controls.AddRange([preview,deck,_grip,_paneGrip,_trackTransition]);_grip.BringToFront();
     }
     protected override void OnPaintBackground(PaintEventArgs args)=>WindowTheme.ClearCanvas(args.Graphics,WindowTheme.TimelineBackground);
     internal void PrepareTrackChange()
     {
+        _pane.Settle();
         _revealingInitialAudio = _timeline.AnalyzingAudio;
         _previousPreviewFrame=_preview.Bounds;
         _timeline.FreezeRowHeights();
@@ -140,7 +178,8 @@ internal sealed class TimelineWorkspace:GlassPanel
         var minimum=Math.Min(available,150*DeviceDpi/96);
         // Preserve a useful playback area in compact windows. The lane viewport
         // already scrolls vertically, so it can give up height before the video.
-        var previewMinimum=(_inspectorExpanded&&_inspector is not null?420:240)*DeviceDpi/96;
+        // The same limit applies open and shut, so moving the pane never moves the timeline.
+        var previewMinimum=(_inspector is null?240:300)*DeviceDpi/96;
         var maximum=available-Math.Min(previewMinimum,available-minimum);
         return Math.Clamp(pixels,minimum,maximum);
     }
@@ -153,25 +192,33 @@ internal sealed class TimelineWorkspace:GlassPanel
         try
         {
             var scale=DeviceDpi/96d;var grip=GripHeight;
-            var bottom=ClampHeight((int)Math.Round((_manualHeight??_automaticHeight)*scale));
+            // Every audio track shows without scrolling unless that would take half the window.
+            var bottom=ClampHeight((int)Math.Round(_manualHeight*scale??Math.Min(_automaticHeight*scale,Height*.48)));
             var top=Math.Max(0,Height-grip-bottom);
-            var previewBox=new Rectangle(0,0,Width,top);
+            var previewBox=new Rectangle(0,0,Width,top);Rectangle? slide=null;
             if(_inspector is{} inspector)
             {
-                var gap=(int)Math.Round(14*scale);
+                var gap=PaneGap;
                 // Keep the upper row filled, including when the tools collapse.
                 // Letterboxing belongs to the video surface, not the workspace.
-                var paneWidth=_inspectorExpanded
-                    ? (int)Math.Round(PreviewEditor.ExpandedWidth*scale)
-                    : (int)Math.Round(PreviewEditor.CollapsedWidth*scale);
-                paneWidth=Math.Min(paneWidth,Math.Max(0,Width-gap-180));
+                var paneWidth=(int)Math.Round(PaneWidth);
                 var previewWidth=Math.Max(1,Width-paneWidth-gap);
                 var previewX=_inspectorRight?0:Width-previewWidth;
                 var paneX=_inspectorRight?Width-paneWidth:0;
                 inspector.SetBounds(paneX,0,paneWidth,top);
+                // While the edge moves, the video window keeps its widest size underneath and
+                // only its picture is scaled. Resizing that window every frame is too slow.
+                var edge=_paneActive?PaneEdge:0;
+                _paneGrip.SetBounds(_inspectorRight?paneX-gap-edge:paneWidth,0,gap+edge,top);
                 previewBox=new Rectangle(previewX,0,previewWidth,top);
+                if(_paneActive)
+                {
+                    var narrowest=Math.Max(0,ClosedPaneWidth-PaneGap*4);var widest=Math.Max(previewWidth,Width-narrowest-gap);
+                    slide=previewBox;previewBox=new Rectangle(_inspectorRight?0:Width-widest,0,widest,top);
+                }
                 bottom=Math.Max(0,Height-top-grip);
             }
+            _preview.Controls.OfType<ClipPreview>().FirstOrDefault()?.SlidePicture(slide is{} area?new Rectangle(area.X-previewBox.X,0,area.Width,area.Height):null,previewBox.Size);
             SetSplitBounds(previewBox,new(0,top,Width,grip),new(0,top+grip,Width,bottom));
         }
         finally{_layout=false;}
@@ -179,7 +226,7 @@ internal sealed class TimelineWorkspace:GlassPanel
         if(_layoutAgain){_layoutAgain=false;PerformLayout();}
         // Moving child HWNDs can copy their previous pixels into the new deck.
         // Repaint the whole split on this frame, including the vacated grip.
-        if(IsHandleCreated&&!_trackTransition.CoversNativeVideo&&FindForm() is not RecorderWindow{EditorLayoutCovered:true}&&(beforePreview!=_preview.Bounds||beforeGrip!=_grip.Bounds||beforeDeck!=_deck.Bounds))
+        if(IsHandleCreated&&!_trackTransition.CoversNativeVideo&&FindForm() is not RecorderWindow{EditorLayoutCovered:true}&&!(beforeGrip==_grip.Bounds&&beforeDeck==_deck.Bounds)&&(beforePreview!=_preview.Bounds||beforeGrip!=_grip.Bounds||beforeDeck!=_deck.Bounds))
             RedrawWindow(Handle,0,0,0x0185); // Invalidate/erase/update every child HWND now.
     }
     private void SetSplitBounds(Rectangle preview,Rectangle grip,Rectangle deck)
@@ -196,6 +243,85 @@ internal sealed class TimelineWorkspace:GlassPanel
             if(batch!=0&&EndDeferWindowPos(batch))return;
         }
         for(var i=0;i<3;i++)controls[i].Bounds=bounds[i];
+    }
+    protected override void Dispose(bool disposing){if(disposing){_pane.Dispose();_paneDone?.TrySetResult();}base.Dispose(disposing);}
+
+    // Pull the pane's edge, flick it, or click it.
+    private sealed class PaneGrip:Control
+    {
+        private readonly TimelineWorkspace _owner;
+        private readonly PointerSpeed _speed=new();
+        private readonly UiSpring _size;
+        private int _startX;private double _startWidth,_target;
+        private bool _pressed,_hover,_pending;private UiFrameClock? _frames;
+        internal bool Dragging{get;private set;}
+        internal PaneGrip(TimelineWorkspace owner)
+        {
+            _owner=owner;Name="ResizeEditorPane";Cursor=Cursors.SizeWE;TabStop=true;AccessibleRole=AccessibleRole.Grip;
+            SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
+            _size=new(44,_=>Invalidate());Describe(true);
+        }
+        internal void Describe(bool expanded){AccessibleName=expanded?"Hide editing tools":"Show editing tools";AccessibleDescription="Drag or click to hide or show the editing tools.";}
+        private double Direction=>_owner._inspectorRight?-1:1;
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);if(e.Button!=MouseButtons.Left||_owner._inspector is null||!Enabled)return;
+            _pressed=true;Dragging=false;_startX=Cursor.Position.X;_startWidth=_owner.PaneWidth;_speed.Begin(_startX,0);Capture=true;
+            _size.To(72,response:.25);Invalidate();
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);if(!_pressed)return;
+            var x=PointToScreen(e.Location).X;_speed.Add(x,0);
+            if(!Dragging){if(Math.Abs(x-_startX)<4)return;Dragging=true;_startX=x;_startWidth=_owner.PaneWidth;_owner.PaneDragStarted?.Invoke();}
+            _target=_startWidth+(x-_startX)*Direction;_pending=true;
+            if(_frames is null){_frames=UiFrameClock.Current;_frames.Subscribe(Follow,interactive:true,highRefresh:true);}
+        }
+        private void Follow(){if(!_pending)return;_pending=false;_owner.DragPane(_target);}
+        private void StopFrames(){var frames=_frames;_frames=null;frames?.Unsubscribe(Follow);}
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);if(e.Button!=MouseButtons.Left||!_pressed)return;
+            var dragged=Dragging;Follow();End();Capture=false;
+            if(!dragged){_owner.PaneToggled?.Invoke();return;}
+            var velocity=_speed.Read().X*Direction;var rest=_owner.PaneWidth+UiSpring.Project(velocity);
+            _owner.PaneReleased?.Invoke(rest>(_owner.OpenPaneWidth+_owner.ClosedPaneWidth)/2d,velocity);
+        }
+        private void End(){StopFrames();_pressed=Dragging=false;_size.To(_hover?72:44);Invalidate();}
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);if(Capture||!_pressed)return;
+            var dragged=Dragging;End();if(dragged)_owner.PaneReleased?.Invoke(_owner.PaneFraction>.5,0);
+        }
+        protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);_hover=true;_size.To(72);}
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);_hover=false;if(!_pressed)_size.To(44);}
+        protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
+        protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
+        protected override bool IsInputKey(Keys keys)=>(keys&Keys.KeyCode) is Keys.Left or Keys.Right||base.IsInputKey(keys);
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            var open=e.KeyCode==(_owner._inspectorRight?Keys.Left:Keys.Right);var close=e.KeyCode==(_owner._inspectorRight?Keys.Right:Keys.Left);
+            if(e.KeyCode is Keys.Enter or Keys.Space||open&&!_owner._inspectorExpanded||close&&_owner._inspectorExpanded){e.Handled=true;_owner.PaneToggled?.Invoke();}
+        }
+        protected override void OnPaintBackground(PaintEventArgs e)=>WindowTheme.ClearCanvas(e.Graphics,WindowTheme.TimelineBackground);
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var scale=DeviceDpi/96f;var length=(float)Math.Min(Height,_size.Value*scale);
+            e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            // The moving edge carries the video card's own rounded corner with it.
+            var gap=Math.Min(Width,_owner.PaneGap);var left=_owner._inspectorRight?Width-gap:0;
+            if(Width>gap)
+            {
+                var card=_owner._inspectorRight?new RectangleF(-200,.5f,200+left-1,Height-1.5f):new RectangleF(gap+.5f,.5f,200,Height-1.5f);
+                using var face=WindowTheme.Round(card,WindowTheme.PanelRadius);using var surface=new SolidBrush(WindowTheme.Surface);using var line=new Pen(WindowTheme.Border);
+                e.Graphics.FillPath(surface,face);e.Graphics.DrawPath(line,face);
+            }
+            using var bar=WindowTheme.Round(new RectangleF(left+gap/2f-2*scale,(Height-length)/2f,4*scale,length),(int)(2*scale));
+            using var fill=new SolidBrush(_pressed||Focused?WindowTheme.Text:_hover?WindowTheme.TimelineSecondary:WindowTheme.Blend(WindowTheme.TimelineBackground,WindowTheme.TimelineSecondary,.55));
+            e.Graphics.FillPath(fill,bar);
+        }
+        protected override void Dispose(bool disposing){if(disposing){StopFrames();_size.Dispose();}base.Dispose(disposing);}
     }
     private sealed class TimelineResizeGrip:Control
     {

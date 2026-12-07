@@ -851,6 +851,32 @@ internal static class SidebarMotionChecks
         foreach (var line in reports) Console.WriteLine(line);
         Console.WriteLine("PASS Home and Clips card motion, aspect preservation, rapid reversal, and physical knob hover checks.");
     }
+    // Unread clips whose thumbnail cannot be made keep a whole New badge while the sidebar moves.
+    internal static async Task RunBadgeAsync(RecorderWindow window, string evidence)
+    {
+        var sidebar = (NavigationSidebar)window.Controls.Find("Sidebar", true).Single();
+        var transition = window.Controls.OfType<UiTransition>().Single();
+        sidebar.Controls.OfType<Button>().Single(button => button.Text == "Clips").PerformClick(); await Task.Delay(50); await transition.Completion; await Task.Delay(1500);
+        var missing = window.Gallery.Clips.Where(clip => window.Gallery.CopySidebarPreview(clip.Path) is null).Select(clip => clip.Path).ToArray();
+        Require(missing.Length > 0 && window.Gallery.Clips.All(clip => window.Gallery.IsUnread!(clip)), "The fixture needs unread clips without thumbnails.");
+        string? error = null; var frames = 0;
+        void Rendering(object? sender, EventArgs args)
+        {
+            if (transition.Kind != NavigationMotion.Sidebar || !transition.Animating || transition.SidebarClipCards is not { Count: > 0 } cards) return;
+            frames++;
+            if (cards.FirstOrDefault(card => card.UnreadBadgeBounds.Width <= 0) is { Key: { } key }) error = "No badge layer for " + Path.GetFileName(key) + ".";
+            if (frames != 12 || transition.CaptureFrame() is not { } image) return;
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder(); encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+            using var file = File.Create(Path.Combine(evidence, "badge-moving.png")); encoder.Save(file);
+        }
+        transition.FramePresented += Rendering;
+        try { window.Controls.Find("ToggleSidebar", true).OfType<Button>().Single().PerformClick(); await Task.Delay(60); await transition.Completion.WaitAsync(TimeSpan.FromSeconds(5)); }
+        finally { transition.FramePresented -= Rendering; }
+        Require(frames > 12, $"Only {frames} sidebar frames were seen.");
+        Console.WriteLine(error is null ? $"PASS every New badge keeps its own layer across {frames} frames; {missing.Length} clips have no thumbnail." : "");
+        Require(error is null, error ?? "");
+    }
+
     internal static async Task RunAsync(TrayApplicationContext context, RecorderWindow window, string evidence, bool strictPacing = true)
     {
         var sidebar = (NavigationSidebar)window.Controls.Find("Sidebar", true).Single();
@@ -863,6 +889,9 @@ internal static class SidebarMotionChecks
         var widgetColumn = (DashboardWidgetColumn)dashboard.Controls.Find("DashboardWidgetColumn", true).Single();
         var audioCard = (AudioDevicesCard)dashboard.Controls.Find("DashboardAudioDevices", true).Single();
         var reports = new List<string>();
+        // Motion raises the priority for a moment, so read it at rest.
+        for (var wait = 0; wait < 250 && (!transition.Completion.IsCompleted || UiFrameClock.Current.Interacting); wait++) await Task.Delay(20);
+        Require(Thread.CurrentThread.Priority == ThreadPriority.Normal, "The raised priority was never restored.");
         var priority = Thread.CurrentThread.Priority;
         async Task Navigate(string page)
         {
@@ -892,8 +921,12 @@ internal static class SidebarMotionChecks
             try { toggle.PerformClick(); await transition.Completion.WaitAsync(TimeSpan.FromSeconds(3)); }
             finally { transition.FramePresented -= Rendering; }
             Require(error is null, error ?? "");
-            Require(sidebar.Width == expected && root.Left == expected && root.Right == sidebar.Parent!.ClientSize.Width, "Sidebar/content did not settle at adjoining native bounds.");
-            Require(!transition.CoversNativeVideo && !transition.Animating && transition.CoveredControlCount == 0 && Thread.CurrentThread.Priority == priority && sidebar.ClientRectangle.Contains(toggle.Bounds), "Sidebar cover, painting, priority or toggle bounds did not settle.");
+            // The content sits in its own host, so compare both in the shell's coordinates.
+            var rootBounds = shell.RectangleToClient(root.RectangleToScreen(new Rectangle(Point.Empty, root.Size)));
+            Require(sidebar.Width == expected && rootBounds.Left == expected && rootBounds.Right == shell.ClientSize.Width, $"Sidebar/content did not settle at adjoining native bounds: {from}->{expected}, sidebar {sidebar.Width}, content {rootBounds.Left}-{rootBounds.Right} of {sidebar.Parent!.ClientSize.Width}, window {window.ClientSize}, collapsed {UiScale.SidebarCollapsedWidth}, expanded {UiScale.SidebarExpandedWidth}, cancel {transition.LastCancellationReason}.");
+            // Other short motion, such as a hover, may still hold the raised priority. It must end.
+            for (var wait = 0; wait < 50 && UiFrameClock.Current.Interacting; wait++) await Task.Delay(20);
+            Require(!transition.CoversNativeVideo && !transition.Animating && transition.CoveredControlCount == 0 && Thread.CurrentThread.Priority == priority && sidebar.ClientRectangle.Contains(toggle.Bounds), $"Sidebar did not settle: {transition.Kind}, cover {transition.CoversNativeVideo}, animating {transition.Animating}, covered {transition.CoveredControlCount}, priority {Thread.CurrentThread.Priority} (was {priority}), toggle {toggle.Bounds} in {sidebar.ClientRectangle}, frames {edges.Count}.");
             if (_activeHomePage(window)) CheckHomeWidgetGeometry(window, dashboard, widgetColumn, audioCard);
             if (UiMotion.Enabled)
             {
@@ -913,33 +946,30 @@ internal static class SidebarMotionChecks
         }
         async Task Inspector()
         {
-            var wasExpanded=window.InspectorExpanded;var from=window.Editor.Width;
-            var widths=new List<double>();var gaps=new List<double>();long previous=0;string? error=null;
+            // The pane edge is moved by a spring in the real layout; the video takes the rest of the row.
+            var workspace = (TimelineWorkspace)window.Controls.Find("TimelineWorkspace", true).Single(); var host = window.Editor.Parent!;
+            var wasExpanded = window.InspectorExpanded; var from = host.Width; var widths = new List<int>(); var gaps = new List<double>(); long previous = 0;
             var requestedAt = Stopwatch.GetTimestamp(); double firstMotion = -1;
-            var body=(Control)typeof(RecorderWindow).GetField("_editorBody",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;
-            var media=window.Preview.LoadedPath;var changed=window.Editor.HasChanges;
-            void Rendering(object? sender,EventArgs args)
+            var media = window.Preview.LoadedPath; var changed = window.Editor.HasChanges;
+            // Frames, not size changes: the last pixels take several frames each.
+            void Moved()
             {
-                if(transition.Kind!=NavigationMotion.Inspector||!transition.Animating||transition.InspectorWidth is not {} width)return;
-                var now=Stopwatch.GetTimestamp();if(previous!=0)gaps.Add(Stopwatch.GetElapsedTime(previous,now).TotalMilliseconds);previous=now;widths.Add(width);
+                if (!workspace.PaneMoving) return;
+                var now = Stopwatch.GetTimestamp(); if (previous != 0) gaps.Add(Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds); previous = now; widths.Add(host.Width);
                 if (firstMotion < 0) firstMotion = Stopwatch.GetElapsedTime(requestedAt, now).TotalMilliseconds;
-                var right=(bool)typeof(RecorderWindow).GetField("_inspectorRight",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;
-                if (transition.MovingPanelBounds is not { } panel || Math.Abs(panel.Width-width) > .2 || transition.MovingContentBounds is not { } content ||
-                    (right ? Math.Abs(panel.Right-body.Width)>.2||Math.Abs(content.Right-panel.Left)>.2 : Math.Abs(panel.Left)>.2||Math.Abs(content.Left-width)>.2))
-                    error="Inspector did not slide with its content boundary.";
             }
-            transition.FramePresented+=Rendering;
-            try { window.Controls.Find("ToggleInspector",true).OfType<Button>().Single().PerformClick();await transition.Completion.WaitAsync(TimeSpan.FromSeconds(3)); }
-            finally { transition.FramePresented-=Rendering; }
-            var to=window.Editor.Width;
-            Require(error is null,error??"");Require(window.InspectorExpanded!=wasExpanded&&!transition.CoversNativeVideo,"Inspector did not settle/release its cover.");
-            Require(window.Preview.LoadedPath==media&&window.Editor.HasChanges==changed,"Inspector slide changed the media or edits.");
-            if(UiMotion.Enabled)
+            UiFrameClock.PassiveTick += Moved;
+            try { window.ToggleInspector(); await window.InspectorMotion.WaitAsync(TimeSpan.FromSeconds(3)); }
+            finally { UiFrameClock.PassiveTick -= Moved; }
+            var to = host.Width;
+            Require(window.InspectorExpanded != wasExpanded && !workspace.PaneMoving && to == (wasExpanded ? workspace.ClosedPaneWidth : workspace.OpenPaneWidth), $"Inspector did not settle: {from}->{to}.");
+            Require(window.Preview.LoadedPath == media && window.Editor.HasChanges == changed, "Inspector slide changed the media or edits.");
+            if (UiMotion.Enabled)
             {
-                Require(widths.DistinctBy(value=>Math.Round(value)).Count()>=(strictPacing ? 8 : 2),"Inspector faded instead of passing through intermediate widths.");
-                Require(widths.All(value=>value>=Math.Min(from,to)-.1&&value<=Math.Max(from,to)+.1)&&widths.Zip(widths.Skip(1),(a,b)=>(to-from)*(b-a)).All(value=>value>=-.1),"Inspector reversed or overshot.");
-                if (strictPacing) Require(gaps.Count>=8&&gaps.Max()<50,"Inspector slide stalled.");
-                reports.Add($"Editor inspector {from}->{to}: first motion {firstMotion:F1} ms; {widths.Count} samples; maximum callback gap {gaps.Max():F1} ms; adjoining content edge and media/edits preserved.");
+                Require(widths.Distinct().Count() >= (strictPacing ? 8 : 2), "Inspector skipped its intermediate widths.");
+                Require(widths.All(value => value >= Math.Min(from, to) - 1 && value <= Math.Max(from, to) + 1) && widths.Zip(widths.Skip(1), (first, second) => (to - from) * (second - first)).All(value => value >= 0), $"Inspector reversed or overshot {from}->{to}: {string.Join(",", widths)}.");
+                if (strictPacing) Require(gaps.Count >= 8 && gaps.Max() < 50, $"Inspector slide {from}->{to} stalled for {gaps.DefaultIfEmpty().Max():F1} ms: {string.Join(" ", gaps.Select(gap => gap.ToString("F0")))}.");
+                reports.Add($"Editor inspector {from}->{to}: first motion {firstMotion:F1} ms; {widths.Count} samples; maximum gap {gaps.DefaultIfEmpty().Max():F1} ms; media and edits preserved.");
             }
         }
         await Navigate("Home");
@@ -953,13 +983,14 @@ internal static class SidebarMotionChecks
         window.WindowState = FormWindowState.Maximized; await Task.Delay(150); await Slide(); await Slide();
         window.WindowState = FormWindowState.Normal; await Task.Delay(150);
         var selected = window.Gallery.Clips.First(); window.OpenClip(selected); await window.PreviewLoad;
+        for (var wait = 0; wait < 100 && window.Editor.Timeline.AnalyzingAudio; wait++) await Task.Delay(50);
+        window.ToggleInspector(); await window.InspectorMotion; window.ToggleInspector(); await window.InspectorMotion; await Task.Delay(1000);
         await Inspector(); await Inspector();
-        var inspectorButton=window.Controls.Find("ToggleInspector",true).OfType<Button>().Single();
-        var initialInspector=window.InspectorExpanded;inspectorButton.PerformClick();await Task.Delay(100);inspectorButton.PerformClick();
+        var initialInspector=window.InspectorExpanded;window.ToggleInspector();await Task.Delay(100);window.ToggleInspector();await window.InspectorMotion.WaitAsync(TimeSpan.FromSeconds(3));
         await transition.Completion.WaitAsync(TimeSpan.FromSeconds(3));
         for(var attempt=0;attempt<60&&(window.InspectorExpanded!=initialInspector||transition.CoversNativeVideo);attempt++)await Task.Delay(50);
         Require(window.InspectorExpanded==initialInspector&&!transition.CoversNativeVideo,"Rapid inspector reversal lost the latest request.");
-        if(!window.InspectorExpanded){window.ToggleInspector();await transition.Completion;}
+        if(!window.InspectorExpanded){window.ToggleInspector();await window.InspectorMotion;}
         await UiPolishChecks.CheckEditorButtonsAsync(window);
         await Slide(); await Slide(); Require(window.EditorVisible && window.Preview.LoadedPath == selected.Path, "Sidebar transition lost the editor video.");
         window.Controls.Find("BackToLibrary", true).OfType<Button>().Single().PerformClick(); await transition.Completion;

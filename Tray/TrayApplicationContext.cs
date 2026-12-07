@@ -681,7 +681,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
             if (microphone && !session.CapturesMicrophone)
                 Notify("Microphone not recording", session.MicrophoneError ?? "Check your Windows default input and microphone access, then turn recording off and on to retry.", ToolTipIcon.Warning);
             if (!session.CapturesAudio)
-                Notify("Game sound not recording", "Video is recording without sound. Check your Windows output device, then turn recording off and on to retry.", ToolTipIcon.Warning);
+                Notify("Game sound not recording", session.PlaybackInterruption?.Message ?? "Video is recording without sound. Check your Windows output device, then turn recording off and on to retry.", ToolTipIcon.Warning);
             _failureWatch = new CancellationTokenSource();
             var failureToken = _failureWatch.Token;
             _failureTask = Task.WhenAll([WatchFailureAsync(session, failureToken), WatchMicrophoneAsync(session, failureToken), WatchPlaybackAsync(session, failureToken),
@@ -814,10 +814,12 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
 
     private async Task WatchMicrophoneAsync(RollingSession session, CancellationToken cancel)
     {
-        if (!session.CapturesMicrophone || session.MicrophoneFailure is not { } failure) return;
+        if (session.MicrophoneFailure is not { } failure) return;
         try
         {
-            Exception? reported = null;
+            // Starting without a microphone has already been announced.
+            var missingAtStart = session.MicrophoneMissingSinceStart;
+            var reported = missingAtStart;
             while (session.MicrophoneAvailabilityChanged is { } changed)
             {
                 var interruption = session.MicrophoneInterruption;
@@ -832,7 +834,8 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
                     else
                     {
                         ClearDeviceError(session, reported);
-                        Notify("Microphone reconnected", $"Recording {session.MicrophoneDevice} again.", ToolTipIcon.Info);
+                        if (ReferenceEquals(reported, missingAtStart)) Notify("Microphone connected", $"Now recording {session.MicrophoneDevice}.", ToolTipIcon.Info);
+                        else Notify("Microphone reconnected", $"Recording {session.MicrophoneDevice} again.", ToolTipIcon.Info);
                     }
                     reported = interruption;
                     UpdateMenuState();
@@ -854,7 +857,8 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
     {
         try
         {
-            Exception? reported = null;
+            var missingAtStart = session.PlaybackMissingSinceStart;
+            var reported = missingAtStart;
             while (session.PlaybackAvailabilityChanged is { } changed)
             {
                 var interruption = session.PlaybackInterruption;
@@ -869,7 +873,8 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
                     else
                     {
                         ClearDeviceError(session, reported);
-                        Notify("Game sound reconnected", $"Recording {session.PlaybackDevice} again.", ToolTipIcon.Info);
+                        if (ReferenceEquals(reported, missingAtStart)) Notify("Game sound connected", $"Now recording {session.PlaybackDevice}.", ToolTipIcon.Info);
+                        else Notify("Game sound reconnected", $"Recording {session.PlaybackDevice} again.", ToolTipIcon.Info);
                     }
                     reported = interruption;
                     UpdateMenuState();

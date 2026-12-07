@@ -32,7 +32,7 @@ internal sealed partial class PreviewEditor
         {
             if (Busy || _preview.LoadedPath is null) return;
             using var confirmation = new ResetEditsDialog { TopMost = FindForm()?.TopMost == true };
-            if (confirmation.ShowDialog(FindForm()) == DialogResult.Yes) { FlushHistory(); Reset(); UpdateShareOptions(new SharingPreset("Discord free")); RecordEdit(); }
+            if (confirmation.ShowDialog(FindForm()) == DialogResult.Yes) { FlushHistory(); Reset(); UpdateShareOptions(new SharingPreset("Discord free")); RecordEdit(); _frameHidden = false; SyncOnVideo(); }
         };
     }
 
@@ -83,6 +83,7 @@ internal sealed partial class PreviewEditor
             _centerX.Value = Math.Clamp((decimal)((crop.Left + crop.Right) * 50), 0, 100);
             _centerY.Value = Math.Clamp((decimal)((crop.Top + crop.Bottom) * 50), 0, 100);
             var size = _preview.SourceSize;
+            _cropSize.Value = loaded && VideoFraming.Valid(crop) ? $"{(crop.Right - crop.Left) * size.Width:0} × {(crop.Bottom - crop.Top) * size.Height:0}" : "–";
             _framingDetails.Text = loaded && VideoFraming.Valid(crop) ? $"Framing: {(crop.Right - crop.Left) * size.Width:0} × {(crop.Bottom - crop.Top) * size.Height:0} px" : "Open a video to adjust its framing.";
         }
         finally { _syncingFraming = false; }

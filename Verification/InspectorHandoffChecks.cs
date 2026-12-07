@@ -51,7 +51,7 @@ internal static class InspectorHandoffChecks
                 return levels;
             });
             await Task.Delay(12);
-            transition.FramePresented+=Frame;window.ToggleInspector();await transition.Completion;transition.FramePresented-=Frame;
+            transition.FramePresented+=Frame;window.ToggleInspector();await window.InspectorMotion;transition.FramePresented-=Frame;
             await Task.Delay(24);stop.Cancel();var levels=await samples;
             if(levels.Count<8||levels.Any(level=>level<threshold))throw new InvalidDataException($"Pane flashed dark during transition {run}, minimum {levels.DefaultIfEmpty().Min()} vs threshold {threshold}.");
             report.Add($"flash {run}: {levels.Count} samples, minimum {levels.Min()}, allowed minimum {threshold}");

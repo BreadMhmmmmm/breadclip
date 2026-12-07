@@ -38,7 +38,7 @@ internal static class EditorShortcutChecks
             await ((Task)typeof(PreviewEditor).GetField("_operation",Flags)!.GetValue(editor)!).WaitAsync(TimeSpan.FromSeconds(30));
             Require(editor.LastExportPath is {} exported&&new FileInfo(exported).Length>0,"Ctrl+S did not export.");
             Require(SHA256.HashData(File.ReadAllBytes(path)).SequenceEqual(hash),"Editor shortcuts modified the source.");
-            window.ToggleInspector();await window.Controls.OfType<UiTransition>().Single().Completion;
+            window.ToggleInspector();await window.InspectorMotion;
             var exportTab=window.Controls.Find("EditorTabExport",true).OfType<RoundedButton>().Single();
             var share=(RoundedButton)typeof(PreviewEditor).GetField("_shareButton",Flags)!.GetValue(editor)!;
             Require(exportTab.Glyph!=share.Glyph,"Collapsed Export still uses the Share symbol.");

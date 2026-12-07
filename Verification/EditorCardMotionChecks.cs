@@ -11,7 +11,7 @@ internal static class EditorCardMotionChecks
     internal static async Task RunAsync(RecorderWindow window,string evidence)
     {
         window.ClientSize=new(1900,1120);
-        if(!window.InspectorExpanded){window.ToggleInspector();await window.Controls.OfType<UiTransition>().Single().Completion;}
+        if(!window.InspectorExpanded){window.ToggleInspector();await window.InspectorMotion;}
         var editor=window.Editor;
         var motion=(UiTransition)typeof(PreviewEditor).GetField("_sectionMotion",Flags)!.GetValue(editor)!;
         await editor.ShowSectionAsync(0);
@@ -87,14 +87,14 @@ internal static class EditorCardMotionChecks
             var main=window.Controls.OfType<UiTransition>().Single();
             var button=(RoundedButton)window.Controls.Find("Show"+name+"Tracks",true).Single();
             if(button.Emphasized){button.PerformClick();await window.TimelineTransition;}
-            if(window.InspectorExpanded){window.ToggleInspector();await main.Completion;}
+            if(window.InspectorExpanded){window.ToggleInspector();await window.InspectorMotion;}
             button.PerformClick();
             for(var attempt=0;attempt<150;attempt++){await Task.Delay(20);if(window.InspectorExpanded&&editor.SelectedSection==(int)ClipToolSection.Video&&!main.CoversNativeVideo)break;}
             Require(window.InspectorExpanded&&editor.SelectedSection==(int)ClipToolSection.Video,"Collapsed track action did not open its Video settings: "+name);
             button.PerformClick();await window.TimelineTransition;
         }
         var paneMotion=window.Controls.OfType<UiTransition>().Single();
-        if(window.InspectorExpanded){window.ToggleInspector();await paneMotion.Completion;}
+        if(window.InspectorExpanded){window.ToggleInspector();await window.InspectorMotion;}
         var trackWorkspace=typeof(RecorderWindow).GetField("_editorWorkspace",Flags)!.GetValue(window)!;
         var laneMotion=(UiTransition)trackWorkspace.GetType().GetField("_trackTransition",Flags)!.GetValue(trackWorkspace)!;
         var laneFrames=0;var overlappingFrames=0;

@@ -12,10 +12,6 @@ internal sealed class FilterPresetButton(VideoFilter filter,string title):Button
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal Color AccentTint {get;set;}=Color.FromArgb(139,193,224);
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    internal bool QuickApply { get; set; }
-    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    internal bool BareThumbnail { get; set; }
-    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool Selected{get=>_selected;set{if(_selected==value)return;_selected=value;AccessibleDescription=value?"Selected filter":"Apply this filter";Invalidate();}}
     internal void SetThumbnail(ClipThumbnail source)
     {
@@ -37,10 +33,19 @@ internal sealed class FilterPresetButton(VideoFilter filter,string title):Button
     protected override void OnPaint(PaintEventArgs e)
     {
         var g=e.Graphics;WindowTheme.PaintCanvas(g,this,Parent?.BackColor??WindowTheme.Surface);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        var bounds=new Rectangle(1,1,Math.Max(1,Width-3),Math.Max(1,Height-(BareThumbnail?25:3)));using var shape=WindowTheme.Round(bounds,9);using var fill=new SolidBrush(WindowTheme.Raised);g.FillPath(fill,shape);
-        if(_thumbnail is{} thumb){var state=g.Save();g.SetClip(shape);g.DrawImage(thumb,new Rectangle(1,1,Width-3,Height-24));g.Restore(state);}
-        WindowTheme.DrawText(g,title,Font,new(2,Height-23,Width-4,21),WindowTheme.Text,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
-        using var border=new Pen(Selected?EditorTrackColors.OnSurface(AccentTint):Focused?WindowTheme.Text:WindowTheme.Border,Selected?2:1);g.DrawPath(border,shape);
+        var scale=DeviceDpi/96f;var bounds=new RectangleF(1.5f*scale,1.5f*scale,Math.Max(1,Width-4*scale),Math.Max(1,Height-4*scale));
+        using var shape=WindowTheme.Round(bounds,12*scale);using var fill=new SolidBrush(WindowTheme.Raised);g.FillPath(fill,shape);
+        var label=Font.Height+(int)(10*scale);var state=g.Save();g.SetClip(shape,System.Drawing.Drawing2D.CombineMode.Intersect);
+        if(_thumbnail is{} thumb)
+        {
+            // Fill the tile without stretching the picture.
+            var ratio=Math.Max(bounds.Width/thumb.Width,bounds.Height/thumb.Height);var width=thumb.Width*ratio;var height=thumb.Height*ratio;
+            g.DrawImage(thumb,new RectangleF(bounds.X+(bounds.Width-width)/2,bounds.Y+(bounds.Height-height)/2,width,height));
+            var shade=new RectangleF(0,Height-label*1.7f,Width,label*1.7f+1);using var dark=new System.Drawing.Drawing2D.LinearGradientBrush(shade,Color.Transparent,Color.FromArgb(190,0,0,0),90f);g.FillRectangle(dark,shade);
+        }
+        g.Restore(state);
+        WindowTheme.DrawText(g,title,Font,new((int)(11*scale),Height-label-(int)(2*scale),Math.Max(1,Width-(int)(16*scale)),label),_thumbnail is null?WindowTheme.Text:Color.White,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis,transparentSurface:true);
+        using var border=new Pen(Selected?EditorTrackColors.OnSurface(AccentTint):Focused&&ShowFocusCues?WindowTheme.Text:WindowTheme.Border,(Selected?3:1)*scale);g.DrawPath(border,shape);
     }
     protected override void Dispose(bool disposing){if(disposing)_thumbnail?.Dispose();base.Dispose(disposing);}
 }

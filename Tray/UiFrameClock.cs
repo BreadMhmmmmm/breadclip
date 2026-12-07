@@ -36,6 +36,7 @@ internal sealed class UiFrameClock : IDisposable
     }
     private readonly HashSet<Action> _callbacks = [];
     private readonly HashSet<Action> _interactive = [];
+    internal bool Interacting => _interactive.Count > 0;
     private readonly HashSet<Action> _highRefresh = [];
     private readonly List<Action> _frame = [];
     private long _lastDispatch, _lastRefreshProbe;

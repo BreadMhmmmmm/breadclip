@@ -7,7 +7,7 @@ internal sealed partial class PreviewEditor
 {
     private sealed record EditState(decimal Start, decimal End, VideoCrop Crop, int Aspect, decimal Volume,
         Dictionary<int, double> Gains, ZoomSection[] Zoom, SpeedSection[] Speed, FilterSection[] Filters, AudioProcessing Processing,
-        IReadOnlyList<CaptionCue> Captions, bool CaptionsOn, bool Speakers, SharingPreset Sharing,SoundEffectClip[] Sounds);
+        IReadOnlyList<CaptionCue> Captions, bool CaptionsOn, bool Speakers, SharingPreset Sharing,SoundEffectClip[] Sounds,double CaptionPlace);
     private readonly List<EditState> _history = [];
     private int _historyAt;
     private bool _applyingHistory, _historyReady;
@@ -15,9 +15,9 @@ internal sealed partial class PreviewEditor
     private readonly RoundedButton _undo = new("Undo · Ctrl+Z") { Name = "UndoEdit", Borderless = true },
         _redo = new("Redo · Ctrl+Y") { Name = "RedoEdit", Borderless = true };
     private EditState CaptureEdit() => new(_start.Value, _end.Value, _preview.Crop, _cropAspect.SelectedIndex,
-        _clipVolume.Value, new(Timeline.TrackGains), _zoomRegions, _speedSections, _filters, AudioOptions, _captionCues, _captionsOn.Checked, _speakerLabels.Checked,ShareOptions,_soundEffects);
+        _clipVolume.Value, new(Timeline.TrackGains), _zoomRegions, _speedSections, _filters, AudioOptions, _captionCues, _captionsOn.Checked, _speakerLabels.Checked,ShareOptions,_soundEffects,_captionPlace);
     private static bool SameEdit(EditState a, EditState b) => a.Start == b.Start && a.End == b.End && a.Crop == b.Crop && a.Aspect == b.Aspect && a.Volume == b.Volume &&
-        a.Sounds.SequenceEqual(b.Sounds)&&a.Sharing==b.Sharing && a.Processing == b.Processing && a.CaptionsOn == b.CaptionsOn && a.Speakers == b.Speakers && a.Zoom.SequenceEqual(b.Zoom) && a.Speed.SequenceEqual(b.Speed) && a.Filters.SequenceEqual(b.Filters) &&
+        a.CaptionPlace==b.CaptionPlace&&a.Sounds.SequenceEqual(b.Sounds)&&a.Sharing==b.Sharing && a.Processing == b.Processing && a.CaptionsOn == b.CaptionsOn && a.Speakers == b.Speakers && a.Zoom.SequenceEqual(b.Zoom) && a.Speed.SequenceEqual(b.Speed) && a.Filters.SequenceEqual(b.Filters) &&
         a.Gains.Count == b.Gains.Count && a.Gains.All(g => b.Gains.TryGetValue(g.Key, out var v) && v == g.Value) && a.Captions.SequenceEqual(b.Captions);
     private void BuildHistory()
     {
@@ -34,7 +34,8 @@ internal sealed partial class PreviewEditor
     }
     private void RecordEdit()
     {
-        if(_preview.CropMode)return;
+        // One gesture is one step to undo, however long it takes.
+        if(_preview.CropDragging||_gesture)return;
         RefreshShareSummary();
         if (!_historyReady || _syncing || _syncingCaptions || _applyingHistory || _preview.LoadedPath is null) return;
         _historyTimer.Stop(); _historyTimer.Start();
@@ -45,6 +46,7 @@ internal sealed partial class PreviewEditor
     }
     private void FlushHistory()
     {
+        if(_gesture)return;
         _historyTimer.Stop(); if (!_historyReady || _applyingHistory || _preview.LoadedPath is null) return;
         var next = CaptureEdit(); if (_history.Count > 0 && SameEdit(_history[_historyAt], next)) return;
         if (_historyAt + 1 < _history.Count) _history.RemoveRange(_historyAt + 1, _history.Count - _historyAt - 1);
@@ -63,12 +65,12 @@ internal sealed partial class PreviewEditor
             _duckAudio.Checked = state.Processing.DuckGame; _duckLevel.Value = (decimal)state.Processing.DuckLevel * 100; _limitAudio.Checked = state.Processing.Limiter;
             foreach (var track in _waveforms?.Tracks ?? []) Timeline.SetTrackGain(track.Stream, state.Gains.GetValueOrDefault(track.Stream, track.DefaultGain));
             _preview.SetEditVolume((double)state.Volume / 100); Timeline.Gain = (double)state.Volume / 100;
-            _captionCues = state.Captions; _captionsOn.Checked = state.CaptionsOn; _speakerLabels.Checked = state.Speakers;
+            _captionCues = state.Captions; _captionsOn.Checked = state.CaptionsOn; _speakerLabels.Checked = state.Speakers; _captionPlace = state.CaptionPlace;
             SetSounds(state.Sounds);UpdateShareOptions(state.Sharing);
             _historyAt = at;
         }
         finally { _applyingHistory = _syncing = _syncingCaptions = false; }
-        SyncMotionLists(); ApplyCreatorPreview(); SyncMagnifier(); UpdateTrim(); SyncTrackTools(); UpdateCaptionPreview(); SyncCaptionControls(); SyncHistory();
+        SyncMotionLists(); ApplyCreatorPreview(); SyncMagnifier(); UpdateTrim(); SyncTrackTools(); UpdateCaptionPreview(); SyncCaptionControls(); SyncHistory(); SyncOnVideo();
         RefreshShareSummary();
     }
 }

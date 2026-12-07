@@ -134,7 +134,7 @@ internal static class CompressionRefinementChecks
                         trimEnd.Value /= 2;
                         Require(header.Text != originalDetails && header.Text.Contains("≈"),"Trim did not update the header estimate.");
                         trimEnd.Value = trimEnd.Maximum;
-                        if(!window.InspectorExpanded){window.ToggleInspector();await window.Controls.OfType<UiTransition>().Single().Completion;}
+                        if(!window.InspectorExpanded){window.ToggleInspector();await window.InspectorMotion;}
                         await Task.Delay(500);
                         var details=window.Controls.Find("EditorVideoDetails",true).Single();
                         var size=window.Controls.Find("ShareOutputSummary",true).Single();

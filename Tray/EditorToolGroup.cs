@@ -128,6 +128,7 @@ internal sealed class EditorToolGroup : GlassPanel
                         Constrain(flow);
                     }
                     if(child is FilterPresetButton)continue;
+                    if(parent==_body && child is SoundPadGrid or EditorActionButton or RoundedButton{PaneAction:true}){child.Width=available;continue;}
                     if(parent==_body && child is TrackBar or NavigationSidebar or CaptionTranscriptPreview){child.Width=available;continue;}
                     if(child is EditorToolGroup nested){nested.Width=available;continue;}
                     if(child is TableLayoutPanel table){table.Width=available;continue;}

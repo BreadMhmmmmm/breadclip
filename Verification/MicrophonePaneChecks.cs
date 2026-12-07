@@ -69,9 +69,9 @@ internal static class MicrophonePaneChecks
             Require((window.Preview.Position-before).TotalSeconds<.3,"Video advanced under its frozen snapshot during docking.");
             Require(move.Glyph==(window.InspectorOnRight?"\uE90C":"\uE90D"),"Dock arrow points the wrong way.");
             window.Preview.Pause();Save($"docked-{i}.png");
-            window.ToggleInspector();await transition.Completion;await Task.Delay(40);
+            window.ToggleInspector();await window.InspectorMotion;await Task.Delay(40);
             Require(Math.Abs(toggle.Left+toggle.Width/2d-editor.Width/2d)<1,"Collapsed chevron lost centering.");
-            window.ToggleInspector();await transition.Completion;await Task.Delay(40);
+            window.ToggleInspector();await window.InspectorMotion;await Task.Delay(40);
         }
         var frame=window.Controls.Find("EditorPreviewFrame",true).OfType<EditorPreviewFrame>().Single();Require(frame.Padding.All>=3&&frame.Region is not null,"Video/transport frame is missing.");
         var advanced=window.Controls.Find("ShareAdvancedSettings",true).OfType<EditorToolGroup>().Single();

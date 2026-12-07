@@ -58,12 +58,16 @@ internal static class HighRefreshProbe
                     Console.WriteLine($"Display {d.Name} (primary={d.IsPrimary}): {d.Width}x{d.Height} @ {GetRefreshHz(d.Name)} Hz");
                 // Pick the highest-refresh display (prefer non-primary if tied).
                 var display = displays.OrderByDescending(d => GetRefreshHz(d.Name)).ThenBy(d => d.IsPrimary ? 1 : 0).First();
+                // BREADCLIP_PROBE=primary or secondary, with "-full" to cover the whole screen.
+                var choice = Environment.GetEnvironmentVariable("BREADCLIP_PROBE") ?? "";
+                if (choice.StartsWith("primary")) display = displays.First(d => d.IsPrimary);
+                if (choice.StartsWith("secondary")) display = displays.First(d => !d.IsPrimary);
                 var screen = Screen.AllScreens.Single(s => s.DeviceName == display.Name);
                 using var form = new Form
                 {
                     Text = "Bread Clip high-refresh probe", FormBorderStyle = FormBorderStyle.None, TopMost = true,
                     StartPosition = FormStartPosition.Manual, ShowInTaskbar = false,
-                    Bounds = new Rectangle(screen.Bounds.X + 40, screen.Bounds.Y + 40, 640, 360)
+                    Bounds = choice.EndsWith("-full") ? screen.Bounds : new Rectangle(screen.Bounds.X + 40, screen.Bounds.Y + 40, 640, 360)
                 };
                 form.Shown += async (_, _) =>
                 {
@@ -97,6 +101,7 @@ internal static class HighRefreshProbe
         foreach (var (label, setZero, poolOverride, hold) in new[]
         {
             ("prod-default-hold0", false, 0, 0),
+            ("no-interval-hold0", true, 0, 0),
             ("prod-default-hold3", false, 0, 3),
             ("legacy-pool3-hold3", false, 3, 3),
         })
@@ -147,6 +152,17 @@ internal static class HighRefreshProbe
                 Console.WriteLine($"{label,-18} int={effective?.TotalMilliseconds:F3}ms pool={poolBuffers} hold={hold}: pres={presents / elapsed:F1}/s, WGC={delivered / elapsed:F1}/s, adm={admitted / elapsed:F1}/s (rateDrop={rateDrops}, qDrop={queueDrops})");
             }
         }
+        // The whole recorder against the same stimulus, for each quality. The clips are deleted.
+        foreach (var quality in new[] { InstantReplay.Poc.Encoding.RecordingQuality.Balanced, InstantReplay.Poc.Encoding.RecordingQuality.High })
+        {
+            var clips = Directory.CreateDirectory(Path.Combine(directory, "recording-" + quality)).FullName;
+            var stats = new RecorderStats();
+            await using var recording = await InstantReplay.Poc.RollingSession.StartAsync(display, clips, new JsonLog(TextWriter.Null), stats, cap, quality: quality);
+            await Task.Delay(7000);
+            var saved = await recording.SaveAsync(TimeSpan.FromSeconds(30)); await recording.StopAsync();
+            try { RecordingCadenceProbe.Run(saved.Path, clips); stats.Print(saved.Path, recording.EncoderDescription); }
+            finally { File.Delete(saved.Path); }
+        }
         presenter.Stop();
         File.WriteAllText(Path.Combine(directory, "results.json"), JsonSerializer.Serialize(
             new { display = display.Name, hz, stimulusFps, cap, results }, new JsonSerializerOptions { WriteIndented = true }));
@@ -186,10 +202,11 @@ internal static class HighRefreshProbe
         private void Loop()
         {
             var phase = false;
+            // Two nearly equal greys: every frame is distinct without a visible flicker.
             while (!_stop)
             {
                 phase = !phase;
-                _context.ClearRenderTargetView(_view, phase ? new Color4(1f, 0.4f, 0.2f, 1f) : new Color4(0.1f, 0.2f, 0.9f, 1f));
+                _context.ClearRenderTargetView(_view, phase ? new Color4(0.20f, 0.20f, 0.22f, 1f) : new Color4(0.22f, 0.20f, 0.20f, 1f));
                 _swap.Present(1, PresentFlags.None);
                 Interlocked.Increment(ref _count);
             }

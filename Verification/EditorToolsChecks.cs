@@ -66,13 +66,13 @@ internal static class EditorToolsChecks
         }
         var rapid = editor.ShowSectionAsync((int)ClipToolSection.Video); await Task.Delay(25); var audio = editor.ShowSectionAsync((int)ClipToolSection.Audio); await Task.WhenAll(rapid, audio);
         Require(editor.SelectedSection == (int)ClipToolSection.Audio, "Rapid tab changes finished on an old section.");
-        window.ToggleInspector(); await window.Controls.OfType<UiTransition>().Single().Completion; window.ToggleInspector(); await window.Controls.OfType<UiTransition>().Single().Completion;
+        window.ToggleInspector(); await window.InspectorMotion; window.ToggleInspector(); await window.InspectorMotion;
         Require(editor.SelectedSection == (int)ClipToolSection.Audio && editor.Controls.Find("EditorSection2", true).Single().Visible, "Collapsing the inspector lost its selected section.");
         var interrupted = editor.ShowSectionAsync((int)ClipToolSection.Video); await Task.Delay(25); window.ToggleInspector();
-        await window.Controls.OfType<UiTransition>().Single().Completion; await interrupted;
+        await window.InspectorMotion; await interrupted;
         Require(Find(editor).OfType<Button>().Single(b=>b.Text=="Compress Clip").Visible,"Collapsed editing tools lost the Share shortcut");
         Require(!editor.Controls.OfType<UiTransition>().Single().CoversNativeVideo, "Inspector collapse retained a child transition cover.");
-        window.ToggleInspector(); await window.Controls.OfType<UiTransition>().Single().Completion;
+        window.ToggleInspector(); await window.InspectorMotion;
         Require(editor.SelectedSection == (int)ClipToolSection.Video, "Interrupted tab transition lost its requested section.");
         var share=Find(editor).OfType<RoundedButton>().Single(b=>b.Text=="Compress Clip");
         var homeSave=Find(window).OfType<RoundedButton>().Single(b=>b.Text=="Save Clip");
@@ -81,7 +81,7 @@ internal static class EditorToolsChecks
         var tabs=new[]{"Export","Video","Audio","Captions"};
         for(var section=0;section<tabs.Length;section++)
         {
-            window.ToggleInspector();await window.Controls.OfType<UiTransition>().Single().Completion;
+            window.ToggleInspector();await window.InspectorMotion;
             var tab=window.Controls.Find("EditorTab"+tabs[section],true).OfType<RoundedButton>().Single();
             Require(tab.Visible&&tab.CompactNavigation&&tab.Width>=32,"Collapsed section icon is missing or not clickable");
             if(section==0){using var capture=new Bitmap(window.Width,window.Height);using(var g=Graphics.FromImage(capture))g.CopyFromScreen(window.Location,Point.Empty,capture.Size);capture.Save(Path.Combine(evidence,"collapsed-sections.png"));}

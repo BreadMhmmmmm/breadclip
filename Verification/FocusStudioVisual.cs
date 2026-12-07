@@ -70,7 +70,7 @@ internal static class FocusStudioVisual
         var preset=window.Controls.Find("SharingPreset",true).OfType<ComboBox>().Single();
         preset.SelectedItem=preset.Items.OfType<SharingPreset>().Single(p=>p.Native);await Task.Delay(200);window.Invalidate(true);window.Update();Save("native-preset.png");
         preset.SelectedItem=preset.Items.OfType<SharingPreset>().Single(p=>p.Name=="Discord free");await Task.Delay(200);Save("export-ready.png");
-        window.ToggleInspector();await window.Controls.OfType<UiTransition>().Single().Completion;Save("collapsed-sections.png");
+        window.ToggleInspector();await window.InspectorMotion;Save("collapsed-sections.png");
         void Save(string name){using var capture=new Bitmap(window.Width,window.Height);using(var g=Graphics.FromImage(capture))g.CopyFromScreen(window.Location,Point.Empty,capture.Size);capture.Save(Path.Combine(evidence,name));}
         Console.WriteLine("PASS actual-display captures, compact/wide/maximized tools, Share shimmer start/stop and collapsed section rail");
     }

@@ -188,7 +188,7 @@ internal static class DarkStudioChecks
         var motion=window.Controls.OfType<UiTransition>().Single();
         window.OpenClip(window.Gallery.Clips.First());await window.PreviewLoad;await motion.Completion;window.Preview.Pause();
         Capture("editor-collapsed");
-        if(!window.InspectorExpanded){window.ToggleInspector();await motion.Completion;}
+        if(!window.InspectorExpanded){window.ToggleInspector();await window.InspectorMotion;}
         Require(window.Editor.ShareAction.Text=="Compress Clip"&&window.Editor.ShareAction.AccentTint==null&&window.Editor.ShareAction.Glyph==AppIcons.ShareBox,"Compress action lacks its label, icon or green accent.");
         foreach(var section in new[]{0,1,2,3}){await window.Editor.ShowSectionAsync(section);Capture("editor-"+section);}
         foreach(var light in AppearancePresets.Themes.Where(preset=>preset.Theme==AppTheme.Light))

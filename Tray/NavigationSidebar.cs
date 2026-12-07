@@ -24,6 +24,7 @@ internal sealed class NavigationSidebar : GlassPanel
     internal Func<Control, double>? SegmentWeight { get; set; }
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool Segmented {get;set;}
+    internal bool Cards=>Name=="CropAspectChoices";
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool UnderlineSelection { get; set; }
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -197,8 +198,8 @@ internal sealed class NavigationSidebar : GlassPanel
         }
         var segmentAccent=_selected is RoundedButton {AccentTint:{} tintColor}?EditorTrackColors.OnSurface(tintColor):WindowTheme.Accent;
         if(Segmented&&_motion.Running&&!_selectionColor.IsEmpty)segmentAccent=_selectionColor;
-        var pillRadius = Name switch { "Sidebar" or "RecordingPresetChoices" => UiScale.Radius(8), _ => 8f };
-        using var path = WindowTheme.Round(bounds, pillRadius); using var fill = new SolidBrush(Segmented?segmentAccent:WindowTheme.AccentSurface);
+        var pillRadius = Name switch { "Sidebar" or "RecordingPresetChoices" => UiScale.Radius(8), "CropAspectChoices" => 13f*DeviceDpi/96f, _ => 8f };
+        using var path = WindowTheme.Round(bounds, pillRadius); using var fill = new SolidBrush(Segmented?Cards?WindowTheme.Blend(WindowTheme.BorderHover,segmentAccent,.12):segmentAccent:WindowTheme.AccentSurface);
         if (Name == "RecordingPresetChoices" && !WindowTheme.Light && !SystemInformation.HighContrast)
             RecordingControlSurface.Paint(graphics, path, bounds, segmentAccent, WindowTheme.Blend(segmentAccent, WindowTheme.Input, .25));
         else graphics.FillPath(fill, path);

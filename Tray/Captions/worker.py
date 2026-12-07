@@ -101,7 +101,7 @@ def transcribe(root, audio_path, output):
     progress(100, f"Generated {len(cues)} captions")
 
 
-def burn(source, destination, captions_path, offset, show_speakers):
+def burn(source, destination, captions_path, offset, show_speakers, place=1.0):
     import av
     from fractions import Fraction
     from PIL import ImageDraw, ImageFont
@@ -155,7 +155,9 @@ def burn(source, destination, captions_path, offset, show_speakers):
                         wrapped = "\n".join(lines)
                         bbox = drawing.multiline_textbbox((0, 0), wrapped, font=font, spacing=4)
                         w, h = bbox[2] - bbox[0], bbox[3] - bbox[1]
-                        x, y = (encoded.width - w) / 2, encoded.height - margin - h - 12
+                        x = (encoded.width - w) / 2
+                        # 1 is the bottom of the picture and 0 is the top.
+                        y = margin + 12 + max(0, encoded.height - 2 * margin - h - 24) * place
                         drawing.rounded_rectangle((x - 12, y - 8, x + w + 12, y + h + 8), radius=8, fill=(5, 5, 7, 205))
                         drawing.multiline_text((x, y - bbox[1]), wrapped, font=font, fill="white", spacing=4, align="center")
                     rendered = av.VideoFrame.from_image(image)
@@ -181,6 +183,6 @@ if __name__ == "__main__":
     elif command == "transcribe":
         transcribe(*args)
     elif command == "burn":
-        burn(*args[:3], float(args[3]), args[4] == "1")
+        burn(*args[:3], float(args[3]), args[4] == "1", min(1.0, max(0.0, float(args[5]))) if len(args) > 5 else 1.0)
     else:
         raise ValueError("Unknown caption operation")

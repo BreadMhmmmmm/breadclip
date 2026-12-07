@@ -15,11 +15,11 @@ internal static class EditorRailChecks
     [
         (EditorTool.Crop, ["_cropOnVideo", "_fitVideo", "_cropAspect", "_drawCrop", "_magnify", "_zoomAmount", "_zoomPercent", "_centerX", "_centerY"]),
         (EditorTool.Zoom, ["_zoomAction", "_motionZoom", "_chooseZoomFocus", "_smoothIn", "_smoothOut"]),
-        (EditorTool.Speed, ["_speedAction", "_speedIn", "_speedOut", "_speedRate"]),
-        (EditorTool.Filters, ["_styleGrid", "_filterPicker", "_filterStrength", "_filterRange"]),
+        (EditorTool.Speed, ["_speedAction", "_speedChoices"]),
+        (EditorTool.Filters, ["_styleGrid", "_filterStrength", "_filterRange"]),
         (EditorTool.Highlights, ["_markerBefore", "_markerAfter"]),
         (EditorTool.Audio, ["_masterVolume", "_clipVolume", "_trackTools", "_duckAudio", "_duckLevel", "_limitAudio", "_voice"]),
-        (EditorTool.Sounds, ["_soundLibrary", "_soundGain"]),
+        (EditorTool.Sounds, ["_soundPads", "_soundGain"]),
         (EditorTool.Captions, ["_captionsOn", "_speakerLabels", "_captionTranscript", "_captionReview", "_captionRegenerate"]),
         (EditorTool.Export, ["_shareOutput", "_videoDetails"])
     ];
@@ -41,7 +41,7 @@ internal static class EditorRailChecks
         async Task OpenAsync(EditorTool tool)
         {
             if (!window.InspectorExpanded || editor.SelectedTool != tool) Tool(tool).PerformClick();
-            await Task.Yield(); await transition.Completion; await editor.SectionTransition; await Task.Delay(60);
+            await Task.Yield(); await transition.Completion; await window.InspectorMotion; await editor.SectionTransition; await Task.Delay(60);
         }
         async Task ExpandAllAsync()
         {
@@ -61,7 +61,10 @@ internal static class EditorRailChecks
         }
         await OpenAsync(EditorTool.Crop);
         transition.FramePresented += Frame;
-        async Task MotionAsync(string label, Action start) { motionLabel = label; start(); await Task.Delay(60); await transition.Completion; motionLabel = ""; await Task.Delay(120); }
+        var workspace = All(window).OfType<TimelineWorkspace>().Single(); var host = editor.Parent!;
+        var widths = new HashSet<int>(); void Moved(object? sender, EventArgs e) { if (motionLabel.Length > 0 && workspace.PaneMoving && widths.Add(host.Width)) captured[motionLabel] = captured.GetValueOrDefault(motionLabel) + 1; }
+        host.SizeChanged += Moved;
+        async Task MotionAsync(string label, Action start) { widths.Clear(); motionLabel = label; start(); await Task.Delay(60); await transition.Completion; await window.InspectorMotion; motionLabel = ""; await Task.Delay(120); }
         try
         {
             foreach (var side in new[] { "left", "right" })
@@ -70,7 +73,7 @@ internal static class EditorRailChecks
                 await MotionAsync(side + "-move", ((Button)editor.Controls.Find("MoveEditorTools", true).Single()).PerformClick);
             }
         }
-        finally { transition.FramePresented -= Frame; }
+        finally { transition.FramePresented -= Frame; host.SizeChanged -= Moved; }
         Console.WriteLine("Motion frames: " + string.Join(", ", captured.Select(entry => entry.Key + "=" + entry.Value)));
         Require(!UiMotion.Enabled || captured.Count == 6 && captured.Values.All(count => count > 2), "A pane motion did not play.");
 
@@ -97,7 +100,7 @@ internal static class EditorRailChecks
                 Require(bounds.Right <= viewport.ClientSize.Width + 1, $"{control.GetType().Name} '{control.Name}{control.Text}' is cut off in {entry.Title}: {bounds}.");
             }
         }
-        Require(All(editor).OfType<ClipTimeInput>().Count() == 2, "Trim lost a time field.");
+        Require(All(editor).OfType<ClipTimeInput>().Count() == 4, "Trim or Speed lost a time field.");
         Pass("nine tools and Export; every editing control appears in exactly one tool, uncropped");
 
         foreach (var right in new[] { false, true })
@@ -106,12 +109,12 @@ internal static class EditorRailChecks
             await OpenAsync(EditorTool.Zoom);
             var place = Tool(EditorTool.Zoom).PointToScreen(Point.Empty);
             Tool(EditorTool.Zoom).PerformClick(); await Task.Yield();
-            await transition.Completion; await Task.Delay(80);
-            Require(!window.InspectorExpanded && editor.Width == EditorToolRail.RailWidth * editor.DeviceDpi / 96, $"Pressing the open tool left a {editor.Width} px pane.");
+            await window.InspectorMotion; await Task.Delay(80);
+            Require(!window.InspectorExpanded && editor.Width == workspace.ClosedPaneWidth, $"Pressing the open tool left a {editor.Width} px pane.");
             Require(Tool(EditorTool.Zoom).PointToScreen(Point.Empty) == place, "The rail moved when the pane closed.");
             Require(rail.Buttons.All(button => !button.Selected), "A hidden pane still shows an open tool.");
             Save(right ? "collapsed-right" : "collapsed-left");
-            Tool(EditorTool.Captions).PerformClick(); await Task.Yield(); await transition.Completion; await Task.Delay(80);
+            Tool(EditorTool.Captions).PerformClick(); await Task.Yield(); await window.InspectorMotion; await Task.Delay(80);
             Require(window.InspectorExpanded && editor.SelectedTool == EditorTool.Captions, "A rail tool did not reopen the pane.");
         }
         ((Button)editor.Controls.Find("MoveEditorTools", true).Single()).PerformClick(); await Task.Delay(40); await transition.Completion; await Task.Delay(80);
@@ -140,11 +143,11 @@ internal static class EditorRailChecks
             foreach (var button in rail.Buttons.Concat(rail.Buttons.Reverse().Skip(1))) { if (button.Tool != editor.SelectedTool || delay > 0 && !button.Selected) { if (!button.Selected) button.PerformClick(); } await Task.Delay(delay); }
             await editor.SectionTransition; await Task.Delay(260);
             Require(window.InspectorExpanded && editor.SelectedTool == EditorTool.Crop && Tool(EditorTool.Crop).Selected, $"Rapid switching at {delay} ms ended on {editor.SelectedTool}.");
-            Require(Field<Control>(editor, "_cropOnVideo").Visible && !Field<Control>(editor, "_speedRate").Visible, "Rapid switching mixed two tools.");
+            Require(Field<Control>(editor, "_cropOnVideo").Visible && !Field<Control>(editor, "_speedChoices").Visible, "Rapid switching mixed two tools.");
         }
         for (var i = 0; i < 6; i++) { window.ToggleInspector(); await Task.Delay(50); }
         await Task.Delay(900); await transition.Completion;
-        Require(editor.Width == (window.InspectorExpanded ? PreviewEditor.ExpandedWidth : PreviewEditor.CollapsedWidth) * editor.DeviceDpi / 96, "Rapid pane toggling left the wrong width.");
+        Require(editor.Width == (window.InspectorExpanded ? workspace.OpenPaneWidth : workspace.ClosedPaneWidth), "Rapid pane toggling left the wrong width.");
         if (!window.InspectorExpanded) await OpenAsync(EditorTool.Crop);
         Pass("rapid tool switching and pane toggling settle on the last request");
 
@@ -158,8 +161,8 @@ internal static class EditorRailChecks
         await Task.Delay(500); Require(Tool(EditorTool.Zoom).Edited && Field<Control>(editor, "_removeZoom").Visible, "An added zoom has no marker or no way to remove it."); Save("zoom-edited");
         await OpenAsync(EditorTool.Captions); editor.Timeline.ClearMotionSelection(); editor.Timeline.SelectMotion(1, 0); await Task.Delay(40); await editor.SectionTransition; await Task.Delay(80);
         Require(editor.SelectedTool == EditorTool.Zoom, "Selecting a zoom on the timeline opened " + editor.SelectedTool + ".");
-        Tool(EditorTool.Zoom).PerformClick(); await Task.Yield(); await transition.Completion; await Task.Delay(80);
-        editor.Timeline.ClearMotionSelection(); editor.Timeline.SelectMotion(1, 0); await Task.Delay(100); await transition.Completion; await Task.Delay(80);
+        Tool(EditorTool.Zoom).PerformClick(); await Task.Yield(); await window.InspectorMotion; await Task.Delay(80);
+        editor.Timeline.ClearMotionSelection(); editor.Timeline.SelectMotion(1, 0); await Task.Delay(100); await window.InspectorMotion; await Task.Delay(80);
         Require(window.InspectorExpanded && editor.SelectedTool == EditorTool.Zoom, "Selecting a range did not reopen the hidden pane.");
         editor.Timeline.Focus(); window.TryEditorShortcut(Keys.Control | Keys.Z); window.TryEditorShortcut(Keys.Control | Keys.Z);
         Require(!Tool(EditorTool.Zoom).Edited && !Tool(EditorTool.Trim).Edited && !editor.HasChanges, "Undo left an edited marker.");

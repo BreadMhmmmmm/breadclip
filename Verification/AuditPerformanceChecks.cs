@@ -23,6 +23,8 @@ internal static class AuditPerformanceChecks
                 if (clips.Count != count || clips.Any(clip => clip.Game != "Sample game"))
                     throw new InvalidDataException("The library inventory lost clips or valid tags.");
             }
+            var first = Stopwatch.StartNew(); List();
+            Console.WriteLine(FormattableString.Invariant($"First listing ({count}): {first.Elapsed.TotalMilliseconds:F2} ms"));
             Measure($"Tagged clip listing ({count})", List);
         }
 

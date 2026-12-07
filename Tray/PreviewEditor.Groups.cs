@@ -42,13 +42,11 @@ internal sealed partial class PreviewEditor
                 "Source levels"=>("Audio sources","\uE9E9"),"Voice & mix protection"=>("Voice and protection","\uE1D6"),
                 "Sharing presets"=>("Sharing presets","\uE74E"),"File details"=>("File details","\uE946"),"Track options"=>("Track options","\uE9E9"),_=>(section.Key,"\uE8F2")
             };
-            var advanced=section.Key is "Voice & mix protection" or "Transcript";
-            var card=advanced?AdvancedGroup(column,name,icon,section.Controls)
-                :new EditorToolGroup(name,icon,section.Controls,true){Bare=true,Padding=Padding.Empty,Margin=new(0,0,0,4)};
+            var card=new EditorToolGroup(name,icon,section.Controls,true){Bare=true,Padding=Padding.Empty,Margin=new(0,0,0,4)};
             cards.Add(card);_toolGroups[section.Key]=card;
         }
         column.SuspendLayout();
-        try{if(column==_captionTools&&cards.Count==2){cards[0].AddControl(cards[1]);column.Controls.Add(cards[0]);}else foreach(var card in cards)column.Controls.Add(card);}
+        try{if(column==_captionTools&&cards.Count==2){cards[0].AddControl(cards[1],first:true);column.Controls.Add(cards[0]);}else foreach(var card in cards)column.Controls.Add(card);}
         finally{column.ResumeLayout(true);}
     }
     internal void OpenTool(string title)

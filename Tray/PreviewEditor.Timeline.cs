@@ -85,6 +85,7 @@ internal sealed partial class PreviewEditor
             {var r=_filters[_selectedFilter];_chosenFilter=r.Filter;_filterStrength.Value=(int)Math.Round(r.Strength*100);_filterRange.Text=$"Selected range  {r.Start:0.00}–{r.End:0.00} s";}
             else _filterRange.Text="Drag a filter range, or apply to the full clip.";
             foreach(var tile in _filterTiles)tile.Selected=tile.Filter==_chosenFilter;
+            SyncMotionActions();
         }
         finally{_syncingMotionFields=false;}
     }

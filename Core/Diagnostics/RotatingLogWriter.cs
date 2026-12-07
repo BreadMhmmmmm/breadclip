@@ -22,6 +22,32 @@ internal sealed class RotatingLogWriter : TextWriter
         _maximumBytes = _rotateAt = maximumBytes;
         Open();
         if (_bytes >= _rotateAt) Rotate();
+        TrimPrevious();
+    }
+
+    // Versions before the bound could leave a log of any size. Keep its newest entries.
+    private void TrimPrevious()
+    {
+        var part = PreviousPath + ".trim";
+        try
+        {
+            var previous = new FileInfo(PreviousPath);
+            // Normal rotation can pass the bound by one entry.
+            if (!previous.Exists || previous.Length <= _maximumBytes * 2) return;
+            using (var source = new FileStream(PreviousPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var target = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                source.Seek(-_maximumBytes, SeekOrigin.End);
+                int value;
+                while ((value = source.ReadByte()) >= 0 && value != '\n') { }
+                source.CopyTo(target);
+            }
+            File.Move(part, PreviousPath, overwrite: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(part); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;

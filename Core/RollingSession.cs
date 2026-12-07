@@ -54,6 +54,8 @@ internal sealed class RollingSession : IAsyncDisposable
     internal Task? MicrophoneFailure => _recorder.MicrophoneFailure;
     internal Task? MicrophoneAvailabilityChanged => _recorder.MicrophoneAvailabilityChanged;
     internal Exception? MicrophoneInterruption => _recorder.MicrophoneInterruption;
+    internal Exception? MicrophoneMissingSinceStart => _recorder.MicrophoneMissingSinceStart;
+    internal Exception? PlaybackMissingSinceStart => _recorder.PlaybackMissingSinceStart;
     internal Task? PlaybackAvailabilityChanged => _recorder.PlaybackAvailabilityChanged;
     internal Exception? PlaybackInterruption => _recorder.PlaybackInterruption;
     internal string? PlaybackDevice => _recorder.PlaybackDevice;

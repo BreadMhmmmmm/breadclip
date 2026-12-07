@@ -43,7 +43,7 @@ internal static class SelectionResizeChecks
         for(var attempt=0;attempt<80&&hover.PositionFor(clip)<TimeSpan.FromMilliseconds(200);attempt++)await Task.Delay(100);
         var hoverPosition=hover.PositionFor(clip);
         Check(hoverPosition>TimeSpan.Zero,$"Hover did not produce a playback position. Gallery={w.Gallery.Visible}/{w.Gallery.Enabled}, owner={Field<Control?>(hover,"_owner")?.Name}, player={Field<object?>(hover,"_player") is not null}, presentation={Field<Task>(hover,"_presentation").Status}, failed={Field<bool>(hover,"_failedClip")}, first={Field<long>(hover,"_firstFrameAt")}, timer={Field<System.Windows.Forms.Timer>(hover,"_timer").Enabled}.");
-        w.OpenClip(clip);await w.PreviewLoad;await transition.Completion;Check(!w.InspectorExpanded,"Editor did not open collapsed.");w.ToggleInspector();await transition.Completion;
+        w.OpenClip(clip);await w.PreviewLoad;await transition.Completion;Check(!w.InspectorExpanded,"Editor did not open collapsed.");w.ToggleInspector();await w.InspectorMotion;
         Check(w.Preview.IsPlaying && w.Preview.Position>=hoverPosition-TimeSpan.FromMilliseconds(150),$"Editor handoff failed: playing={w.Preview.IsPlaying}, hover={hoverPosition}, editor={w.Preview.Position}, duration={w.Preview.Duration}.");
         var details=w.Controls.Find("EditorHeaderVideoDetails",true).Single();
         Check(details.Visible&&details.Text.Contains(" FPS")&&!w.Controls.Find("EditClipLocation",true).Any(),"Editor header did not replace the filename with clip details.");

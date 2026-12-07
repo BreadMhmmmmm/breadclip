@@ -26,13 +26,15 @@ internal sealed partial class ClipPreview
         if(region is null||region.Filter==VideoFilter.Original||region.Strength==0){_media.Effect=null;_lastColour=null;return;}
         _colourEffect ??= new VideoColourEffect();
         var colour=FilterColour.For(region.Filter,region.Strength);
-        if(colour!=_lastColour){_colourEffect.Set(colour);_lastColour=colour;}_media.Effect=_colourEffect;
+        if(colour!=_lastColour){_colourEffect.Set(colour);_lastColour=colour;}_colourEffect.Wipe=_filterWipe;_media.Effect=_colourEffect;
     }
     private void InitializeVideoEffects()
     {
         if(_videoLayers is null)return;
         _videoLayers.PreviewMouseLeftButtonDown+=(_,args)=>
         {
+            // A press on an open tool belongs to that tool.
+            if(_onVideo?.Active?.Hit(args.GetPosition(_onVideo))==true)return;
             if(PickFocusAt(args.GetPosition(_videoLayers)))args.Handled=true;
         };
     }

@@ -82,8 +82,6 @@ internal sealed partial class RecorderWindow
     private string _appliedUiScaleKey = "";
 
     private bool _inspectorExpanded = false;
-    private bool? _pendingInspectorExpanded;
-    private int _inspectorRequest;
 
     private VideoFullscreen? _fullscreenWindow;
 
@@ -602,10 +600,11 @@ internal sealed partial class RecorderWindow
                 foreach (var key in clipCardsBefore.Keys)
                 {
                     if (clipGallery.CopySidebarSelectionOverlay(key) is { } selection) clipSelectionOverlays[key] = selection;
+                    // The badge overhangs the card, so it needs its own layer with or without a thumbnail.
+                    if (clipGallery.CopySidebarUnreadOverlay(key) is { } unread) clipUnreadOverlays[key] = unread;
                     if (clipGallery.CopySidebarPreview(key) is not { } image) continue;
                     clipPreviewImages[key] = image;
                     if (clipGallery.CopySidebarDurationOverlay(key) is { } duration) clipDurationOverlays[key] = duration;
-                    if (clipGallery.CopySidebarUnreadOverlay(key) is { } unread) clipUnreadOverlays[key] = unread;
                 }
             Rectangle? clipViewportBefore = _transition.SidebarClipViewportBounds is { } currentViewport
                 ? Rectangle.Round(currentViewport)
@@ -1109,54 +1108,51 @@ internal sealed partial class RecorderWindow
     internal bool EditorLayoutCovered=>_transition.CoversNativeVideo;
     internal Task TimelineTransition=>_editorWorkspace?.TrackTransition??Task.CompletedTask;
     internal void ToggleInspector()=>_ = ToggleInspectorAsync();
-    private async Task ToggleInspectorAsync(Action? prepareExpanded=null)
-
+    internal Task InspectorMotion=>_editorWorkspace?.PaneMotion??Task.CompletedTask;
+    private Task ToggleInspectorAsync(Action? prepareExpanded=null)=>SetInspectorAsync(!_inspectorExpanded,null,prepareExpanded);
+    // A new request changes where the moving pane is heading. Nothing waits for it to finish.
+    private async Task SetInspectorAsync(bool expanded,double? velocity,Action? prepareExpanded=null)
     {
-
-        if (EditorBusy || _dockingInspector || _editorBody is null || !_editorPage.Visible || _editor is not { } editor) return;
-        _editor?.SettleSection();
-        var request = ++_inspectorRequest;
-        var expanded = !(_pendingInspectorExpanded ?? _inspectorExpanded);
-        _pendingInspectorExpanded = expanded;
+        if (_editorBody is null || _editorWorkspace is not { } workspace || _editor is not { } editor) return;
+        if (EditorBusy || _dockingInspector || !_editorPage.Visible)
+        {
+            // A drag that cannot finish returns to the state it started from.
+            if (velocity is not null) { _inspectorToggle.Text = _inspectorExpanded ? "Hide editing tools" : "Show editing tools"; SettleInspector(); }
+            return;
+        }
         try
         {
-            if (_transition.CoversNativeVideo)
-                await _transition.Completion;
-            if (IsDisposed || request != _inspectorRequest) return;
-            var from = (int)Math.Round(_transition.InspectorWidth ?? _inspectorHost.Width);
-            Rectangle Bounds(Control control)=>_editorBody.RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
-            var host=_preview.Controls.Find("VideoSurface",true).Single();var transport=_preview.Controls.Find("PreviewTransport",true).Single();
-            var frameBefore=Bounds(_previewHost);var videoBefore=Bounds(host);var controlsBefore=Bounds(transport);
-            var transportBefore=_preview.CaptureTransport(_editorBody);
-            var picture=_preview.DisplayedPictureBounds;picture.Offset(videoBefore.Location);
-            var shareBefore=editor.ShareAction.Visible ? Bounds(editor.ShareAction) : Rectangle.Empty;
-            var timelineBefore=Bounds(editor.Timeline);var viewportBefore=Bounds(editor.Timeline.Parent!);
-            var cursorBefore=editor.Timeline.CursorBounds(_editorBody);
-            var timelineTools=_editorBody.Controls.Find("TimelineControls",true).Single();var toolsBefore=Bounds(timelineTools);
-            var transition = _transition.Prepare(_editorBody, kind: NavigationMotion.Inspector,cursor:cursorBefore);
-            if (!await _transition.WaitForExitAsync(transition)) return;
+            editor.SettleSection();
             _inspectorExpanded = expanded;
-            SettleInspector(); _editorBody.PerformLayout(); _editorPage.Invalidate(true);
-            await Task.Yield();
-            _editorBody.PerformLayout();_editorWorkspace?.PerformLayout();_previewHost.PerformLayout();_preview.PerformLayout();
-            if(expanded){prepareExpanded?.Invoke();_editorBody.PerformLayout();editor.PerformLayout();}
-            await _transition.RevealAsync(_editorBody, transition, new PanelSlide(from, _inspectorHost.Width, _inspectorHost.Height,
-                FromRight: _inspectorRight,
-                Inspector:new(frameBefore,Bounds(_previewHost),new(picture,videoBefore,Bounds(host),controlsBefore,Bounds(transport),Rectangle.Empty,
-                    _preview.CaptureTransport(_editorBody).Where(pair=>transportBefore.ContainsKey(pair.Key)).Select(pair=>new TransportMotion(pair.Key,transportBefore[pair.Key],pair.Value)).ToArray(),_preview.BackColor),
-                    Bounds(editor.Rail),
-                    new(timelineBefore,Bounds(editor.Timeline),viewportBefore,Bounds(editor.Timeline.Parent!),
-                        editor.Timeline,new(cursorBefore,editor.Timeline.CursorBounds(_editorBody)),toolsBefore,Bounds(timelineTools)),
-                    new(shareBefore,editor.ShareAction.Visible ? Bounds(editor.ShareAction) : Rectangle.Empty,editor.ShareAction))),settleNativeVideo:true);
+            _inspectorToggle.Text = expanded ? "Hide editing tools" : "Show editing tools";
+            if (expanded)
+            {
+                editor.SetPaneExpanded(true); PlaceInspectorContent();
+                prepareExpanded?.Invoke(); editor.PerformLayout();
+            }
+            else editor.BeginPaneClose();
+            await workspace.SpringInspector(expanded, velocity);
+            if (IsDisposed || _inspectorExpanded || workspace.PaneMoving) return;
+            editor.SetPaneExpanded(false); PlaceInspectorContent();
         }
-        catch (Exception error) { _transition.Cancel(); if (!IsDisposed) ReportError("inspector_transition_failed", error); }
-        finally { if (request == _inspectorRequest) _pendingInspectorExpanded = null; }
-
+        catch (Exception error) { if (!IsDisposed) { SettleInspector(); ReportError("inspector_transition_failed", error); } }
+    }
+    private void BeginInspectorDrag()
+    {
+        if (_editor is not { } editor) return;
+        editor.SettleSection(); editor.ShowPaneContent(true); PlaceInspectorContent();
+    }
+    // The settings keep their open width while the edge moves across them.
+    private void PlaceInspectorContent()
+    {
+        if (_editor is not { } editor) return;
+        var width = editor.PaneContentVisible && _editorWorkspace is { } workspace ? Math.Max(workspace.OpenPaneWidth, 1) : _inspectorHost.Width;
+        editor.SetBounds(_inspectorRight ? _inspectorHost.Width - width : 0, 0, width, _inspectorHost.Height);
     }
 
     private async Task MoveInspectorAsync()
     {
-        if (EditorBusy || _dockingInspector || _pendingInspectorExpanded is not null || _editorBody is null || _editorWorkspace is null || !_editorPage.Visible || _editor is not { } editor) return;
+        if (EditorBusy || _dockingInspector || _editorWorkspace?.PaneMoving == true || _editorBody is null || _editorWorkspace is null || !_editorPage.Visible || _editor is not { } editor) return;
         _dockingInspector = true; var resumeVideo=false; string? movingClip=null;
         try
         {
@@ -1206,7 +1202,7 @@ internal sealed partial class RecorderWindow
         if(!_inspectorExpanded)editor.SetPaneExpanded(false);
         _editorWorkspace?.ConfigureInspector(_inspectorHost,_inspectorExpanded,_inspectorRight);
         _inspectorHost.Visible = true;
-        editor.SetPaneExpanded(_inspectorExpanded); editor.SetDockSide(_inspectorRight); editor.SetBounds(0, 0, _inspectorHost.Width, _inspectorHost.Height);
+        editor.SetPaneExpanded(_inspectorExpanded); editor.SetDockSide(_inspectorRight); PlaceInspectorContent();
 
     }
 

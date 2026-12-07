@@ -7,7 +7,7 @@ internal static class PaneVisualChecks
         var timing=new List<string>();
         window.ClientSize=new(1900,1120);window.Preview.Pause();
         var motion=window.Controls.OfType<UiTransition>().Single();
-        if(!window.InspectorExpanded){window.ToggleInspector();await motion.Completion;}
+        if(!window.InspectorExpanded){window.ToggleInspector();await window.InspectorMotion;}
         await window.Editor.ShowSectionAsync(1);window.Editor.OpenTool("Filters");
         foreach(var right in new[]{false,true})
         {
@@ -25,7 +25,7 @@ internal static class PaneVisualChecks
                     using(var g=Graphics.FromImage(bitmap))g.CopyFromScreen(bounds.Location,Point.Empty,bounds.Size);
                     frames.Add(bitmap);
                 }
-                motion.FramePresented+=Frame;watch.Start();window.ToggleInspector();await motion.Completion;motion.FramePresented-=Frame;
+                motion.FramePresented+=Frame;watch.Start();window.ToggleInspector();await window.InspectorMotion;motion.FramePresented-=Frame;
                 if(response is null||response>1000)throw new InvalidDataException("Pane preparation exceeded its response budget.");
                 timing.Add($"side={right} opening={opening} response={response:F1}ms before={motion.BeforeCaptureMilliseconds:F1}ms after={motion.SnapshotMilliseconds:F1}ms ready={motion.ReadyMilliseconds:F1}ms");
                 if(window.InspectorExpanded!=opening)throw new InvalidDataException("Pane transition did not reach its requested state.");

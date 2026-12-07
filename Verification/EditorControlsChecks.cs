@@ -42,9 +42,9 @@ internal static class EditorControlsChecks
         var paneToggle=Field<Button>(window,"_inspectorToggle");
         for(var pass=0;pass<2;pass++)
         {
-            window.ToggleInspector();await transition.Completion;await Task.Delay(40);
+            window.ToggleInspector();await window.InspectorMotion;await Task.Delay(40);
             Require(Math.Abs(paneToggle.Left+paneToggle.Width/2d-editor.ClientSize.Width/2d)<1,"Collapsed arrow not centered.");Save(window,$"collapsed-{pass}.png");
-            window.ToggleInspector();await transition.Completion;await Task.Delay(40);
+            window.ToggleInspector();await window.InspectorMotion;await Task.Delay(40);
             // The first docking frame must reproduce the intact preview perimeter, not a synthesized card.
             var body=Field<TableLayoutPanel>(window,"_editorBody");var workspace=Field<TimelineWorkspace>(window,"_editorWorkspace");
             using var before=new Bitmap(body.Width,body.Height);using(var g=Graphics.FromImage(before))g.CopyFromScreen(body.PointToScreen(Point.Empty),Point.Empty,before.Size);

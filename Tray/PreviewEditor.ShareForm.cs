@@ -69,10 +69,9 @@ internal sealed partial class PreviewEditor
         { if(!Busy)_ = ChangeShareModeAsync(index); });
         _shareModes[1].AccentTint=WindowTheme.Accent;_shareModes[0].AccentTint=DiscordBrand.Blurple;_shareModes[2].AccentTint=Color.FromArgb(84,181,181);
         _shareModes[0].IconPainter=(graphics,bounds,_)=>DiscordBrand.DrawTrackIcon(graphics,bounds);
-        var presetHost=new GlassLayout{Name="SharePresetChoices",ColumnCount=1,RowCount=1,Width=340,Height=58,Margin=new Padding(0,4,0,6)};
+        var presetHost=new GlassLayout{Name="SharePresetChoices",ColumnCount=1,RowCount=1,Width=340,Height=72,Margin=new Padding(0,4,0,6)};
         presetHost.ColumnStyles.Add(new(SizeType.Percent,100));presetHost.RowStyles.Add(new(SizeType.Percent,100));
-        _shareModeChoice.Size=new(340,54);_shareModeChoice.MaximumSize=new(340,54);
-        _shareModeChoice.Anchor=AnchorStyles.None;_shareModeChoice.Margin=Padding.Empty;
+        _shareModeChoice.Dock=DockStyle.Fill;_shareModeChoice.Margin=Padding.Empty;
         presetHost.Controls.Add(_shareModeChoice,0,0);
         _exportTools.Controls.Add(StudioGroup(_exportTools,"Preset","\uE8B7",StudioPreset,[presetHost]));
         for(var i=0;i<_shareQualityButtons.Length;i++)

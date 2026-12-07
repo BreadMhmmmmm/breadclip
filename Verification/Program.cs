@@ -161,6 +161,7 @@ if (args.Length == 4 && args[0] == "caption-smoke")
 }
 
 if (args.SequenceEqual(new[] { "first-window-profile" })) { FirstWindowProfile.Run(); return 0; }
+if (args.SequenceEqual(new[] { "editor-prewarm" })) { EditorPrewarmChecks.Run(); return 0; }
 if (args.Length == 3 && args[0] == "recording-soak")
 {
     try { await RecordingSoak.RunAsync(Path.GetFullPath(args[1]), int.Parse(args[2])); return 0; }
@@ -620,6 +621,12 @@ if (args.Length == 1 && args[0] == "playback-reconnect-smoke")
     catch (Exception error) { Console.Error.WriteLine($"FAIL playback reconnect: {error}"); return 1; }
 }
 
+if (args is ["microphone-missing-smoke" or "playback-missing-smoke"])
+{
+    try { await AuditReliabilityChecks.MissingAtStartAsync(args[0][0] == 'm'); return 0; }
+    catch (Exception error) { Console.Error.WriteLine($"FAIL {args[0]}: {error}"); return 1; }
+}
+
 if (args.Length == 1 && args[0] == "microphone-reconnect-smoke")
 {
     try { await AuditReliabilityChecks.MicrophoneReconnectAsync(); return 0; }
@@ -741,6 +748,7 @@ var checks = new (string Name, Action Run)[]
     ("clip rename preserves content and never overwrites an existing clip", ClipLibraryChecks.Renaming),
     ("clip operations reject paths outside the library and invalid names", ClipLibraryChecks.Bounds),
     ("recorder log stays bounded, keeps entry order and survives a locked file", AuditReliabilityChecks.LogRotation),
+    ("clip library follows changed notes", AuditReliabilityChecks.LibraryNotes),
     ("only genuine audio device loss triggers reconnection", AuditReliabilityChecks.DeviceLoss),
     ("surround and high-rate outputs are mixed down instead of recorded silent", AuditReliabilityChecks.SurroundFormat),
     ("error logs preserve wrapped native HRESULTs, cause stacks and aggregate failures", JsonLogChecks.ErrorCauses),

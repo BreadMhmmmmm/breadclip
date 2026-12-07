@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Bread Clip: wide editing pane proposal</title>
+<style>
+:root{--bg:#0b0c10;--surface:#15171c;--card:#1a1d23;--raised:#242830;--input:#101216;--line:#2b2f37;--text:#f5f6f7;--sec:#b6bac3;--mute:#8d929d;--accent:#45d07a;--on:#06140b;--sel:#173022;--game:#63c2a8;--mic:#e0a468;--discord:#8b95ff;--zoom:#a99be8;--speed:#e0a468;--filter:#e58fb4;--sound:#ec7f77}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.4 Bahnschrift,"Segoe UI",sans-serif}
+button,input,select{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer}
+i{font:normal 16px/1 "Segoe Fluent Icons","Segoe MDL2 Assets";flex:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#app{display:grid;grid-template:minmax(0,1fr) 48px/76px minmax(0,1fr);height:100vh}
+nav{display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px 0;border-right:1px solid #1b1d23}
+nav i{width:46px;height:46px;display:grid;place-items:center;border-radius:9px;color:var(--sec);font-size:20px}nav .on{background:var(--sel);color:var(--accent)}nav i:last-child{margin-top:auto}
+footer{grid-column:1/3;border-top:1px solid #1f2229;display:flex;gap:40px;align-items:center;padding:0 24px;color:var(--sec)}
+main{display:grid;grid-template-rows:74px minmax(0,1fr);min:0;min-width:0;min-height:0;padding:0 24px 10px}
+header{display:flex;align-items:center;gap:14px;white-space:nowrap}h1{font-size:27px;margin:0}.sp{flex:1}.sec{color:var(--sec)}
+.b{height:36px;padding:0 14px;border-radius:8px;background:var(--raised);border:1px solid #30343d;display:inline-flex;align-items:center;justify-content:center;gap:9px;white-space:nowrap}
+.b:hover{background:#2d323b}.b.p{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:700}.b.g{background:none;border-color:transparent}.b.g:hover{background:var(--raised)}.b.full{width:100%}.b:disabled{opacity:.45}
+#body{display:grid;grid-template:minmax(0,1fr) auto/var(--pw) minmax(0,1fr);gap:14px;min-height:0;min-width:0;--pw:min(672px,calc(100% - 520px))}
+.closed #body{--pw:148px}
+#pane{background:var(--surface);border:1px solid var(--line);border-radius:12px;display:flex;overflow:hidden;min-height:0}
+#stage{background:#121419;border:1px solid var(--line);border-radius:12px;display:grid;place-items:center;min-height:0;min-width:0;container-type:size}
+#vid{aspect-ratio:16/9;width:min(calc(100cqw - 16px),calc((100cqh - 16px)*16/9));border-radius:8px;background:linear-gradient(180deg,#27324f 0,#75618c 38%,#dc9a86 58%,#2b2a3c 59%,#161722 100%);display:grid;place-items:end center;position:relative}
+#vid:after{content:"Your clip";color:#fff9;padding-bottom:24px}
+/* rail */
+.rail{width:146px;flex:none;display:flex;flex-direction:column;padding:8px;gap:3px;border-right:1px solid var(--line);min-height:0}.closed .rail{border:0}
+.rail .t{white-space:nowrap;flex:0 1 42px;min-height:27px;border-radius:8px;display:flex;align-items:center;gap:9px;padding:0 9px;color:var(--sec);text-align:left;position:relative}
+.rail .t:hover{background:var(--raised);color:var(--text)}.rail .t.on{background:var(--sel);color:var(--accent);font-weight:700}.closed .rail .t.on{background:none;color:var(--sec);font-weight:400}
+.rail .ed:after{content:"";position:absolute;right:9px;width:6px;height:6px;border-radius:3px;background:var(--accent)}
+.rail .open{flex:none;height:42px;margin-bottom:5px;padding:0 10px}
+.wrap{flex:1;min-width:0;display:flex;flex-direction:column}.closed .wrap{display:none}
+.bar{flex:none;display:flex;align-items:center;gap:2px;padding:10px 12px 10px 20px;border-bottom:1px solid var(--line)}.bar h2{font-size:19px;line-height:1.2;margin:0}.bar .b{padding:0 10px}.bar small{display:block;font-size:13px;color:var(--mute);white-space:nowrap}
+#c{flex:1;overflow:auto;padding:16px 18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-content:start;scrollbar-width:thin;scrollbar-color:#555 transparent;container-type:inline-size}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}.w{grid-column:1/-1}.card h3{font-size:14px;margin:0 0 11px}.card p{margin:0 0 10px;color:var(--mute);font-size:13px}.card p:last-child{margin:10px 0 0}
+.r{display:flex;gap:10px;align-items:center;margin-bottom:10px}.r:last-child{margin-bottom:0}.r>.x{flex:1;min-width:0}
+input[type=range]{width:100%;accent-color:var(--k,var(--accent));height:26px;margin:0}
+.n{height:36px;border-radius:8px;border:1px solid var(--line);background:var(--input);padding:0 11px;width:100%;min-width:0}.n.s{width:84px;flex:none}
+.ch{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.ch button{height:66px;border-radius:9px;border:1px solid var(--line);background:var(--input);color:var(--sec);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px}.ch.s button{height:38px}.ch button:hover{border-color:#59606d}.ch .on{border-color:var(--accent);background:var(--sel);color:var(--text);box-shadow:inset 0 0 0 1px var(--accent)}
+.mx{display:grid;grid-template-columns:28px 104px 1fr 50px 38px;gap:10px;align-items:center;height:44px}.mx i{color:var(--k)}.mx em{font-style:normal;text-align:right}
+.tg{display:flex;width:100%;justify-content:space-between;align-items:center;min-height:36px;gap:10px;text-align:left}.tg s{width:40px;height:22px;border-radius:11px;background:#353a44;position:relative;flex:none}.tg s:after{content:"";position:absolute;width:16px;height:16px;border-radius:8px;background:#fff;top:3px;left:3px}.tg.on s{background:var(--accent)}.tg.on s:after{left:21px}
+.lk{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.lk button{color:var(--sec);font-size:13px}.lk span{display:block;height:62px;border-radius:8px;margin-bottom:5px;background:linear-gradient(#27324f,#75618c 40%,#dc9a86 60%,#2b2a3c 61%)}.lk .on{color:var(--text)}.lk .on span{outline:2px solid var(--accent);outline-offset:2px}
+.li{display:flex;align-items:center;gap:10px;height:40px;padding:0 10px;border-radius:8px;width:100%;color:var(--sec)}.li.on{background:var(--sel);color:var(--text)}.li .sp{text-align:left}
+/* timeline */
+#tl{grid-column:1/3;min-width:0}.chips{display:flex;gap:8px;margin-bottom:8px}.chips .b{height:32px}
+.lane{display:grid;grid-template-columns:188px 1fr;height:72px;border-top:1px solid #23262d}.lane>div:first-child{padding:8px 12px;color:var(--k)}.lane .wv{background:#101d1b;position:relative;overflow:hidden}.wv svg{width:100%;height:100%;display:block}
+.film{height:48px}.film .wv{background:repeating-linear-gradient(90deg,#4a4a72 0 70px,#b57f88 70px 84px,#2b2a3c 84px 96px);border-radius:5px;border:2px solid #6fa8e8}.rul{height:26px;border:0;color:var(--mute);font-size:12px}.rul .t2{display:flex;justify-content:space-between}
+@media(max-width:1500px){#c{grid-template-columns:1fr}.w{grid-column:auto}.bar small,.bar .tx{display:none}}
+@media(max-height:820px){main{grid-template-rows:60px minmax(0,1fr)}.lane:not(.film):not(.rul){height:44px}.lane input{display:none}#c{padding:10px 12px;gap:10px}}
+</style>
+<div id="app"><nav><i style="color:var(--accent)">&#xE8B2;</i><i>&#xE80F;</i><i class="on">&#xE714;</i><i>&#xE713;</i><i>&#xE790;</i><i>&#xE897;</i></nav>
+<main><header><span class="sec">&larr;&nbsp; Home</span><h1>Edit clip</h1><span class="sec">1 of 12 &nbsp;·&nbsp; 1440p · 60 FPS · 88 MB</span><span class="sp"></span><button class="b"><i>&#xE74E;</i></button><button class="b">Compress clip</button><button class="b" style="background:#5865f2;border-color:#7a85ff">Share to Discord</button></header>
+<div id="body"><section id="pane"><div class="rail" id="rail"></div><div class="wrap"><div class="bar"><div><h2 id="ti"></h2><small id="hi"></small></div><span class="sp"></span><button class="b g" title="Undo"><i>&#xE7A7;</i></button><button class="b g" title="Redo"><i>&#xE7A6;</i></button><button class="b g" title="Reset edits"><i>&#xE75C;</i><span class="tx">Reset</span></button><button class="b g" title="Move tools to the other side"><i>&#xE8AB;</i></button><button class="b" id="close"><i style="font-size:12px">&#xE76B;</i>Close</button></div><div id="c"></div></div></section>
+<section id="stage"><div id="vid"></div></section><section id="tl"></section></div></main>
+<footer><span>&#9679;&nbsp; Recording off</span><span>Alt+S saves replay</span><span class="sp"></span><span>60 FPS · Balanced</span></footer></div>
+<script>
+const I=c=>`<i>&#x${c};</i>`,card=(t,b,w)=>`<div class="card ${w?'w':''}">${t?`<h3>${t}</h3>`:''}${b}</div>`,R=(...a)=>`<div class="r">${a.join('')}</div>`,X=h=>`<div class="x">${h}</div>`,
+B=(t,i,c='')=>`<button class="b ${c}">${i?I(i):''}${t}</button>`,S=(v,m=100)=>`<input type="range" max="${m}" value="${v}">`,N=(v,s)=>`<input class="n ${s?'s':''}" value="${v}">`,
+T=(t,on)=>`<button class="tg ${on?'on':''}"><span>${t}</span><s></s></button>`,C=(a,on,s)=>`<div class="ch ${s?'s':''}">${a.map((x,n)=>`<button class="${n==on?'on':''}">${x[1]?I(x[1]):''}${x[0]}</button>`).join('')}</div>`,
+M=(t,i,k,v)=>`<div class="mx" style="--k:${k}">${I(i)}<span>${t}</span>${S(v,200)}<em>${v}%</em><button class="b g" style="padding:0" title="Mute ${t}">${I('E767')}</button></div>`;
+const tools=[
+['Crop','E7A8','Choose a shape or draw your own',card('Shape',C([['Original','E7F4'],['16:9','E7F4'],['9:16','E8EA'],['1:1','E739']],0)+'<div style="height:10px"></div>'+R(X(B('Draw crop on video','E7A8','full')),X(B('Fit whole picture','E740','full'))),1)+card('Zoom into frame',R(X(S(0)),N('100%',1))+'<p>Or hold Ctrl and scroll on the video.</p>')+card('Position',R('X',N('50.0'),'Y',N('50.0'))+B('Centre frame','','full'))+card('Crop handles',R(X(T('Adjust handles on video')),X(`<select class="n"><option>Free crop</select>`))+'<p>Result: 2560 × 1440 px</p>',1)],
+['Trim','E8C6','Keep only the part you want',card('Start',R(X(N('00:00.00')))+B('Set to playhead','E8C6','full'))+card('End',R(X(N('00:20.00')))+B('Set to playhead','E8C6','full'))+card('','<span class="sec">Trimmed length</span> &nbsp;<b>00:20</b>',1)],
+['Zoom','E8A3','Push in on a moment',card('Add a zoom',R(X('<span class="sec">At the playhead, or drag on the Zoom track.</span>'),B('Add zoom','E8A3','p')),1)+card('Amount',R(X(S(40)),'<b>160%</b>'))+card('Focus point',B('Pick on video','E890','full'))+card('Smoothing',R(X(T('Smooth in',1)),X(T('Smooth out',1))),1)],
+['Speed','E916','Slow down or speed up a section',card('Speed',C([['0.25×'],['0.5×'],['1×'],['1.5×'],['2×'],['4×']],1,1),1)+card('Range',R(N('0.00'),'to',N('2.00'))+B('Start at playhead','','full'))+card('Apply',B('Add section','E710','p full')+'<p>Voices keep their natural pitch.</p>')],
+['Filters','E790','Change the look',card('Looks',`<div class="lk">${['Original','Mono','Cinema','Warm','Cool','Vivid','Fade','Night'].map((n,k)=>`<button class="${k==2?'on':''}"><span style="filter:${['none','grayscale(1)','contrast(1.2) saturate(.8)','sepia(.5)','hue-rotate(25deg)','saturate(1.8)','contrast(.7) brightness(1.2)','brightness(.6)'][k]}"></span>${n}</button>`).join('')}</div>`,1)+card('Strength',R(X(S(70)),'<b>70%</b>'))+card('Where',R(X(B('Full clip','','full')),X(B('Remove','','full'))))],
+['Highlights','E734','Mark the moments that matter',card('Add a highlight','<p>Or press Ctrl+Alt+M while you play.</p>'+B('Add at playhead','E710','p full'))+card('Trim around it',R('Before',N('5.0'),'After',N('3.0'))+B('Trim around highlight','E8C6','full'))],
+['Audio','E767','Balance each sound',card('Mixer',M('Whole clip','E767','#f5f6f7',100)+M('Game','E7FC','var(--game)',100)+M('Microphone','E720','var(--mic)',120)+M('Discord','E8BD','var(--discord)',85),1)+card('Voice focus',T('Lower game during speech',1)+R('<span class="sec">Game level</span>',X(S(30)),'<b>30%</b>'))+card('Protection',T('Prevent clipping',1)+B('Export audio only','EDE1','full'))],
+['Sound effects','E8D6','Drop a sound on the clip',card('Library',['Boing','Fart','Pop'].map((n,k)=>`<button class="li ${k==2?'on':''}">${I('E768')}<span class="sp">${n}</span></button>`).join(''))+card('Place',B('Add at playhead','E710','p full')+'<div style="height:10px"></div>'+B('Import audio','E8E5','full')+'<p>WAV, MP3 or M4A.</p>')+card('Selected sound',R('Volume',X('<div style="--k:var(--sound)">'+S(50)+'</div>'),B('Remove','E74D')),1)],
+['Captions','E7F0','Made on your PC',card('Captions',R(X(T('Include captions')),X(T('Speaker labels',1)))+B('Download AI captions…','E896','p full'),1)+card('Transcript','<p style="min-height:90px">Your transcript appears here once captions are made.</p>'+R(X(B('Review…','','full')),X(B('Generate again','','full'))),1)],
+['Export','EDE1','Choose quality and size',card('Preset',C([['Discord','E8BD'],['Original','E7F4'],['Custom','E713']],0),1)+card('Resolution',C([['480p'],['720p'],['1080p'],['1440p']],2,1)+'<p>Source: 1440p · 60 FPS</p>',1)+card('Frame rate',C([['30'],['60']],1,1))+card('Compression',R('Smaller',X(S(60)),'Sharper'))]];
+let cur=6;const q=new URLSearchParams(location.search),app=document.body;
+function draw(){rail.innerHTML=(app.className=='closed'?`<button class="b p open" id="op">Open tools<i style="font-size:12px">&#xE76C;</i></button>`:'')+tools.map((t,n)=>`<button class="t ${n==cur?'on':''} ${n==6?'ed':''}" data-n="${n}">${I(t[1])}<span>${t[0]}</span></button>`).join('');
+ti.textContent=tools[cur][0];hi.textContent=tools[cur][2];c.innerHTML=tools[cur][3]}
+document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;if(t.id=='op')app.className='';else if(t.id=='close')app.className='closed';else if(t.dataset.n){cur=+t.dataset.n;app.className=''}else{if(t.classList.contains('tg'))t.classList.toggle('on');const g=t.closest('.ch,.lk');if(g)[...g.children].forEach(x=>x.classList.toggle('on',x==t));return}draw()});
+const wave=(s,a)=>{let d='';for(let x=0;x<400;x++){const h=a*(.25+.75*Math.abs(Math.sin(x*.07*s)*Math.sin(x*.31+s)))*34;d+=`M${x*3} ${36-h}V${36+h}`}return `<svg viewBox="0 0 1200 72" preserveAspectRatio="none"><path d="${d}" stroke="var(--k)" stroke-width="1.6" opacity=".75"/></svg>`};
+tl.innerHTML=`<div class="chips">${['Zoom','Speed','Filters','Audio','Sound effects'].map((n,k)=>`<button class="b" ${k==3?'style="background:#2c6b5b"':''}>${I(k==3?'E7B3':'ED1A')}${n}</button>`).join('')}</div><div class="lane rul"><div></div><div class="t2">${['00:00','00:04','00:08','00:12','00:16','00:20'].map(x=>`<span>${x}</span>`).join('')}</div></div><div class="lane film" style="--k:#6fa8e8"><div>Video</div><div class="wv"></div></div>`+[['Game','game',1,.9],['Microphone','mic',2.3,.6],['Discord','discord',3.1,.5]].map(a=>`<div class="lane" style="--k:var(--${a[1]})"><div><b>${a[0]}</b>${S(50)}</div><div class="wv">${wave(a[2],a[3])}</div></div>`).join('');
+if(q.has('t'))cur=+q.get('t');if(q.has('closed'))app.className='closed';draw();
+</script></html>

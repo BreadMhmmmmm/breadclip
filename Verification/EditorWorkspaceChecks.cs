@@ -86,14 +86,14 @@ internal static class EditorWorkspaceChecks
         var automatic=workspace.TimelineHeight;Send(grip,"OnKeyDown",new KeyEventArgs(Keys.Up));Require(workspace.ManuallySized&&workspace.TimelineHeight>automatic,"Keyboard timeline resizing failed");
         Send(grip,"OnKeyDown",new KeyEventArgs(Keys.Home));Require(!workspace.ManuallySized,"Keyboard reset failed");
         Require(window.Preview.Crop==crop&&JsonSerializer.Serialize(editor.CurrentEdit)==edits,"Timeline resizing changed framing or edits");
-        window.ToggleInspector();await window.Controls.OfType<UiTransition>().Single().Completion;
+        window.ToggleInspector();await window.InspectorMotion;
         foreach(var c in All(editor).OfType<Button>().Where(c=>c.Visible))
         {
             if(c.Name.StartsWith("EditorTab")||c.Text=="Compress Clip")
             {Require(Math.Abs(c.Left-(editor.ClientSize.Width-c.Right))<=1,"Collapsed control is not centred: "+c.Name+" "+c.Text+" "+c.Bounds+" editor "+editor.ClientSize);Require(c.Parent!.ClientRectangle.Contains(c.Bounds),"Collapsed control clipped by its actual parent");}
         }
         Require(editor.Parent!.ClientSize.Width==PreviewEditor.CollapsedWidth,"Inspector host margins crop the collapsed rail");Capture("collapsed-centred.png");
-        window.ToggleInspector();await window.Controls.OfType<UiTransition>().Single().Completion;
+        window.ToggleInspector();await window.InspectorMotion;
         Require(original.SequenceEqual(SHA256.HashData(File.ReadAllBytes(source.Path))),"Editor interactions changed the source file");
         File.WriteAllLines(Path.Combine(evidence,"tool-motion.txt"),reports);foreach(var report in reports)Console.WriteLine(report);
         Console.WriteLine("PASS all tool-section disclosures/reversal, permanent Video and four non-destructive tags, pointer/keyboard timeline resizing, reset separation, centred collapsed controls, responsive bounds and source preservation");

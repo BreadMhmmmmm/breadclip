@@ -299,7 +299,7 @@ internal sealed class UiTransition : Control
         SnapshotMilliseconds=Stopwatch.GetElapsedTime(captured).TotalMilliseconds;
         if (after is null) { Cancel(); return; }
         if (_kind == NavigationMotion.Sidebar && sidebar?.ClipCards is { Count: > 0 } cards)
-            sidebar = sidebar.Value with { ClipCards = PrepareSidebarCards(after, cards) };
+            sidebar = sidebar.Value with { ClipCards = PrepareSidebarCards(after, cards, sidebar.Value.ClipViewport?.After) };
         _entering = true; _startedAt = Stopwatch.GetTimestamp(); ReadyMilliseconds = Stopwatch.GetElapsedTime(_preparedAt, _startedAt).TotalMilliseconds;
         _watchdog.Start(); var finished = _finished!;
         if (_covered.Count == 0) PauseCoveredPainting(content);
@@ -324,9 +324,10 @@ internal sealed class UiTransition : Control
             graphics.DrawImage(source, new Rectangle(clipped.X - bounds.X, clipped.Y - bounds.Y, clipped.Width, clipped.Height), clipped, GraphicsUnit.Pixel);
         return copy;
     }
-    private static SidebarClipCard[] PrepareSidebarCards(TransitionSurface snapshot, IReadOnlyList<SidebarClipCard> cards)
+    private static SidebarClipCard[] PrepareSidebarCards(TransitionSurface snapshot, IReadOnlyList<SidebarClipCard> cards, Rectangle? gallery)
     {
-        var viewport = new Rectangle(Point.Empty, snapshot.Image.Size);
+        // Cards continue below the gallery. Clearing them there would erase the status bar.
+        var viewport = Rectangle.Intersect(new Rectangle(Point.Empty, snapshot.Image.Size), gallery ?? new Rectangle(Point.Empty, snapshot.Image.Size));
         var prepared = new List<SidebarClipCard>(cards.Count);
         try
         {

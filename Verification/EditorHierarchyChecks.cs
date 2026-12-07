@@ -55,7 +55,7 @@ internal static class EditorHierarchyChecks
                 using var output=File.Create(Path.Combine(evidence,$"collapse-moving-{right}.png"));png.Save(output);motionFrame=true;
             }
             transition.FramePresented += CaptureRail;
-            window.ToggleInspector(); await transition.Completion; transition.FramePresented -= CaptureRail; Require(!window.InspectorExpanded,"Collapse failed."); Save($"rail-{right}.png");
+            window.ToggleInspector(); await window.InspectorMotion; transition.FramePresented -= CaptureRail; Require(!window.InspectorExpanded,"Collapse failed."); Save($"rail-{right}.png");
             window.Controls.Find("EditorTabAudio",true).OfType<Button>().Single().PerformClick(); await transition.Completion;
             Require(window.InspectorExpanded && editor.SelectedSection==2,"Collapsed tab did not reopen correct tool."); await Task.Delay(40);
         }
