@@ -8,7 +8,7 @@ Status: `[x]` done with evidence, `[~]` partly done, `[ ]` not started, `[!]` bl
 - [x] Isolated UI scanner (`audit/tools/UiAudit`)
 - [x] P1 and log/thumbnail fixes (`41ede35`)
 - [x] First layout, icon and wording fixes (BC-004 to BC-015)
-- [ ] Editing pane concepts: 3 concepts, each in 4 states. **User must choose before implementation**
+- [x] Editing pane concepts rendered and compared. **Waiting for the user to choose; do not implement before then**
 - [ ] Settings concepts (3)
 - [ ] Customisation concepts (3)
 - [ ] Functional inventory: every control, keyboard path, restart persistence
