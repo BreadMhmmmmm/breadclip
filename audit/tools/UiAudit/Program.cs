@@ -218,7 +218,7 @@ internal static class Program
                 await CaptureAndAuditPageAsync("clips", w, h, theme, clipsNav);
 
                 await CaptureAndAuditPageAsync("settings", w, h, theme, settingsNav);
-                for (var i = 0; i < 4; i++)
+                for (var i = 0; i < 6; i++)
                 {
                     var index = i;
                     await CaptureAndAuditPageAsync("customisation_" + index, w, h, theme, index == 0 ? customNav : null, async () => await (Task)showCustomSec.Invoke(customPageField.GetValue(window)!, [index])!);

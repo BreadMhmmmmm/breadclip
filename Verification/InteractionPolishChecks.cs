@@ -144,7 +144,7 @@ internal static class InteractionPolishChecks
             }
             await Page("Customisation");
             var custom=(CustomisationPage)window.Controls.Find("CustomisationPage",true).Single();
-            foreach(var section in new[]{1,2,3,0}) { await custom.ShowSectionAsync(section);if(custom.SelectedSection!=section)throw new InvalidDataException("Customisation tab did not settle."); }
+            foreach(var section in new[]{1,2,3,4,5,0}) { await custom.ShowSectionAsync(section);if(custom.SelectedSection!=section)throw new InvalidDataException("Customisation tab did not settle."); }
             await Page("Home");
             foreach(var name in new[]{"Home","Clips","Settings"})
             {

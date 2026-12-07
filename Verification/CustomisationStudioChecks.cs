@@ -176,23 +176,23 @@ internal static class CustomisationStudioChecks
         var navigation = (NavigationSidebar)studio.Controls.Find("CustomisationSections", true).Single();
         var starting = navigation.IndicatorBounds;
         var changing = studio.ShowSectionAsync(1); await Task.Delay(140);
-        if(UiMotion.Enabled) Require(navigation.IndicatorBounds.X > starting.X && navigation.IndicatorBounds.X < navigation.Controls[1].Right,$"Customisation selection did not slide toward its next tab. Before {starting}, after {navigation.IndicatorBounds}, target {navigation.Controls[1].Bounds}, visible {navigation.Visible}.");
+        if(UiMotion.Enabled) Require(navigation.IndicatorBounds.Y > starting.Y && navigation.IndicatorBounds.Y < navigation.Controls[1].Bottom,$"Customisation selection did not slide toward its next tab. Before {starting}, after {navigation.IndicatorBounds}, target {navigation.Controls[1].Bounds}, visible {navigation.Visible}.");
         await changing; await studio.ShowSectionAsync(0);
         var sidebar=(NavigationSidebar)window.Controls.Find("Sidebar",true).Single();
         var customisationButton = sidebar.Controls.OfType<Button>().Single(button => button.Text == "Customisation");
         if(UiMotion.Enabled)Require(sidebar.IsDestination(customisationButton),"The Customisation page is not selected in the main sidebar.");
-        for (var index = 0; index < 4; index++)
+        for (var index = 0; index < 6; index++)
         {
             await studio.ShowSectionAsync(index); Require(studio.SelectedSection == index, "Studio section did not change.");
             if (index == 0)
             {
-                Require(picker.Parent!.Parent!.Height < picker.Height + 180 * picker.DeviceDpi / 96, "Preset section retains an empty row after responsive measurement.");
+                Require(picker.Parent!.Height < picker.Height + 60 * picker.DeviceDpi / 96, "Preset section retains an empty row after responsive measurement.");
             }
             using var image = new System.Drawing.Bitmap(window.Width, window.Height); window.DrawToBitmap(image, new System.Drawing.Rectangle(System.Drawing.Point.Empty, image.Size)); image.Save(Path.Combine(evidence, "section-" + index + ".png"));
         }
-        await studio.ShowSectionAsync(2);
+        await studio.ShowSectionAsync(3);
         var diagram = (HomeLayoutDiagram)studio.Controls.Find("HomeLayoutDiagram", true).Single();
-        Require(diagram.Height >= 300, "Home diagram was collapsed by layout.");
+        Require(diagram.Height >= 220, "Home diagram was collapsed by layout.");
         var boxes = (Dictionary<HomeWidget, System.Drawing.RectangleF>)typeof(HomeLayoutDiagram).GetField("_drawn", flags)!.GetValue(diagram)!;
         var source = boxes[HomeWidget.System]; var target = boxes[HomeWidget.Clips];
         System.Drawing.Point Centre(System.Drawing.RectangleF box) => new((int)(box.X + box.Width / 2), (int)(box.Y + box.Height / 2));

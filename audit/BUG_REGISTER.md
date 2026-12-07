@@ -29,6 +29,9 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-026 | P4 | "Excluded games" used a plain native text box and a captions icon | Same frame as other inputs | Never styled | `RecorderWindow.Settings`, `SettingsBoard` | Screenshots before/after |
 | BC-030 | P2 | With several screens selected, Apply stayed disabled after Settings reloaded | Works | Apply required a single selected display | `RecorderWindow` | From code reading; old failure not reproduced |
 | BC-031 | P2 | New Settings page repainted endlessly, freezing the UI scan whenever the app was in front (audit branch only, never released; `0e94306` is clean) | 1 paint per idle second instead of 21 | Text and number boxes drew on their window after `WM_PAINT` had ended, which marks a composited page dirty again | `NativeControlSurface`, `ModernNumberBox` | `settings-board` idle check fails on the old code; foreground scan completes |
+| BC-032 | P3 | Choosing a club pet tried to save an invalid in-app mascot and still said "Saved" | Desktop pet changes, mascot kept | Pet and mascot saved as one value | `CustomisationPage.Studio` | Old fault from code reading; new behaviour in `customisation-board` |
+| BC-033 | P3 | "Move later" could not reach the last Home place | Reaches it | Off-by-one insert | `CustomisationPage.Studio` | Old fault from code reading; new behaviour in `customisation-board` |
+| BC-034 | P3 | Customisation sliders wrote settings to disk on every step; full reset had no undo | One save after the drag; Undo | Saved per change event | `CustomisationPage.Studio` | Old fault from code reading; new behaviour in `customisation-board` |
 
 ## Open
 
@@ -42,4 +45,5 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-022 | P3 | First window takes 10-15 s in the scanner | Not measured in a packaged build; may be harness-only |
 | BC-023 | P3 | `SidebarMotionChecks` timeout/settle failure | Already in HANDOFF |
 | BC-024 | P2 | 240 FPS delivers about 150-175 | Already in HANDOFF |
+| BC-036 | P3 | `customisation-polish` stops at "Welcome splash did not hand off once and close" | Splash code unchanged since `224da10`; the check never reached this line before. Cause not investigated |
 | BC-025 | P2 | 5,000-clip library is slow | Already in HANDOFF |

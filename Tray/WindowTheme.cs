@@ -173,7 +173,7 @@ internal static partial class WindowTheme
 
             for (var parent = control.Parent; parent is not null; parent = parent.Parent)
 
-                if (parent is LatestClipView { DeckSurface: true } or EditorToolGroup or RecordingDurationDial or RecordingChoiceSlider or RecordingDisplayTile or RecordingQualityTile or RecordingField { StackGameOnly: true } or RecordingToolbar or FormSection or InsetBehaviourCard or MascotSpotlightCard or IndicatorPlacementCard or PreviewEditor or DashboardUtilityBand or NavigationSidebar || parent is AudioDevicesCard card && (!card.Compact || card.Parent is not DashboardUtilityBand)) { owner = parent; break; }
+                if (parent is LatestClipView { DeckSurface: true } or EditorToolGroup or RecordingDurationDial or RecordingChoiceSlider or RecordingDisplayTile or RecordingQualityTile or RecordingField { StackGameOnly: true } or RecordingToolbar or FormSection or PreviewEditor or DashboardUtilityBand or NavigationSidebar || parent is AudioDevicesCard card && (!card.Compact || card.Parent is not DashboardUtilityBand)) { owner = parent; break; }
 
         if (owner is FormSection { DrawSurface: false } flatSection)
 
@@ -183,12 +183,6 @@ internal static partial class WindowTheme
 
             return;
 
-        }
-
-        if (owner is InsetBehaviourCard or MascotSpotlightCard or IndicatorPlacementCard)
-        {
-            ClearCanvas(graphics, WindowTheme.Surface);
-            return;
         }
 
         if (owner is null || owner.Width < 2 || owner.Height < 2) return;
@@ -1370,11 +1364,12 @@ internal sealed class RoundedButton : Button
 
             }
 
-            var iconW = isMainSidebar ? UiScale.Px(28, 20) : 28;
+            var scaledIcon = isMainSidebar || Parent?.Name == "CustomisationSections";
+            var iconW = scaledIcon ? UiScale.Px(28, 20) : 28;
 
-            var iconPad = isMainSidebar ? UiScale.Px(10, 7) : 10;
+            var iconPad = scaledIcon ? UiScale.Px(10, 7) : 10;
 
-            var iconGap = isMainSidebar ? UiScale.Px(10, 5) : 10;
+            var iconGap = scaledIcon ? UiScale.Px(10, 5) : 10;
 
             var iconX = isMainSidebar ? (UiScale.SidebarCollapsedWidth - iconW) / 2 - Left
                 : CompactNavigation || _iconOnly ? (Width - iconW) / 2 : iconPad;

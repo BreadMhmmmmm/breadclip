@@ -47,9 +47,9 @@ internal static class SettingsGameChecks
         }
         await Route("Customisation");
         var custom=(CustomisationPage)window.Controls.Find("CustomisationPage",true).Single();
-        for(var i=0;i<4;i++){await custom.ShowSectionAsync(i);Require(custom.SelectedSection==i,"Customisation failed to navigate");Save($"customisation-{i}.png");}
+        for(var i=0;i<6;i++){await custom.ShowSectionAsync(i);Require(custom.SelectedSection==i,"Customisation failed to navigate");Save($"customisation-{i}.png");}
         var navigation=(NavigationSidebar)custom.Controls.Find("CustomisationSections",true).Single();
-        Require(navigation.Controls.OfType<RoundedButton>().All(b=>b.Glyph is not null&&b.StackedIcon),"Customisation category icons missing");
+        Require(navigation.Controls.OfType<RoundedButton>().All(b=>b.Glyph is not null),"Customisation category icons missing");
         var appearance=context.Appearance;context.SetAppearance(appearance with{Theme=AppTheme.Light});
         await Route("Settings");Save("settings-light.png");
         await Route("Customisation");await custom.ShowSectionAsync(0);Save("customisation-light.png");context.SetAppearance(appearance);

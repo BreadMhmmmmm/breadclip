@@ -58,7 +58,7 @@ internal sealed class NavigationSidebar : GlassPanel
             else _selected?.Invalidate(new Rectangle(0, 0, Math.Min(_selected.Width, UiScale.Px(42, 30)), _selected.Height));
         };
     }
-    private bool CanAnimate => UiFrameClock.Foreground && !IsDisposed && !Disposing && (Name=="EditorToolTabs"&&_selected is not null||_selected is RoundedButton { Glyph: "\uE80F" or "\uE8A5" or "\uE713" or "\uE790" }) &&
+    private bool CanAnimate => UiFrameClock.Foreground && Name != "CustomisationSections" && !IsDisposed && !Disposing && (Name=="EditorToolTabs"&&_selected is not null||_selected is RoundedButton { Glyph: "\uE80F" or "\uE8A5" or "\uE713" or "\uE790" }) &&
         Visible && IsHandleCreated && _owner is { Visible: true, WindowState: not FormWindowState.Minimized } && UiMotion.Enabled;
     private void RefreshIconAnimation()
     {
@@ -69,7 +69,7 @@ internal sealed class NavigationSidebar : GlassPanel
     }
     private void OwnerMoved(object? sender,EventArgs e)
     {
-        if(_horizontal||_owner is null)return;
+        if(_horizontal||_owner is null||Name=="CustomisationSections")return;
         // LocationChanged runs inside Windows' move loop; queue one normal
         // buffered repaint so window dragging cannot synchronously block it.
         _drift=Math.Sin((_owner.Left*.7+_owner.Top*.5)/180d);
@@ -285,7 +285,7 @@ internal sealed class NavigationSidebar : GlassPanel
             }
             return;
         }
-        if(_horizontal){using var flat=new SolidBrush(WindowTheme.Background);g.FillRectangle(flat,bounds);return;}
+        if(_horizontal||Name=="CustomisationSections"){using var flat=new SolidBrush(WindowTheme.Background);g.FillRectangle(flat,bounds);return;}
         var palette=HashCode.Combine(WindowTheme.Shell,WindowTheme.Accent,WindowTheme.AccentHover,WindowTheme.Background);
         var key=(bounds.Size,palette,_drift);
         if(_sidebarSurface is null||_sidebarSurfaceKey!=key)

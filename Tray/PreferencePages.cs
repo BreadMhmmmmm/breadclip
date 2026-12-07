@@ -1,75 +1,46 @@
 namespace InstantReplay.Tray;
 
-// Shared category navigation for Settings and Customisation; each page retains
-// its own scroll position, controls, focus and validation messages.
+// Categories on the left, the chosen one in the middle, and a panel that stays put
+// beside it, or above it when the page is narrow. Each category keeps its own scroll
+// position, controls and focus.
 internal sealed class PreferencePages : GlassPanel
 {
-    private readonly NavigationSidebar _navigation = new(horizontal: true) { Dock = DockStyle.Top, Height = 78 };
-    private readonly GlassPanel _content = new() { Dock = DockStyle.Fill };
-    private readonly List<SmoothPanel> _pages = [];
+    private readonly NavigationSidebar _navigation = new();
+    private readonly GlassPanel _content = new();
+    private readonly Control _aside, _foot;
+    private readonly List<PreferenceViewport> _pages = [];
     private readonly List<RoundedButton> _tabs = [];
     private readonly UiTransition _motion = new();
     private int _selected, _requested;
+    private bool _arranging;
     internal int Selected => _selected;
+    internal bool AsideAbove { get; private set; }
     internal Task Transition => _motion.Completion;
     internal event Action<int>? SelectionChanged;
     internal void ResetPalette() => _motion.ResetPalette();
     internal void ApplyUiScale()
     {
-        _navigation.Height = UiScale.Px(78, 58);
-        var tabFont = UiScale.Font(9.5f, minPt: 7.5f);
-        foreach (var tab in _tabs)
-        {
-            tab.Font = tabFont;
-            tab.Invalidate();
-        }
-        var topPadding = UiScale.Px(14, 8);
-        foreach (var page in _pages)
-        {
-            page.Padding = new Padding(0, topPadding, 0, 0);
-            if (page is PreferenceViewport viewport) viewport.ApplyUiScale();
-            else ScaleNestedViewports(page);
-        }
-        _navigation.PerformLayout();
-        _content.PerformLayout();
+        foreach (var tab in _tabs) tab.Font = UiScale.Font(10f, minPt: 7.75f);
+        _foot.Font = UiScale.Font(10f, minPt: 7.75f);
+        foreach (var page in _pages) page.ApplyUiScale();
         PerformLayout();
     }
-    private static void ScaleNestedViewports(Control root)
+    internal PreferencePages(string name, Control aside, Control foot)
     {
-        foreach (Control child in root.Controls)
-        {
-            if (child is PreferenceViewport nested) nested.ApplyUiScale();
-            else if (child.HasChildren) ScaleNestedViewports(child);
-        }
+        Name = name; Dock = DockStyle.Fill; _navigation.Name = name + "Sections"; _navigation.AccessibleName = name + " categories"; _aside = aside; _foot = foot;
+        _navigation.TabIndex = 0; _content.TabIndex = 1; _aside.TabIndex = 2; _foot.TabIndex = 3;
+        Controls.AddRange([_navigation, _content, _aside, _foot, _motion]); _motion.BringToFront();
     }
-    internal PreferencePages(string name)
-    {
-        Name = name; Dock = DockStyle.Fill; _navigation.Name = name + "Sections";
-        Controls.Add(_content); Controls.Add(_navigation); Controls.Add(_motion); _motion.BringToFront();
-    }
-    internal SmoothPanel AddPage(string title, string glyph, params Control[] sections)
+    internal PreferenceViewport AddPage(string title, string glyph, params Control[] sections)
     {
         var index = _pages.Count;
-        var page = new PreferenceViewport(useScrollFrame: Name == "Customisation") { Name = Name + "Page" + index, Dock = DockStyle.Fill, Visible = index == 0, Padding = new(0, 14, 0, 0) };
-        page.SetSections(sections);page.ScrollStarting += () => { if (_motion.CoversNativeVideo) _motion.Cancel(); };
-        RegisterPageTab(index, title, glyph, page);
-        return page;
-    }
-    internal SmoothPanel AddCustomPage(string title, string glyph, Control content)
-    {
-        var index = _pages.Count;
-        var page = new SmoothPanel { Name = Name + "Page" + index, Dock = DockStyle.Fill, Visible = index == 0, Padding = new(0, 14, 0, 0) };
-        content.Dock = DockStyle.Fill;
-        page.Controls.Add(content);
-        RegisterPageTab(index, title, glyph, page);
-        return page;
-    }
-    private void RegisterPageTab(int index, string title, string glyph, SmoothPanel page)
-    {
-        var tab = new RoundedButton(title) { Name = Name + "Section" + index, AutoSize = false, MinimumSize = Size.Empty, NavigationStyle = true, StackedIcon = true }.WithIcon(glyph);
+        var page = new PreferenceViewport(useScrollFrame: true) { Name = Name + "Page" + index, Dock = DockStyle.Fill, Visible = index == 0 };
+        page.SetSections(sections); page.ScrollStarting += () => { if (_motion.CoversNativeVideo) _motion.Cancel(); };
+        var tab = new RoundedButton(title) { Name = Name + "Section" + index, AutoSize = false, MinimumSize = Size.Empty, NavigationStyle = true, AccessibleRole = AccessibleRole.PageTab }.WithIcon(glyph);
         tab.Click += async (_, _) => await ShowAsync(index);
         _pages.Add(page); _tabs.Add(tab); _content.Controls.Add(page); _navigation.Controls.Add(tab);
         if (index == 0) { tab.Emphasized = true; _navigation.Select(tab); }
+        return page;
     }
     internal async Task ShowAsync(int index)
     {
@@ -82,6 +53,34 @@ internal sealed class PreferencePages : GlassPanel
         for (var i = 0; i < _pages.Count; i++) _pages[i].Visible = i == index;
         _pages[index].BringToFront(); _content.PerformLayout();
         await _motion.RevealAsync(_content, version);
+    }
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        if (_arranging || _foot is null || Width < 1 || Height < 1) return;
+        _arranging = true;
+        try
+        {
+            var gap = UiScale.Px(24, 14); var list = UiScale.Px(216, 152); var item = UiScale.Px(44, 34); var space = UiScale.Px(4, 2);
+            var foot = UiScale.Px(40, 32); var bottom = UiScale.Px(20, 10);
+            _foot.SetBounds(0, Math.Max(0, Height - foot - bottom), list, foot);
+            _navigation.SetBounds(0, 0, list, Math.Max(1, _foot.Top - space));
+            for (var i = 0; i < _tabs.Count; i++) _tabs[i].SetBounds(0, i * (item + space), list, item);
+            _navigation.SettleLayout();
+            var left = list + gap; var room = Math.Max(1, Width - left);
+            AsideAbove = room < UiScale.Px(700, 560) || room < Height;
+            if (AsideAbove)
+            {
+                var top = Math.Clamp(Height / 4, UiScale.Px(150, 120), UiScale.Px(260, 220));
+                _aside.SetBounds(left, 0, room, top); _content.SetBounds(left, top + gap / 2, room, Math.Max(1, Height - top - gap / 2));
+            }
+            else
+            {
+                var rows = Math.Min(UiScale.Px(1060, 720), (int)(room * .6)); var aside = Math.Min(UiScale.Px(900, 640), room - rows - gap);
+                _content.SetBounds(left, 0, rows, Height); _aside.SetBounds(left + rows + gap, 0, aside, Math.Max(1, Height - bottom));
+            }
+        }
+        finally { _arranging = false; }
+        base.OnLayout(e);
     }
     protected override void OnVisibleChanged(EventArgs e) { if (!Visible) _motion.Cancel(); base.OnVisibleChanged(e); }
     protected override void Dispose(bool disposing) { if (disposing) _motion.Dispose(); base.Dispose(disposing); }

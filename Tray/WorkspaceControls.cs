@@ -137,14 +137,6 @@ internal sealed class FormSection : GlassPanel
         if (control is ThemePresetPicker picker) { picker.ApplyUiScale(); return; }
         if (control is UpdateStatusCard) { control.Font = bodyFont; return; }
         if (control is SettingRow settingRow) { settingRow.ApplyUiScale(bodyFont); return; }
-        if (control is HomeLayoutDiagram diagram) { diagram.Font = bodyFont; diagram.Invalidate(); return; }
-        if (control is IndicatorPlacement placement)
-        {
-            placement.Font = bodyFont;
-            placement.Height = UiScale.Px(240, 175);
-            placement.Invalidate();
-            return;
-        }
         if (control is FlowLayoutPanel or TableLayoutPanel)
         {
             if (control is TableLayoutPanel { ColumnCount: 2, ColumnStyles.Count: 2 } displayRow && string.IsNullOrEmpty(displayRow.Name))
@@ -162,19 +154,6 @@ internal sealed class FormSection : GlassPanel
         {
             control.Font = control.Font.Bold ? boldBodyFont : bodyFont;
             if (control is ModernComboBox combo) combo.PerformLayout();
-            if (control is Button btn && !btn.AutoSize)
-            {
-                // Preserve explicit button aspect ratios for custom-drawn indicator/sound tiles while scaling fixed dimensions cleanly.
-                if (btn is IndicatorPresetButton)
-                    btn.Size = new Size(UiScale.Px(180, 132), UiScale.Px(86, 64));
-                else if (btn is IndicatorColourButton)
-                    btn.Size = new Size(UiScale.Px(160, 118), UiScale.Px(76, 56));
-                else if (btn.Name.StartsWith("PreviewCue", StringComparison.Ordinal))
-                    btn.Size = new Size(UiScale.Px(180, 132), UiScale.Px(52, 38));
-                else if (btn.Name == "LaunchPreviewToastRise")
-                    btn.Size = new Size(UiScale.Px(180, 132), UiScale.Px(48, 36));
-                btn.Invalidate();
-            }
         }
     }
     private void Watch(Control control)

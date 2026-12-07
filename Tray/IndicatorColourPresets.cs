@@ -60,7 +60,7 @@ internal sealed class IndicatorColourButton(IndicatorColourPreset preset) : Indi
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new RectangleF(1, 1, Width - 3, Height - 3);
         using var card = WindowTheme.Round(rect, 10);
-        var bg = _selected ? WindowTheme.Blend(WindowTheme.Raised, WindowTheme.Accent, 0.14) : (_hovered ? WindowTheme.Blend(WindowTheme.Raised, WindowTheme.Accent, 0.06) : WindowTheme.Surface);
+        var bg = _hovered ? WindowTheme.HoverSurface : WindowTheme.Surface;
         using var fill = new SolidBrush(bg);
         using var edge = new Pen(_selected || Focused ? WindowTheme.AccentSelected : (_hovered ? WindowTheme.BorderHover : WindowTheme.Border), _selected ? 2f : 1f);
         g.FillPath(fill, card);

@@ -292,6 +292,7 @@ internal static class AppIcons
                 case '\uE75C': Line(4,13,14,3,22,11,12,21,8,21,4,17,4,13);Line(9,8,17,16);Line(12,21,22,21);break;
                 case '\uE740': case '\uE73F': case '\uE95B': Line(4,9,4,3,10,3); Line(14,3,20,3,20,9); Line(20,15,20,21,14,21); Line(10,21,4,21,4,15); break;
                 case '\uE1D6': case '\uE720': case '\uE7F3': Rect(9,3,6,12,3); g.DrawArc(pen,6,7,12,12,0,180); Line(12,19,12,22,8,22,16,22); break;
+                case '\uE76E': Circle(3,3,18); Line(9,9.5f,9,10.5f); Line(15,9.5f,15,10.5f); g.DrawArc(pen,8,9,8,8,25,130); break;
                 case '\uE767': Line(3,9,7,9,13,4,13,20,7,15,3,15,3,9); g.DrawArc(pen,12,7,7,10,-70,140); break;
                 case '\uE74F': Line(3,9,7,9,13,4,13,20,7,15,3,15,3,9); Line(17,9,22,15); Line(22,9,17,15); break;
                 case '\uE968': Rect(3,5,18,15); Circle(17,15,1); Line(5,13,19,13); break;
@@ -309,7 +310,7 @@ internal static class AppIcons
         finally { g.Restore(state); }
         return true;
     }
-    private static bool Known(char c) => "\uE711\uE72E\uE765\uE7A6\uE75C\uE70D\uE70E\uE946\uE81D\uE71C\uE890\uE891\uE71E\uE8A3\uE7A8\uE734\uE8F2\uE790\uE80F\uE8A5\uE713\uE897\uE7F4\uE7FC\uE9E9\uE917\uE74E\uE714\uE768\uE769\uE72B\uE76B\uE72A\uE76C\uE712\uE8B7\uE72C\uE8A7\uE8A0\uE72D\uE720\uE8C6\uE70F\uE74D\uE7A7\uE95B\uE1D6\uE7F3\uE767\uE74F\uE968\uEBD4\uE9D2\uEC4A\uE9D9\uE73E\uE740\uE73F".Contains(c);
+    private static bool Known(char c) => "\uE76E\uE711\uE72E\uE765\uE7A6\uE75C\uE70D\uE70E\uE946\uE81D\uE71C\uE890\uE891\uE71E\uE8A3\uE7A8\uE734\uE8F2\uE790\uE80F\uE8A5\uE713\uE897\uE7F4\uE7FC\uE9E9\uE917\uE74E\uE714\uE768\uE769\uE72B\uE76B\uE72A\uE76C\uE712\uE8B7\uE72C\uE8A7\uE8A0\uE72D\uE720\uE8C6\uE70F\uE74D\uE7A7\uE95B\uE1D6\uE7F3\uE767\uE74F\uE968\uEBD4\uE9D2\uEC4A\uE9D9\uE73E\uE740\uE73F".Contains(c);
 }
 
 

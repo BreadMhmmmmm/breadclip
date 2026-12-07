@@ -19,7 +19,7 @@ internal sealed class SettingRow : GlassPanel
         AccessibleRole = AccessibleRole.Grouping; Margin = Padding.Empty; TabStop = false;
         if (input is null) return;
         input.Dock = DockStyle.None; input.Anchor = AnchorStyles.Top | AnchorStyles.Left; input.Margin = Padding.Empty;
-        if (string.IsNullOrEmpty(input.AccessibleName) && input is not (Button or FlowLayoutPanel)) input.AccessibleName = title;
+        if (string.IsNullOrEmpty(input.AccessibleName) && (input is ColourButton || input is not (Button or FlowLayoutPanel))) input.AccessibleName = title;
         if (input is CheckBox) { input.AccessibleDescription = description; Cursor = Cursors.Hand; }
         Controls.Add(input);
         foreach (var child in input is FlowLayoutPanel ? input.Controls.Cast<Control>().ToArray() : [input])
@@ -44,13 +44,14 @@ internal sealed class SettingRow : GlassPanel
     {
         if (_arranging || IsDisposed) return;
         for (var parent = Parent; parent is not null; parent = parent.Parent)
-            if (parent is FormSection section) { section.Remeasure(); return; }
+            if (parent is FormSection section) { section.Remeasure(); PerformLayout(); return; } // the input can change width while the row keeps its size
     }
     internal void ApplyUiScale(Font body)
     {
         _titleFont = UiScale.Font(10f, FontStyle.Bold, minPt: 7.75f); _textFont = UiScale.Font(9f, minPt: 7.25f);
         if (_input is NavigationSidebar or FlowLayoutPanel or TableLayoutPanel)
             foreach (Control child in _input.Controls) child.Font = body;
+        else if (_input is ThemePresetPicker themes) themes.ApplyUiScale();
         else if (_input is not null) _input.Font = body;
         Invalidate();
     }
@@ -146,7 +147,7 @@ internal sealed class ComboSegments
         {
             buttons[i].Enabled = _source.Enabled; buttons[i].Emphasized = i == index; buttons[i].AccessibleDescription = i == index ? "Selected" : "";
         }
-        if (index >= 0 && index < buttons.Length) Bar.Select(buttons[index]);
+        if (index >= 0 && index < buttons.Length) Bar.Select(buttons[index]); else Bar.ClearSelection();
     }
 }
 

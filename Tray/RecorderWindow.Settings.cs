@@ -105,7 +105,7 @@ internal sealed partial class RecorderWindow
         UpdateSettingsPending();
     }
 
-    private static ModernCheckBox SettingToggle(string name, bool value) => new() { Name = name, ToggleStyle = true, AutoSize = false, Checked = value };
+    internal static ModernCheckBox SettingToggle(string name, bool value) => new() { Name = name, ToggleStyle = true, AutoSize = false, Checked = value };
 
     private FormSection BuildCaptureSettings()
     {
@@ -169,9 +169,9 @@ internal sealed partial class RecorderWindow
         row.Remeasure();
     }
 
-    private static Control AudioLevel(NumericUpDown number)
+    internal static Control AudioLevel(NumericUpDown number, string unit = "%")
     {
-        var slider = new ModernSlider { Minimum = 0, Maximum = 400, Value = (int)number.Value, AccessibleName = number.AccessibleName, MinimumSize = new(60, 0), Anchor = AnchorStyles.Left | AnchorStyles.Right, Enabled = number.Enabled };
+        var slider = new ModernSlider { Minimum = (int)number.Minimum, Maximum = (int)number.Maximum, Value = (int)number.Value, AccessibleName = number.AccessibleName, MinimumSize = new(60, 0), Anchor = AnchorStyles.Left | AnchorStyles.Right, Enabled = number.Enabled };
         var syncing = false;
         slider.ValueChanged += (_, _) => { if (!syncing) number.Value = slider.Value; };
         number.EnabledChanged += (_, _) => slider.Enabled = number.Enabled;
@@ -181,7 +181,7 @@ internal sealed partial class RecorderWindow
         row.ColumnStyles.Add(new(SizeType.Percent, 100)); row.ColumnStyles.Add(new(SizeType.AutoSize)); row.ColumnStyles.Add(new(SizeType.AutoSize)); row.RowStyles.Add(new(SizeType.AutoSize));
         number.Anchor = AnchorStyles.None; number.Width = 84;
         row.Controls.Add(slider, 0, 0); row.Controls.Add(number, 1, 0);
-        row.Controls.Add(new GlassLabel { Text = "%", AutoSize = true, Anchor = AnchorStyles.None, Margin = new(4, 0, 0, 0) }, 2, 0);
+        row.Controls.Add(new GlassLabel { Text = unit, AutoSize = true, Anchor = AnchorStyles.None, Margin = new(4, 0, 0, 0) }, 2, 0);
         return row;
     }
 

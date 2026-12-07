@@ -13,7 +13,7 @@ Status: `[x]` done with evidence, `[~]` partly done, `[ ]` not started, `[!]` bl
 - [x] Customisation concepts (3) rendered and compared. **User chose A (categories with fixed preview), 2026-12-07**
 - [x] Build editing pane B: `editor-rail` check 7/7, suite 98/98, scan of 164 page states clean except 6 small Home/Clips targets. Dark and Light only
 - [x] Build Settings B: `settings-board` check 5/5, suite clean, foreground scan of 134 page states clean except 6 small Home/Clips targets. Dark and Light only. Discord "Connect" not tried with a live recording
-- [ ] Build Customisation A
+- [x] Build Customisation A: `customisation-board` check 10/10, suite clean, foreground scan of 154 page states with no overflow or overlap. The scan found 5 unnamed colour buttons (50 results); fixed and covered by the check, scan not repeated. 6 small Home/Clips targets remain. Dark and Light only. Older checks: `scroll-splash` and `interaction-polish` fail as before, `customisation` times out as before, `customisation-polish` now passes its Customisation part and stops at the welcome splash (BC-036)
 - [ ] Functional inventory: every control, keyboard path, restart persistence
 - [~] Performance: one 30 s live sample only. Packaged start-up, idle, recording, long-run memory and frame times outstanding
 - [ ] Motion: rapid and interrupted use, reduced motion, token/document mismatch (BC-018)

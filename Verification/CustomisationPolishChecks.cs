@@ -38,7 +38,7 @@ internal static class CustomisationPolishChecks
         foreach(var theme in new[]{AppTheme.Dark,AppTheme.Light})
         {
             context.SetAppearance(original with{Theme=theme});window.Size=new(1060,900);
-            foreach(var section in new[]{1,3,0})
+            foreach(var section in new[]{1,4,0})
             {
                 var change=custom.ShowSectionAsync(section);await Task.Delay(60);
                 var viewport=(SmoothPanel)custom.Controls.Find("CustomisationPage"+section,true).Single();
@@ -68,7 +68,7 @@ internal static class CustomisationPolishChecks
         foreach(var i in new[]{2,3,4,1})
         {custom.Controls.Find("IndicatorStyle"+i,true).OfType<Button>().Single().PerformClick();Require(IndicatorStylePreset.All[i].Matches(context.Appearance),"Style selection did not reach live preferences");}
         await Save("indicator-presets.png");
-        await custom.ShowSectionAsync(3);context.SetAppearance(context.Appearance with{SaveSoundVolume=0});
+        await custom.ShowSectionAsync(4);context.SetAppearance(context.Appearance with{SaveSoundVolume=0});
         foreach(var cue in new[]{SaveCue.Coin,SaveCue.LevelUp,SaveCue.Achievement,SaveCue.Digital,SaveCue.Click,SaveCue.Victory})
         {custom.Controls.Find("PreviewCue"+cue,true).OfType<Button>().Single().PerformClick();Require(context.Appearance.SaveSoundCue==cue,"Sound tile did not select its preview");}
         context.StopConfirmationSound();context.SetAppearance(context.Appearance with{SaveSoundVolume=400});await Save("sound-presets.png");

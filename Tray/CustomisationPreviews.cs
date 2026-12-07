@@ -52,9 +52,9 @@ internal sealed class ThemePresetPicker : GlassPanel
     }
     internal void Set(AppearancePreferences value) { foreach (var tile in _tiles) tile.SetSelected(tile.Preset.Matches(value)); }
     internal void SetMascot(string? mascot) { foreach (var tile in _tiles) tile.SetSelected(tile.Preset.Name == mascot); }
-    private int Columns(int width) => _mascots ? Math.Clamp(width / UiScale.Px(116, 86), 2, 8) : _compact ? Math.Clamp(width / UiScale.Px(100, 76), 2, 4) : width >= UiScale.Px(880, 640) ? 4 : 2;
+    private int Columns(int width) => _mascots ? Math.Clamp(width / UiScale.Px(116, 86), 2, 8) : _compact ? Math.Clamp(width / UiScale.Px(100, 76), 2, 4) : Math.Clamp(width / UiScale.Px(160, 116), 2, 6);
 
-    private int TileHeight => UiScale.Px(_mascots ? 92 : _compact ? 50 : 132, _mascots ? 68 : _compact ? 38 : 96);
+    private int TileHeight => UiScale.Px(_mascots ? 92 : _compact ? 50 : 104, _mascots ? 68 : _compact ? 38 : 80);
     private int TileGap => UiScale.Px(_compact ? 8 : 12, _compact ? 5 : 8);
     private int HeadingHeight => UiScale.Px(_compact ? 18 : 22, _compact ? 14 : 16);
     private int HeadingGap => UiScale.Px(_compact ? 2 : 3, 2);
@@ -151,7 +151,6 @@ internal sealed class ThemePresetPicker : GlassPanel
         {
             WindowTheme.PaintCanvas(g, this, BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
             var labelFont = UiScale.Font(10f, minPt: 7.5f);
-            var detailFont = UiScale.Font(9.5f, minPt: 7f);
             var bounds = new Rectangle(1, 1, Width - 3, Height - 3); using var shape = WindowTheme.Round(bounds, UiScale.Radius(10));
             using var fill = new SolidBrush(WindowTheme.Surface); using var edge = new Pen(hue, _selected ? 2 : 1);
             g.FillPath(fill, shape); g.DrawPath(edge, shape);
@@ -185,7 +184,6 @@ internal sealed class ThemePresetPicker : GlassPanel
                 var check = UiScale.Px(13, 10);
                 AppIcons.Draw(g, "\uE73E", new Rectangle(Width - UiScale.Px(23, 17), nameBounds.Top + (nameBounds.Height - check) / 2, check, check), WindowTheme.Accent);
             }
-            if (!_compact) WindowTheme.DrawText(g, Preset.Detail, detailFont, new Rectangle(textX, demo.Bottom + UiScale.Px(27, 19), Width - textX * 2, UiScale.Px(22, 16)), WindowTheme.Secondary, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
         protected override void OnVisibleChanged(EventArgs e)
         {
@@ -237,7 +235,7 @@ internal sealed class HomeLayoutDiagram : Control
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; WindowTheme.PaintCanvas(g, this, BackColor);
         using var frame = WindowTheme.Round(new Rectangle(1, 1, Width - 3, Height - 3), UiScale.Radius(12)); using var fill = new SolidBrush(WindowTheme.Input); using var border = new Pen(WindowTheme.Border); g.FillPath(fill, frame); g.DrawPath(border, frame);
-        WindowTheme.DrawText(g, "HOME  /  " + (_compact ? "Compact preview" : "Desktop preview"), Font, new Rectangle(UiScale.Px(18, 12), UiScale.Px(8, 5), Width - UiScale.Px(36, 24), UiScale.Px(24, 17)), WindowTheme.Secondary, TextFormatFlags.VerticalCenter);
+        WindowTheme.DrawText(g, _compact ? "Home in a narrow window" : "Home in a wide window", Font, new Rectangle(UiScale.Px(18, 12), UiScale.Px(8, 5), Width - UiScale.Px(36, 24), UiScale.Px(24, 17)), WindowTheme.Secondary, TextFormatFlags.VerticalCenter);
         foreach (var pair in _drawn)
         {
             var box = pair.Value; if (box.Width < 1 || box.Height < 1) continue;
