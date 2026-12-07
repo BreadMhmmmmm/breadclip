@@ -1856,8 +1856,7 @@ internal sealed partial class RecorderWindow : Form
 			{
 				if (!IsDisposed && !token.IsCancellationRequested && version == _previewVersion)
 				{
-					_preview.Release();
-					ReportError("clip_preview_failed", error2);
+					_preview.FailPending(error2);
 				}
 				goto end_IL_00a3;
 			}

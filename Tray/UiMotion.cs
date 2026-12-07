@@ -15,7 +15,8 @@ internal sealed class UiMotion : IDisposable
     [DllImport("user32.dll")]
     private static extern bool SystemParametersInfo(uint action, uint parameter, out bool value, uint flags);
     internal static bool AllowWindowsOverride { get; set; }
-    internal static bool Enabled => !SystemInformation.HighContrast && (AllowWindowsOverride || WindowsAnimationsEnabled);
+    internal static bool ForceReduced { get; set; } // Checks only; the app never sets it.
+    internal static bool Enabled => !ForceReduced && !SystemInformation.HighContrast && (AllowWindowsOverride || WindowsAnimationsEnabled);
     private static bool WindowsAnimationsEnabled =>
         (!SystemParametersInfo(0x1042, 0, out var enabled, 0) || enabled); // SPI_GETCLIENTAREAANIMATION
     internal bool Running => _frames is not null;

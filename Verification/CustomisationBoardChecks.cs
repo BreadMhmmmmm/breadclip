@@ -49,9 +49,12 @@ internal static class CustomisationBoardChecks
         Pass("every choice is in its category, with the preview and full reset always shown");
 
         window.MinimumSize = Size.Empty; window.FormBorderStyle = FormBorderStyle.None;
+        window.Location = Point.Empty; await Task.Delay(300);
         foreach (var size in new[] { new Size(2560, 1392), new Size(1920, 1032), new Size(1366, 720), new Size(1280, 672), new Size(960, 1032), new Size(760, 900) })
         {
-            window.SetBounds(0, 0, size.Width, size.Height); await Task.Delay(400);
+            // Moving reapplies the normal minimum, so clear it for each size.
+            window.MinimumSize = Size.Empty; window.Size = size; await Task.Delay(400);
+            Require(window.Size == size, $"The window is {window.Size}, not {size}.");
             for (var i = 0; i < Names.Length; i++)
             {
                 await page.ShowSectionAsync(i); await Task.Delay(120); var view = View(i); var where = $"category {i} at {size}";

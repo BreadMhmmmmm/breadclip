@@ -1297,12 +1297,16 @@ internal sealed partial class ClipPreview : GlassUserControl
         MediaReleased?.Invoke();
     }
 
+    // Failures outside the decoder, such as a load that never finishes. A clip that has already failed keeps its message.
+    internal void FailPending(Exception error) { if (LoadedPath is not null) Fail(error); }
     private void Fail(Exception error)
     {
         var pending = _opened;
         _opened = null;
         Release();
-        _message.Text = $"Could not preview this clip.\r\n{error.Message}";
+        // The log keeps the technical error; the codes mean nothing on the page.
+        _message.Text = "Could not preview this clip.\r\n" + (error is FileNotFoundException or DirectoryNotFoundException
+            ? "The file has been moved or deleted." : "The file may be damaged, incomplete or in use by another app.");
         pending?.TrySetException(error);
         PlaybackFailed?.Invoke(error);
     }

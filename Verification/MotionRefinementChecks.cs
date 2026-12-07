@@ -20,6 +20,7 @@ internal static class MotionRefinementChecks
         window.Location=new(screen.WorkingArea.Left+30,screen.WorkingArea.Bottom-window.Height-30);window.Activate();await Task.Delay(200);
         var transition=Field<UiTransition>(window,"_transition");var results=new List<string>();
         await SidebarIdentityChecks.RunAsync(window,evidence);
+        await Task.Delay(300); // The recreated window refits its monitor first, which cancels running motion.
         for(var run=0;run<4;run++)
         {
             var ticks=new List<long>();var gpuFrames=0;void Frame(object? sender,EventArgs args){if(transition.Animating){ticks.Add(Stopwatch.GetTimestamp());if(transition.AcceleratedExpansion)gpuFrames++;}}

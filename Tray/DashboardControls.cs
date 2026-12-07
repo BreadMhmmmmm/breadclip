@@ -986,6 +986,21 @@ internal sealed class RecordingToolbar : GlassPanel
             width = Math.Min(width, proposedSize.Width);
         return Arrange(width, false);
     }
+    private bool _hostCheckQueued;
+    protected override void OnSizeChanged(EventArgs args)
+    {
+        base.OnSizeChanged(args);
+        // Changing between one and two rows changes the height while the page is being laid out,
+        // and the page can keep the old row height. Check once that layout has finished.
+        if (_hostCheckQueued || !IsHandleCreated || Compact) return;
+        _hostCheckQueued = true;
+        BeginInvoke(() =>
+        {
+            _hostCheckQueued = false;
+            if (IsDisposed || Parent is not { } host || host.ClientSize.Height >= Bottom) return;
+            host.PerformLayout(this, nameof(PreferredSize)); host.Parent?.PerformLayout(host, nameof(PreferredSize));
+        });
+    }
     internal Rectangle DeckBounds()
     {
         if (_saveActions is null) return ClientRectangle;
