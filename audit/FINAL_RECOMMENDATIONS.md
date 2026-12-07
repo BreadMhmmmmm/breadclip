@@ -1,14 +1,13 @@
 # Final recommendations
 
 ## Needs the user
-1. Quit Bread Clip so the packaged start-up can be timed.
+1. Decide the Windows start-up entry: it starts the old 0.344 build with the trailer demo profile. It was not changed.
 2. Play one game for a few minutes with recording off, then on, to measure the FPS cost.
-3. While recording: unplug the headset or microphone, sleep and wake the PC, and change Windows scaling to 125% or 150%.
+3. While recording: unplug the headset or microphone, sleep and wake the PC, change the screen resolution (a real test of BC-017), and change Windows scaling to 125% or 150%.
 
 ## Worth doing next
 | Item | Why | Size |
 |---|---|---|
-| Keep replay history through a display interruption (BC-017) | Alt-tabbing or a resolution change can lose an unsaved moment | Large; changes capture lifecycle, needs approval |
 | Pick up a microphone or output that appears after recording starts (BC-047) | Sound stays missing until recording is restarted | Medium |
 | Build the editor in small steps, or after a quiet moment (BC-022) | Removes the remaining 2 s stall | Medium |
 | 240 FPS delivery (BC-024) | Setting promises more than it delivers; consider labelling it meanwhile | Investigation first |

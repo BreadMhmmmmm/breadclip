@@ -1,14 +1,16 @@
-# Audit changes (0.345.0-preview to 0.346.0-preview)
+# Audit changes (0.345.0-preview to 0.347.0-preview)
 
 Branch `audit/2026-12-comprehensive`, local only. IDs refer to `BUG_REGISTER.md`.
 
 **Recording and sound**
+- Replay history is kept when a screen disconnects or changes size. The last picture is held during the gap, and a different size is fitted with black bars (BC-017).
 - A lost microphone or playback device reconnects without clearing replay history; changing the Windows output is followed (BC-001, BC-016, BC-035).
 - Surround and high-rate outputs are converted instead of recording silence (BC-037). Not tested on a surround device.
 - Clear notices when sound is missing, with steps that work (BC-040 to BC-042, BC-045, BC-046).
 - The log no longer grows without limit (BC-002).
 
 **Interface**
+- Launching Bread Clip while it is only in the tray opens the window (BC-055).
 - New editing pane, Settings and Customisation pages.
 - Roomier Replay controls in narrow, half-width and portrait windows (BC-039).
 - The window and Home cards fit smaller and portrait monitors (BC-019, BC-038).
@@ -19,6 +21,6 @@ Branch `audit/2026-12-comprehensive`, local only. IDs refer to `BUG_REGISTER.md`
 - Damaged clips explain the problem on the page instead of showing an error code (BC-053).
 
 **Testing**
-- New checks: `editor-rail`, `settings-board`, `customisation-board`, `dock-layout`, `monitor-move`, `theme-matrix`, `playback-reconnect-smoke`, `microphone-reconnect-smoke`, `recording-soak`, `first-window-profile`, `resilience`, and the `UiAudit` scanner.
+- New checks: `editor-rail`, `settings-board`, `customisation-board`, `dock-layout`, `monitor-move`, `theme-matrix`, `playback-reconnect-smoke`, `microphone-reconnect-smoke`, `recording-soak`, `first-window-profile`, `resilience`, `capture-resume-smoke`, and the `UiAudit` scanner.
 
 Settings and clip sidecar formats are unchanged. No production dependencies were added.

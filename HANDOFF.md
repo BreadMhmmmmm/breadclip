@@ -130,6 +130,11 @@ Low CPU/RAM/GPU is the top priority.
 
 ## 8. Change log
 
+- 2026-12-07 (Claude): **Replay history survives screen changes, 0.347.0-preview** (same local branch):
+  - BC-017, approved by the user: display capture reopens on the same clock and frame channel (`Core/Capture/WgcDisplayCapture.Resume.cs`). The clip keeps its first size. If the screen is missing for longer than the replay retention, the session fails and retries as before. Game-window capture is unchanged.
+  - BC-055: launching the app while it is only in the tray opens the window (`Tray/ActivationWindow.cs`).
+  - Verification: suite 99/99, `capture-resume-smoke` 5 passed (injected interruptions), recording failure, timing and tray checks passed. Package `artifacts/portable-20261207-v0.347.0-preview/BreadClip-win-x64.zip` passed 508 file checks, SHA-256 `12B9166F2A670077BAFCD55ED95C03AACE36144A565A6A48A5856651CBD2A590`. Not launched.
+
 - 2026-12-07 (Claude): **Application audit, 0.346.0-preview** (branch `audit/2026-12-comprehensive`, local only):
   - New editing pane (tool rail), Settings (cards) and Customisation (categories with a fixed preview), all chosen by the user; roomier Replay controls in narrow and portrait windows.
   - Lost microphones and outputs reconnect without clearing replay history; bounded log; shorter stall after first opening; plain message for damaged clips. Full list in `audit/BUG_REGISTER.md`.
@@ -383,7 +388,7 @@ Low CPU/RAM/GPU is the top priority.
 
 ## 9. Outstanding tasks
 
-- Audit follow-up (2026-12-07): start with `audit/CHECKLIST.md` and `audit/FINAL_RECOMMENDATIONS.md`. Open: BC-017, BC-022 to BC-025, BC-047, BC-048, BC-054. BC-017 (replay history lost on a display interruption) needs the user's approval because it changes the capture lifecycle.
+- Audit follow-up (2026-12-07): start with `audit/CHECKLIST.md` and `audit/FINAL_RECOMMENDATIONS.md`. Open: BC-022 to BC-025, BC-047, BC-048, BC-054. BC-017 still needs a real resolution change and sleep/wake test.
 
 - Desktop Companion still needs physical multimonitor and mixed DPI coverage, hardware capture and clip save validation, and a sustained gameplay profile including Desktop Window Manager GPU cost. A short idle run surfaced no measurable GPU engine usage attributed to the fixture process. The broad verification run passed scaling and original sprite checks before reaching its 26-second time limit.
 

@@ -48,6 +48,16 @@ The stall is the editor being prepared in advance. It now lays its tool groups o
 
 `capture-cadence-60-smoke`: 59.9 and 60.0 FPS on the two monitors with generated motion. 240 FPS delivering about 150-175 is an earlier finding (BC-024), not remeasured.
 
+## Packaged start-up
+
+0.346 package with the BC-055 fix, private profile, recording off, 4 runs, user's app closed:
+
+- First window handle after a tray start: 282-542 ms. One run each before the fix: 275 ms (0.345) and 258 ms (0.346).
+- Window visible after a second launch: 1,636-2,362 ms.
+- Longest stall afterwards: 2,414-2,902 ms.
+
+The normal launch with the splash screen was not timed, the last two figures were not compared with 0.345, and 0.347 was not timed.
+
 ## Not measured
 
-Packaged start-up (the app allows one copy and the user's was running), game FPS with recording off/idle/on/saving, presented frames, input latency, playback drops, disk throughput, sessions over 30 minutes, and other hardware.
+Game FPS with recording off/idle/on/saving, presented frames, input latency, playback drops, disk throughput, sessions over 30 minutes, and other hardware.

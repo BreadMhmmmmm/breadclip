@@ -53,13 +53,14 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-020 | P3 | `TileMonitor2`, `RecordingPresetHigh` as small as 17 px wide on Home/Clips | Easy to click | Seven items squeezed into one row | `RecordingToolbar` | Fixed by the BC-039 layout; 0 small targets in three scans |
 | BC-052 | P2 | Bottom of the Replay controls cut off after resizing to 1536x816 | Whole panel shown | The row count changed during layout and the page kept the old height. Caused by BC-039 | `RecordingToolbar` | 1 scan overflow in two runs before, 0 after; image inspected. `dock-layout` does not reproduce the original fault |
 | BC-053 | P3 | Opening an empty, damaged or cut-off clip showed a pop-up with a raw error code, then "Select a clip to preview" | Plain message that stays | Failure text was cleared and shown through a message box | `ClipPreview`, `RecorderWindow` | `resilience`, message pixels checked. The check timed out on the pop-up before the fix |
+| BC-017 | P2 | A screen disconnecting or changing size cleared replay history; recovery usually 5-7 s, once 37 s (user's log) | History kept | Any display change ended the capture and its session | `WgcDisplayCapture.Resume`, `GpuVideoProcessor`, `RollingSession`, tray | `capture-resume-smoke`: 5 passed. Interruptions were injected, not physical. Game-window capture still restarts when the window changes size or closes |
+| BC-055 | P2 | With Bread Clip only in the tray after a tray start, launching it again did nothing | Window opens | No window existed to receive the second launch | `ActivationWindow`, `Program` | Reproduced in packaged 0.345 and 0.346; 4/4 packaged launches opened the window after the fix |
 
 ## Open
 
 | ID | Sev | Issue | Notes |
 |---|---|---|---|
-| BC-017 | P2 | Display interruption clears replay history; recovery usually 5-7 s, once 37 s | From the user's log |
-| BC-022 | P3 | First window: about 1.7 s to show, then one stall of 2.0-2.2 s | Reduced by BC-051. Packaged start-up not measured |
+| BC-022 | P3 | First window: about 1.7 s to show, then one stall of 2.0-2.2 s | Reduced by BC-051. Packaged: 1.6-2.4 s to show, then a 2.4-2.9 s stall |
 | BC-023 | P3 | `SidebarMotionChecks` timeout/settle failure | Already in HANDOFF |
 | BC-024 | P2 | 240 FPS delivers about 150-175 | Already in HANDOFF |
 | BC-025 | P2 | 5,000-clip library is slow | Already in HANDOFF |

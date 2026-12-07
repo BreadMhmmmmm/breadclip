@@ -1,6 +1,6 @@
 # Audit report (2026-12-07)
 
-**Result.** 0.346.0-preview builds, passes the 99-check suite and has a verified package. No P0 was found. All three P1s are fixed. Eight lower-severity issues remain open. This is not a claim that Bread Clip is bug-free: real games, physical device changes and the packaged app running are untested.
+**Result.** 0.347.0-preview builds, passes the 99-check suite and has a verified package. No P0 was found. All three P1s are fixed. Seven lower-severity issues remain open. This is not a claim that Bread Clip is bug-free: real games and physical device or display changes are untested.
 
 ## What mattered most
 
@@ -9,6 +9,8 @@
 | A microphone that dropped out stayed missing until restart (BC-001, P1) | Reconnects without losing replay history; injected loss only |
 | Unplugging the playback device could stop recording and clear replay history (BC-016, P1) | Recording continues and sound reconnects; injected loss only |
 | Changing the Windows output while recording left clips silent (BC-035, P1) | The new output is followed |
+| A screen disconnecting or changing size cleared replay history (BC-017) | History is kept and recording continues; injected interruption only |
+| Launching Bread Clip did nothing while it was only in the tray (BC-055) | The window opens |
 | The log had grown to 489 MB (BC-002) | Bounded |
 | Surround outputs could record silence (BC-037) | Converted; no surround device to test with |
 | Window froze for about 5.7 s soon after first opening (BC-051) | About 2.1 s in development builds; still noticeable |
@@ -24,7 +26,7 @@ Idle CPU, memory, save time and interface timing show no meaningful difference f
 
 ## Open
 
-BC-017, BC-022, BC-023, BC-024, BC-025, BC-047, BC-048 and BC-054. The most important for users is BC-017: a display interruption clears replay history. Fixing it changes how capture works, so it needs approval.
+BC-022, BC-023, BC-024, BC-025, BC-047, BC-048 and BC-054.
 
 ## Review
 

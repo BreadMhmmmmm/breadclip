@@ -1,8 +1,19 @@
 # Test report (2026-12-07)
 
-Final code: `6063841`, version 0.346.0-preview. Tests used private profiles, sample clips and a private temp folder. The user's own Bread Clip kept running and was not touched.
+Final code: `31cbb5c`, version 0.347.0-preview. Tests used private profiles, sample clips and a private temp folder. The user's own Bread Clip was not touched.
 
-## Run on the final code
+## Run on the final code (0.347)
+
+| Check | Result |
+|---|---|
+| Default suite | 99/99 |
+| `capture-resume-smoke` (new) | 5 passed: same screen, three interruptions, a screen of a different size, stopping while interrupted, and a screen that never returns. Saved clips cover the time before, during and after the gap. Black bars measured in the different-size clip |
+| Capture, storage and encoder failures; rolling timing; capture cadence; `tray-smoke` | Passed |
+| Package | 508 files verified; stamped `31cbb5c`. **Not launched** |
+
+The suite and the failure, timing and cadence checks ran just before the version number and a stricter duration test were added; app code did not change. The tray messages and indicator after an interruption have no check of their own. The interface checks below were not rerun.
+
+## Run on 0.346 (`6063841`)
 
 | Check | Result |
 |---|---|
@@ -44,7 +55,7 @@ Whether each is an app fault or an outdated check was not established. `settings
 
 ## Not tested
 
-- The packaged app running, including start-up time: only one copy can run and the user's was open.
+- The 0.347 package running. The 0.346 package was launched for start-up timing only.
 - Real games, game FPS cost and anti-cheat.
 - Physically unplugging devices, sleep and wake, `device-loss-smoke`, `physical-capture-smoke`: these could disturb the user's recorder or display.
 - Real 125-200% scaling, Snap gestures, High Contrast, a real screen reader.
