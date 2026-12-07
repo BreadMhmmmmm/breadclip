@@ -27,6 +27,7 @@ internal static class Program
             var window = MainWindowIdentity.Find();
             if(window==0)window=FindWindow(null, RecorderWindow.WindowTitle);
             if (window == 0) window = FindWindow(null, WelcomeDialog.WindowTitle);
+            if (window == 0) window = FindWindow(null, ActivationWindow.Title);
             if (window == 0) window = FindWindow(null, "Instant Replay"); // Reopen the prior build during an update.
             if (window != 0)
             {
@@ -59,6 +60,7 @@ internal static class Program
                 tour = welcome.WantsTour;
             }
             using var context = new TrayApplicationContext(appDirectory: directory, startRecording: FirstRunState.RecordOnLaunch(directory));
+            using var activation = new ActivationWindow(() => context.ShowWindow());
             if (tour || !startup && FirstRunState.IsTourPending(directory)) context.ShowOnboardingTour();
             else if (!startup) context.ShowLaunchWindow();
             Application.Run(context);
