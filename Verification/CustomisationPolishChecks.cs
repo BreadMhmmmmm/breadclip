@@ -20,13 +20,16 @@ internal static class CustomisationPolishChecks
         foreach(var value in new[]{-10f,-2f,-1f,0f,.5f,1f,2f,10f})Require(Math.Abs(ConfirmationSounds.Limited(value))<=1,"Limiter escaped PCM range");
         using var fixture=new Fixture();current.Save(fixture.Root);var restored=AppearancePreferences.Load(fixture.Root,new InstantReplay.Poc.Diagnostics.JsonLog(TextWriter.Null));
         Require(restored.SaveSoundVolume==400&&restored.LaunchAnimation==LaunchAnimation.CrumbTrail,"Boost/splash preferences did not persist");
-        var plan=HomeLayoutPlan.Build(new AppearancePreferences().Home,1450,1080);
+        var plan=HomeLayoutPlan.Build(new AppearancePreferences().Home,1450,860);
         Require(plan.Cards[HomeWidget.Audio].Top==plan.Cards[HomeWidget.System].Bottom+8
             &&plan.Cards[HomeWidget.Specs].Top==plan.Cards[HomeWidget.Audio].Bottom+8
-            &&plan.Cards[HomeWidget.Specs].Top==1080-HomeLayoutPlan.SpecsPreviewHeight && plan.Cards[HomeWidget.Specs].Bottom<=plan.Height
+            &&plan.Cards[HomeWidget.Specs].Top==860-HomeLayoutPlan.SpecsPreviewHeight && plan.Cards[HomeWidget.Specs].Bottom<=plan.Height
             &&plan.Cards[HomeWidget.System].Height==(int)Math.Ceiling(DashboardTile.SummaryHeight*HomeLayoutPlan.DensityForWidth(1450))
             &&plan.Cards[HomeWidget.Specs].Height==(int)Math.Ceiling(SystemSpecsCard.CardHeight*HomeLayoutPlan.DensityForWidth(1450)),
             "Separate System, Specs and Audio cards no longer fit the Home widget column");
+        var tall=HomeLayoutPlan.Build(new AppearancePreferences().Home,1000,1500);
+        Require(tall.Cards[HomeWidget.Audio].Height==(int)Math.Ceiling(AudioDevicesCard.InlineHeight*HomeLayoutPlan.DensityForWidth(1000))&&tall.Height==1500&&tall.Cards[HomeWidget.Specs].Bottom<=1500,
+            "A tall window stretches Audio instead of showing Specs in full");
     }
     internal static async Task RunAsync(RecorderWindow window,string evidence)
     {

@@ -17,7 +17,7 @@ Status: `[x]` done with evidence, `[~]` partly done, `[ ]` not started, `[!]` bl
 - [ ] Functional inventory: every control, keyboard path, restart persistence
 - [~] Performance: one 30 s live sample only. Packaged start-up, idle, recording, long-run memory and frame times outstanding
 - [ ] Motion: rapid and interrupted use, reduced motion, token/document mismatch (BC-018)
-- [~] Scaling: simulated client sizes only. Real DPI, snap, monitor moves outstanding
+- [~] Scaling: simulated client sizes, plus real moves, half-width, maximise, minimise and restore on 2560x1440 and portrait 1080x1920 at 100% (`monitor-move`). Real 125/150/200% scaling, Snap gestures and other monitor sizes outstanding. The 1094 px minimum (chosen by the user) means a half of a 1920 px screen cannot hold the window
 - [~] Themes: Dark and Light scanned; other themes outstanding
 - [~] Accessibility: names and target sizes scanned; keyboard, contrast, screen reader outstanding
 - [ ] Recording stress and game FPS

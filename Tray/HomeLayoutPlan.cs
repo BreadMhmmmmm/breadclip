@@ -16,7 +16,10 @@ internal sealed record HomeLayoutPlan(int Height, IReadOnlyDictionary<HomeWidget
             var widgetTop = topPad + UiScale.Px(14, 9);
             var rowGap = density <= 1.0f ? 8 : Math.Max(8, (int)Math.Round(8 * density));
             var studioAudioTop = widgetTop + systemHeight + rowGap;
-            audio = Math.Max(audio, available - studioAudioTop - rowGap - SpecsPreviewHeight);
+            // Grow Audio a little so Specs peeks in as a scroll hint. In a tall window
+            // Specs takes the room instead of leaving gaps between the audio controls.
+            if (available < studioAudioTop + audio + rowGap + specsHeight)
+                audio = Math.Clamp(available - studioAudioTop - rowGap - SpecsPreviewHeight, audio, audio * 5 / 4);
             var studioSpecsTop = studioAudioTop + audio + rowGap;
             var height = Math.Max(available, widgetTop + systemHeight + rowGap + specsHeight + rowGap + audio + (density <= 1.0f ? 16 : (int)Math.Round(16 * density)));
             cards[HomeWidget.Clips]=new(0,topPad,left,height-topPad);

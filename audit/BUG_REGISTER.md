@@ -35,6 +35,8 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-016 | P1 | Unplugging the playback device stopped recording and cleared replay history (when game or Discord audio is not captured separately) | Recording continues and sound moves to the new output | Device loss was treated as a fatal recorder error | `WasapiPcmBuffer`, `RollingRecorder`, `TrayApplicationContext` | `playback-reconnect-smoke` with injected loss on the real output; no physical unplug |
 | BC-035 | P1 | Changing the Windows default output while recording left capture on the old device, so clips were silent | Follows the default | Output chosen once at start | `WasapiPcmBuffer` | Old fault from code reading; new path in `playback-reconnect-smoke` with a simulated notification |
 | BC-037 | P2 | Surround (5.1/7.1) or above 96 kHz outputs recorded video with no sound and no message | Mixed to stereo; a message if sound is unavailable | Format refused, error only logged | `WasapiPcmBuffer`, `TrayApplicationContext` | Format check in the suite; Windows conversion confirmed on a stereo output. No surround device tested |
+| BC-019 | P2 | Window kept its 1094 px minimum after moving to a smaller monitor, so it ran 14 px off a portrait 1080 px screen | Minimum limited to the current monitor | Fitted only on opening and DPI change | `RecorderWindow` | `monitor-move` on two real monitors, failing before and passing after. 720p/768p height limit is covered by calculation only |
+| BC-038 | P3 | Home Audio card stretched to about 1,080 px with large gaps on a portrait monitor | Normal height, Specs shown in full | Audio took all spare height | `HomeLayoutPlan` | Real before/after images; suite check. 2560x1440 layout unchanged |
 
 ## Open
 
@@ -42,7 +44,6 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 |---|---|---|---|
 | BC-017 | P2 | Display interruption clears replay history; recovery usually 5-7 s, once 37 s | From the user's log |
 | BC-018 | P4 | `design/motion.md` durations disagree with `MotionTokens.cs` | |
-| BC-019 | P2 | Minimum window 1094x939 is taller than a 720p/768p work area | Real behaviour unverified |
 | BC-020 | P3 | `TileMonitor2`, `RecordingPresetHigh` as small as 17 px wide on Home/Clips | 6 scan results |
 | BC-022 | P3 | First window takes 10-15 s in the scanner | Not measured in a packaged build; may be harness-only |
 | BC-023 | P3 | `SidebarMotionChecks` timeout/settle failure | Already in HANDOFF |

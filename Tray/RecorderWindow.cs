@@ -2212,6 +2212,29 @@ internal sealed partial class RecorderWindow : Form
         var area = Screen.FromControl(this).WorkingArea;
         WindowDpiLayout.Fit(this, area, MinimumWindowSize);
     }
+
+    // A monitor smaller than the normal minimum, such as a portrait 1080 px one,
+    // must not push the window past its edge. The position stays the user's.
+    private void UpdateMinimumForScreen()
+    {
+        if (!IsHandleCreated || _isDragResizing || WindowState == FormWindowState.Minimized) return;
+        var area = Screen.FromControl(this).WorkingArea.Size;
+        var minimum = WindowDpiLayout.MinimumForArea(MinimumWindowSize, DeviceDpi, area);
+        if (MinimumSize == minimum) return;
+        MinimumSize = minimum;
+        if (WindowState == FormWindowState.Normal && (Width > area.Width || Height > area.Height))
+            Size = new(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+    }
+
+    protected override void OnLocationChanged(EventArgs args)
+    {
+        base.OnLocationChanged(args);
+        // Wait for the move to finish; WinForms adjusts sizes set during it.
+        if (!IsHandleCreated || _isDragResizing || _minimumUpdateQueued) return;
+        _minimumUpdateQueued = true;
+        BeginInvoke(() => { _minimumUpdateQueued = false; if (!IsDisposed) UpdateMinimumForScreen(); });
+    }
+    private bool _minimumUpdateQueued;
 	protected override void OnDpiChanged(DpiChangedEventArgs args)
 	{
 		base.OnDpiChanged(args);
@@ -2303,6 +2326,7 @@ internal sealed partial class RecorderWindow : Form
 			_context.ShowWindow();
 			return;
 		}
+		if (message.Msg == 0x7E && IsHandleCreated) BeginInvoke(UpdateMinimumForScreen); // WM_DISPLAYCHANGE
 		if (message.Msg == 127)
 		{
 			message.Result = _brandIcon.Handle;

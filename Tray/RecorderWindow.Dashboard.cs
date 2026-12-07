@@ -285,6 +285,7 @@ internal sealed partial class RecorderWindow
     protected override void OnResizeEnd(EventArgs e)
     {
         _isDragResizing = false;
+        UpdateMinimumForScreen();
         var automatic = _shell is not null && _activePage != _editorPage && _sidebarCollapsed is null;
         var compact = automatic && _shell!.ClientSize.Width < LogicalToDeviceUnits(1180);
         if (automatic && _sizingSidebarCompact != compact)
