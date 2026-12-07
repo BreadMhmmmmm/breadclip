@@ -72,8 +72,6 @@ internal sealed partial class RecorderWindow
                 UpdateFpsChoices(quality, fps);
                 if (!quick)
                 {
-                    _qualityTiles?.RefreshFromSource();
-                    _fpsTiles?.RefreshFromSource();
                     UpdateLiveProfileSummary();
                 }
             }

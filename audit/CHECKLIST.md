@@ -12,7 +12,7 @@ Status: `[x]` done with evidence, `[~]` partly done, `[ ]` not started, `[!]` bl
 - [x] Settings concepts (3) rendered and compared. **User chose B (cards), 2026-12-07**
 - [x] Customisation concepts (3) rendered and compared. **User chose A (categories with fixed preview), 2026-12-07**
 - [x] Build editing pane B: `editor-rail` check 7/7, suite 98/98, scan of 164 page states clean except 6 small Home/Clips targets. Dark and Light only
-- [ ] Build Settings B
+- [x] Build Settings B: `settings-board` check 5/5, suite clean, foreground scan of 134 page states clean except 6 small Home/Clips targets. Dark and Light only. Discord "Connect" not tried with a live recording
 - [ ] Build Customisation A
 - [ ] Functional inventory: every control, keyboard path, restart persistence
 - [~] Performance: one 30 s live sample only. Packaged start-up, idle, recording, long-run memory and frame times outstanding

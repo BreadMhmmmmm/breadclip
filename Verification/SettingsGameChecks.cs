@@ -38,21 +38,6 @@ internal static class SettingsGameChecks
         var sidebar=(NavigationSidebar)window.Controls.Find("Sidebar",true).Single();var motion=window.Controls.OfType<UiTransition>().Single();
         async Task Route(string title){sidebar.Controls.OfType<Button>().Single(b=>b.Text==title).PerformClick();await motion.Completion;}
         await Route("Settings");
-        var settings=(PreferencePages)window.Controls.Find("Settings",true).Single();
-        foreach(var size in new[]{new Size(1560,950),new Size(1060,900)})
-        {
-            window.Size=size;await Task.Delay(150);
-            for(var i=0;i<4;i++)
-            {
-                await settings.ShowAsync(i);await Task.Delay(60);
-                Require(settings.Selected==i,"Settings selected the wrong category");
-                var visible=settings.Controls.Find("SettingsPage"+i,true).Single();
-                Require(visible.Visible&&visible.Width>600,"Settings category lost its content width");
-                var actions=window.Controls.Find("SettingsApplyBar",true).Single();
-                Require(actions.Visible&&actions.Height>=60&&!actions.RectangleToScreen(actions.ClientRectangle).IntersectsWith(visible.RectangleToScreen(visible.ClientRectangle)),"Apply footer overlaps settings");
-                Save($"settings-{size.Width}-{i}.png");
-            }
-        }
         Require(window.Controls.Find("StartWithWindows",true).Single() is CheckBox,"Windows startup option missing");
         Require(!context.IsRecording,"Settings navigation unexpectedly started recording");
         var games=ForegroundGameTracker.FindRunning();
@@ -66,7 +51,7 @@ internal static class SettingsGameChecks
         var navigation=(NavigationSidebar)custom.Controls.Find("CustomisationSections",true).Single();
         Require(navigation.Controls.OfType<RoundedButton>().All(b=>b.Glyph is not null&&b.StackedIcon),"Customisation category icons missing");
         var appearance=context.Appearance;context.SetAppearance(appearance with{Theme=AppTheme.Light});
-        await Route("Settings");await settings.ShowAsync(0);Save("settings-light.png");
+        await Route("Settings");Save("settings-light.png");
         await Route("Customisation");await custom.ShowSectionAsync(0);Save("customisation-light.png");context.SetAppearance(appearance);
         await Route("Clips");await window.Gallery.PrepareVisibleThumbnailsAsync();Save("clips-redesign.png");
         var cards=(Rectangle[])typeof(ClipGallery).GetField("_cardLayout",Flags)!.GetValue(window.Gallery)!;

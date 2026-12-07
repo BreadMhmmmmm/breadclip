@@ -10,14 +10,9 @@ internal sealed class UpdateStatusCard : Control
     private UpdateUiState _state = UpdateUiState.UpToDate;
     private string _headline = "You're up to date";
     private string _detail = "Check for the latest Bread Clip build.";
-    private string _badge = "";
     private double _progress;
     private string _progressCaption = "";
     private bool _pausedForGame;
-    private readonly Font _badgeFont = new(UiFonts.Family, 8f, FontStyle.Bold);
-    private readonly Font _titleFont = new(UiFonts.Family, 12.5f, FontStyle.Bold);
-    private readonly Font _bodyFont = new(UiFonts.Family, 9.25f, FontStyle.Regular);
-    private readonly Font _progressFont = new(UiFonts.Family, 8.5f, FontStyle.Bold);
 
     internal UpdateUiState State => _state;
 
@@ -35,27 +30,19 @@ internal sealed class UpdateStatusCard : Control
         _state = state;
         _headline = headline;
         _detail = detail;
-        _badge = badge;
         _progress = Math.Clamp(progress, 0, 1);
         _progressCaption = progressCaption;
         _pausedForGame = pausedForGame;
-        Height = state == UpdateUiState.Downloading ? 124 : 96;
+        FitHeight();
         AccessibleName = $"{headline}. {detail}";
         Invalidate();
     }
 
-    private (Color Tint, string PillText) VisualFor(UpdateUiState state) => state switch
+    private Color TintFor(UpdateUiState state) => state switch
     {
-        UpdateUiState.UpToDate => (WindowTheme.RecordingActive, "UP TO DATE"),
-        UpdateUiState.Checking => (WindowTheme.Accent, "CHECKING"),
-        UpdateUiState.Available => (WindowTheme.Accent, "AVAILABLE"),
-        UpdateUiState.Downloading => (_pausedForGame ? Color.FromArgb(245, 178, 66) : WindowTheme.Accent,
-            _pausedForGame ? "PAUSED" : "DOWNLOADING"),
-        UpdateUiState.ReadyToInstall => (WindowTheme.RecordingActive, "READY"),
-        UpdateUiState.Installing => (WindowTheme.Accent, "INSTALLING"),
-        UpdateUiState.Updated => (WindowTheme.RecordingActive, "UPDATED"),
-        UpdateUiState.Failed => (Color.FromArgb(235, 92, 92), "FAILED"),
-        _ => (WindowTheme.Accent, "UPDATES")
+        UpdateUiState.Failed => WindowTheme.Danger,
+        UpdateUiState.UpToDate or UpdateUiState.Updated or UpdateUiState.ReadyToInstall => WindowTheme.RecordingActive,
+        _ => _pausedForGame ? WindowTheme.Secondary : WindowTheme.Accent
     };
 
     private static void DrawStateIcon(Graphics g, UpdateUiState state, bool pausedForGame, Rectangle box, Color tint)
@@ -105,87 +92,26 @@ internal sealed class UpdateStatusCard : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
-        var rect = new RectangleF(1, 1, Math.Max(1, Width - 3), Math.Max(1, Height - 3));
-        using var cardPath = WindowTheme.Round(rect, 16);
-        if (SystemInformation.HighContrast)
-        {
-            using var fill = new SolidBrush(WindowTheme.Surface);
-            using var edge = new Pen(WindowTheme.Border);
-            g.FillPath(fill, cardPath);
-            g.DrawPath(edge, cardPath);
-        }
-        else
-        {
-            RecordingControlSurface.PaintDeck(g, cardPath, rect);
-        }
-
-        var (tint, pillText) = VisualFor(_state);
-        // Left rounded-square status badge
-        var iconBox = new Rectangle(16, 18, 40, 40);
-        using (var iconPath = WindowTheme.Round(iconBox, 12))
-        {
-            using var iconBg = new SolidBrush(Color.FromArgb(WindowTheme.Light ? 28 : 40, tint));
-            using var iconEdge = new Pen(Color.FromArgb(WindowTheme.Light ? 70 : 95, tint), 1f);
-            g.FillPath(iconBg, iconPath);
-            g.DrawPath(iconEdge, iconPath);
-        }
-        DrawStateIcon(g, _state, _pausedForGame, iconBox, tint);
-
-        // Status pill top-right (deduplicate if badge repeats state label)
-        var showBadge = !string.IsNullOrWhiteSpace(_badge) &&
-            !pillText.Contains(_badge, StringComparison.OrdinalIgnoreCase) &&
-            !_badge.Contains(pillText, StringComparison.OrdinalIgnoreCase);
-        var pillLabel = showBadge ? $"{pillText} · {_badge}" : pillText;
-        var pillW = Math.Min(Math.Max(78, TextRenderer.MeasureText(pillLabel, _badgeFont).Width + 18), Math.Max(78, Width - 220));
-        var pillRect = new Rectangle(Width - pillW - 16, 18, pillW, 22);
-        using (var pillPath = WindowTheme.Round(pillRect, 11))
-        {
-            using var pillBg = new SolidBrush(Color.FromArgb(WindowTheme.Light ? 24 : 36, tint));
-            using var pillEdge = new Pen(Color.FromArgb(WindowTheme.Light ? 75 : 95, tint), 1f);
-            g.FillPath(pillBg, pillPath);
-            g.DrawPath(pillEdge, pillPath);
-        }
-        WindowTheme.DrawText(g, pillLabel, _badgeFont, pillRect, tint,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis, transparentSurface: true);
-
-        // Headline & detail text
-        var textX = 68;
-        var titleW = Math.Max(40, pillRect.Left - textX - 12);
-        WindowTheme.DrawText(g, _headline, _titleFont, new Rectangle(textX, 16, titleW, 26), WindowTheme.Text,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-        WindowTheme.DrawText(g, _detail, _bodyFont, new Rectangle(textX, 44, Math.Max(40, Width - textX - 16), 34), WindowTheme.Secondary,
-            TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
-
-        // Custom Apple rounded progress bar during Downloading
-        if (_state == UpdateUiState.Downloading)
-        {
-            var barY = Height - 32;
-            var barW = Math.Max(40, Width - textX - 16);
-            var barRect = new RectangleF(textX, barY, barW, 8);
-            using (var trackPath = WindowTheme.Round(barRect, 4))
-            using (var trackBrush = new SolidBrush(WindowTheme.ProgressTrack))
-                g.FillPath(trackBrush, trackPath);
-
-            var fillW = (float)Math.Max(barRect.Height, barRect.Width * _progress);
-            if (_progress > 0.005)
-            {
-                var fillRect = new RectangleF(barRect.X, barRect.Y, Math.Min(barRect.Width, fillW), barRect.Height);
-                using var fillPath = WindowTheme.Round(fillRect, 4);
-                using var fillBrush = new LinearGradientBrush(fillRect, tint, WindowTheme.Blend(tint, Color.White, .25), 0f);
-                g.FillPath(fillBrush, fillPath);
-            }
-            if (!string.IsNullOrWhiteSpace(_progressCaption))
-            {
-                WindowTheme.DrawText(g, _progressCaption, _progressFont,
-                    new Rectangle(textX, barY + 11, barW, 16), WindowTheme.Secondary,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            }
-        }
+        var tint = TintFor(_state);
+        var titleFont = UiScale.Font(10f, FontStyle.Bold, minPt: 7.75f); var bodyFont = UiScale.Font(9f, minPt: 7.25f);
+        var icon = UiScale.Px(26, 22); var textX = icon + UiScale.Px(10, 8); var width = Math.Max(40, Width - textX);
+        var title = titleFont.Height + 2; var top = UiScale.Px(8, 5);
+        DrawStateIcon(g, _state, _pausedForGame, new(0, top, icon, icon), tint);
+        WindowTheme.DrawText(g, _headline, titleFont, new Rectangle(textX, top, width, title), WindowTheme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        WindowTheme.DrawText(g, _detail, bodyFont, new Rectangle(textX, top + title, width, bodyFont.Height * 2 + 2), WindowTheme.Secondary,
+            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        if (_state != UpdateUiState.Downloading) return;
+        var bar = new RectangleF(textX, top + title + bodyFont.Height * 2 + 8, width - 2, 6);
+        using (var track = WindowTheme.Round(bar, 3)) using (var fill = new SolidBrush(WindowTheme.ProgressTrack)) g.FillPath(fill, track);
+        if (_progress > .005)
+        { using var done = WindowTheme.Round(bar with { Width = Math.Max(6, bar.Width * (float)_progress) }, 3); using var fill = new SolidBrush(tint); g.FillPath(fill, done); }
+        WindowTheme.DrawText(g, _progressCaption, bodyFont, new Rectangle(textX, (int)bar.Bottom + 4, width, bodyFont.Height + 2), WindowTheme.Secondary, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 
-    protected override void Dispose(bool disposing)
+    private void FitHeight()
     {
-        if (disposing) { _badgeFont.Dispose(); _titleFont.Dispose(); _bodyFont.Dispose(); _progressFont.Dispose(); }
-        base.Dispose(disposing);
+        var body = UiScale.Font(9f, minPt: 7.25f).Height;
+        Height = UiScale.Px(8, 5) + UiScale.Font(10f, FontStyle.Bold, minPt: 7.75f).Height + 2 + body * 2 + 6 + (_state == UpdateUiState.Downloading ? body + 18 : 0);
     }
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); FitHeight(); }
 }

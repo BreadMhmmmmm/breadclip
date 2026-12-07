@@ -489,7 +489,7 @@ internal static class SidebarMotionChecks
                 sidebar.Controls.OfType<Button>().Single(button => button.Text == name).PerformClick();
                 await transition.Completion.WaitAsync(TimeSpan.FromSeconds(3));
                 var page = window.Controls.Find(name + "Page", true).Single();
-                var layout = page.Controls.OfType<PreferencePages>().Single();
+                var layout = page.Controls.Cast<Control>().Single(control => control is PreferencePages or PreferenceViewport);
                 var origin = shell.PointToClient(page.PointToScreen(Point.Empty));
                 for (var direction = 0; direction < 2; direction++)
                 {

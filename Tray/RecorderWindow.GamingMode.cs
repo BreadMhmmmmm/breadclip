@@ -20,26 +20,14 @@ internal sealed partial class RecorderWindow
         mode.Items.AddRange(["Off", "Automatic", "On"]);
         mode.SelectedIndex = (int)_context.Creator.GamingMode;
 
-        var modeTiles = new TactileTileGroup("GamingModeTiles", "Gaming Mode")
-        {
-            PreferredMaxColumns = 3,
-            TileHeight = 56
-        };
-        modeTiles.Controls.Add(mode);
-        modeTiles.BindToComboBox(mode, item => item?.ToString() switch
-        {
-            "Off" => ("Off", "Always animate", "\ue711"),
-            "On" => ("Always On", "Max FPS priority", "\ue945"),
-            _ => ("Automatic", "Detect games", "\ue990")
-        });
-
+        var segments = new ComboSegments("GamingModeChoices", "Gaming Mode", mode, item => item.ToString() == "On" ? "Always on" : item.ToString()!);
         var exclusions = new TextBox
         {
-            Name = "GamingExclusions", AccessibleName = "Excluded games", Dock = DockStyle.Fill,
+            Name = "GamingExclusions", AccessibleName = "Excluded games", PlaceholderText = "game.exe, another.exe",
             Text = string.Join(", ", _context.Creator.GamingExclusions ?? []), MaxLength = 3296,
             BackColor = WindowTheme.Input, ForeColor = WindowTheme.Text
         };
-        var save = new RoundedButton("Save exclusions") { Name = "SaveGamingExclusions" }.WithIcon("\ue74e");
+        var save = new RoundedButton("Save") { Name = "SaveGamingExclusions", AccessibleName = "Save excluded games", RaisedSurface = true };
         _gamingModeStatus = new GlassLabel { Name = "GamingModeStatus", AutoSize = true, ForeColor = WindowTheme.Secondary, Anchor = AnchorStyles.Left };
         var syncing = false;
         mode.SelectedIndexChanged += (_, _) =>
@@ -60,11 +48,10 @@ internal sealed partial class RecorderWindow
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             SaveGamingSettings(_context.Creator with { GamingExclusions = entries });
         };
-        section.Full(modeTiles);
-        section.Add("Status", _gamingModeStatus, "\ue946");
-        section.Add("Excluded games", exclusions, "\ue8f2");
-        section.Add("", save);
-        section.Note("Automatic follows the foreground game. Separate excluded titles or executables with commas.");
+        var modeRow = new SettingRow("Pause effects and previews in games", "", segments.Bar, 330, below: true);
+        _gamingModeStatus.TextChanged += (_, _) => modeRow.Description = _gamingModeStatus.Text == "Off" ? "Effects keep running while you play." : _gamingModeStatus.Text + ".";
+        section.Row(modeRow);
+        section.Row(new("Excluded games", "Titles or programs, separated by commas.", InputWithActions("GamingExclusionRow", exclusions, save), -1, below: true));
         UpdateGamingModeStatus();
         return section;
     }

@@ -23,10 +23,27 @@ internal sealed class NativeControlSurface : NativeWindow, IDisposable
     private void Disposed(object? sender, EventArgs args) => Dispose();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint SendMessageW(nint window, uint message, nint wParam, nint lParam);
+    [StructLayout(LayoutKind.Sequential)] private struct PaintState
+    { public nint Dc; public int Erase, Left, Top, Right, Bottom, Restore, Update; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)] public byte[] Reserved; }
+    [DllImport("user32.dll")] private static extern nint BeginPaint(nint window, out PaintState state);
+    [DllImport("user32.dll")] private static extern bool EndPaint(nint window, ref PaintState state);
+    // Answers WM_PAINT. Drawing on the window after its paint has ended marks a
+    // WS_EX_COMPOSITED ancestor dirty again, so the whole page repaints without end.
+    internal static void Paint(nint window, Size size, Action<Graphics> draw)
+    {
+        var dc = BeginPaint(window, out var state);
+        try
+        {
+            if (dc == 0 || size.Width <= 0 || size.Height <= 0) return;
+            using var bitmap = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
+            using (var graphics = Graphics.FromImage(bitmap)) draw(graphics);
+            using var target = Graphics.FromHdc(dc); target.DrawImageUnscaled(bitmap, 0, 0);
+        }
+        finally { EndPaint(window, ref state); }
+    }
     protected override void WndProc(ref Message message)
     {
-        base.WndProc(ref message);
-        if (message.Msg != 0xF || Handle == 0 || _control.ClientSize.Width <= 0 || _control.ClientSize.Height <= 0) return;
+        if (message.Msg != 0xF || Handle == 0 || _control.ClientSize.Width <= 0 || _control.ClientSize.Height <= 0) { base.WndProc(ref message); return; }
         if (_surface?.Size != _control.ClientSize)
         {
             _surface?.Dispose(); _surface = new Bitmap(_control.ClientSize.Width, _control.ClientSize.Height, PixelFormat.Format32bppArgb);
@@ -55,7 +72,8 @@ internal sealed class NativeControlSurface : NativeWindow, IDisposable
             WindowTheme.DrawText(graphics, edit.PlaceholderText, edit.Font, new Rectangle(3, 0, Math.Max(1, edit.ClientSize.Width - 6), edit.ClientSize.Height), WindowTheme.Muted,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
-        using var target = Graphics.FromHwnd(Handle); target.DrawImageUnscaled(_surface, 0, 0);
+        Paint(Handle, _surface.Size, graphics => graphics.DrawImageUnscaled(_surface, 0, 0));
+        message.Result = 0;
     }
     public void Dispose()
     {

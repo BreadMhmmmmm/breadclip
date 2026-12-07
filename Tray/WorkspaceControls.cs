@@ -8,6 +8,7 @@ internal sealed class FormSection : GlassPanel
 {
     private Font _heading = UiScale.Font(12f, FontStyle.Bold, minPt: 9f);
     private Control? _headingControl;
+    private bool _settingRows;
     private readonly HashSet<Control> _notes = [];
     private bool _arranging;
     private int _measuredWidth = -1, _measuredHeight;
@@ -71,6 +72,12 @@ internal sealed class FormSection : GlassPanel
         Watch(control); var row=Rows.RowCount++; Rows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         Rows.Controls.Add(control,0,row); Rows.SetColumnSpan(control,2);
     }
+    internal void Row(SettingRow row) { _settingRows = true; if (_headingControl is not null) _headingControl.Margin = Padding.Empty; row.Anchor = AnchorStyles.Left | AnchorStyles.Top; Full(row); }
+    internal void Remeasure() { if (_arranging) return; _measuredWidth = -1; Parent?.PerformLayout(); Rows.PerformLayout(); }
+    internal bool InViewport
+    {
+        get { var parent = Parent?.Parent; for (var depth = 0; depth < 2 && parent is not null; depth++, parent = parent.Parent) if (parent is PreferenceViewport) return true; return false; }
+    }
     internal void Note(string text)
     {
         var note = new GlassLabel{Text=text,AutoSize=true,MaximumSize=new Size(760,0),ForeColor=WindowTheme.Secondary,Margin=new Padding(0,10,0,8)};
@@ -83,7 +90,7 @@ internal sealed class FormSection : GlassPanel
         Padding = new Padding(UiScale.Px(10, 6));
         Rows.Padding = new Padding(UiScale.Px(10, 6), UiScale.Px(6, 4), UiScale.Px(10, 6), UiScale.Px(10, 6));
         _heading = UiScale.Font(12f, FontStyle.Bold, minPt: 9f);
-        if (_headingControl is SectionHeading heading) heading.ApplyUiScale(_heading);
+        if (_headingControl is SectionHeading heading) { heading.ApplyUiScale(_heading); if (_settingRows) heading.Margin = Padding.Empty; }
         else if (_headingControl is Label headingLabel)
         {
             headingLabel.Font = _heading;
@@ -128,7 +135,8 @@ internal sealed class FormSection : GlassPanel
     private static void ApplyControlScale(Control control, Font bodyFont, Font boldBodyFont)
     {
         if (control is ThemePresetPicker picker) { picker.ApplyUiScale(); return; }
-        if (control is TactileTileGroup tileGroup) { tileGroup.ApplyUiScale(); return; }
+        if (control is UpdateStatusCard) { control.Font = bodyFont; return; }
+        if (control is SettingRow settingRow) { settingRow.ApplyUiScale(bodyFont); return; }
         if (control is HomeLayoutDiagram diagram) { diagram.Font = bodyFont; diagram.Invalidate(); return; }
         if (control is IndicatorPlacement placement)
         {
@@ -195,15 +203,10 @@ internal sealed class FormSection : GlassPanel
                         flow.AutoSize=false;flow.Dock=DockStyle.None;flow.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;flow.Width=flowWidth;
                         flow.Height=flow.GetPreferredSize(new Size(flowWidth,0)).Height;
                     }
-                    else if (child is TactileTileGroup tileGroup)
+                    else if (child is SettingRow settingRow)
                     {
-                        var span = Rows.GetColumnSpan(tileGroup);
-                        var innerWidth = Math.Max(160, contentWidth - Rows.Padding.Horizontal);
-                        var targetWidth = span == 2
-                            ? Math.Max(160, innerWidth - tileGroup.Margin.Horizontal)
-                            : Math.Max(160, (int)Math.Floor(innerWidth * col1Pct) - tileGroup.Margin.Horizontal - 4);
-                        tileGroup.Width = targetWidth;
-                        tileGroup.Height = tileGroup.GetPreferredSize(new Size(targetWidth, 0)).Height;
+                        var rowWidth = Math.Max(80, contentWidth - Rows.Padding.Horizontal);
+                        settingRow.Size = settingRow.GetPreferredSize(new Size(rowWidth, 0));
                     }
                 }
                 _measuredHeight=Rows.GetPreferredSize(new Size(contentWidth,0)).Height+Padding.Vertical;
@@ -226,7 +229,7 @@ internal sealed class FormSection : GlassPanel
     {
         var canvas = BlendSurroundWithParent ? Parent?.BackColor ?? WindowTheme.Surface : WindowTheme.Background;
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
-        var inViewport = Parent?.Parent is PreferenceViewport || Parent?.Parent?.Parent is PreferenceViewport;
+        var inViewport = InViewport;
         if (!inViewport || Width < 3 || Height < 3 || (long)Width * Height > 4_194_304)
         {
             WindowTheme.ClearCanvas(graphics, canvas);
@@ -290,7 +293,7 @@ internal sealed class SectionStack : GlassPanel
         foreach(Control child in Controls)
         {
             if (child is FormSection section) section.ApplyUiScale();
-            else if (child is SectionPair pair) pair.ApplyUiScale();
+            else if (child is SettingsBoard board) board.ApplyUiScale();
         }
         PerformLayout();
     }

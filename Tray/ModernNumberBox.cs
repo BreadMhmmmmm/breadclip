@@ -101,20 +101,18 @@ internal sealed class ModernNumberBox : NumericUpDown
         internal SpinnerPaint(nint window) => AssignHandle(window);
         protected override void WndProc(ref Message message)
         {
+            if (message.Msg == 0xF && Control.FromHandle(Handle) is { } owner)
+            {
+                NativeControlSurface.Paint(Handle, owner.ClientSize, graphics => PaintSpinner(graphics, owner.ClientSize));
+                message.Result = 0; return;
+            }
             base.WndProc(ref message);
             // Scroll and transition snapshots print the control instead of painting it.
             if (message.Msg is 0x317 or 0x318 && message.WParam != 0 && Control.FromHandle(Handle) is { } printed)
             {
                 using var print = Graphics.FromHdc(message.WParam);
                 PaintSpinner(print, printed.ClientSize);
-                return;
             }
-            if (message.Msg != 0xF || Handle == 0) return;
-            var owner = Control.FromHandle(Handle); if (owner is null) return;
-            using var bitmap = new Bitmap(Math.Max(1, owner.Width), Math.Max(1, owner.Height), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-            using var graphics=Graphics.FromImage(bitmap);
-            PaintSpinner(graphics,owner.ClientSize);
-            using var target = Graphics.FromHwnd(Handle); target.DrawImageUnscaled(bitmap, 0, 0);
         }
         public void Dispose() => ReleaseHandle();
     }

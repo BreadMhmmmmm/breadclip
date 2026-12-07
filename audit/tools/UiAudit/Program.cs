@@ -76,7 +76,6 @@ internal static class Program
         var ctxType = trayAsm.GetType("InstantReplay.Tray.TrayApplicationContext", true)!;
         var winType = trayAsm.GetType("InstantReplay.Tray.RecorderWindow", true)!;
         var uiScaleType = trayAsm.GetType("InstantReplay.Tray.UiScale", true)!;
-        var prefPagesType = trayAsm.GetType("InstantReplay.Tray.PreferencePages", true)!;
         var appThemeType = trayAsm.GetType("InstantReplay.Tray.AppTheme", true)!;
 
         var swTotal = Stopwatch.StartNew();
@@ -106,7 +105,6 @@ internal static class Program
         var helpNav = (Button)winType.GetField("_helpNav", Any)!.GetValue(window)!;
         var transition = winType.GetField("_transition", Any)!.GetValue(window)!;
         var transitionCompProp = transition.GetType().GetProperty("Completion", Any)!;
-        var settingsPagesField = winType.GetField("_settingsPages", Any)!;
         var customPageField = winType.GetField("_customisationPage", Any)!;
         var setAppearance = ctxType.GetMethod("SetAppearance", Any)!;
         var defaultAppearance = ctxType.GetProperty("Appearance", Any)!.GetValue(context)!;
@@ -123,13 +121,19 @@ internal static class Program
             return cloned;
         }
 
+        // DoEvents never returns while a control keeps repainting itself; name it and stop.
+        var guard = new BusyGuard(); Application.AddMessageFilter(guard);
         async Task SettleAsync()
         {
+            // Some motion runs only in the foreground. This takes focus, so it is opt-in.
+            if (Environment.GetEnvironmentVariable("UIAUDIT_ACTIVATE") == "1") TakeForeground(window);
+            guard.Restart();
             Application.DoEvents();
             await Task.Delay(120);
             var compTask = (Task)transitionCompProp.GetValue(transition)!;
             await compTask.WaitAsync(TimeSpan.FromSeconds(5));
             Application.DoEvents();
+            guard.Stop();
         }
 
         var issues = new List<GeometryIssue>();
@@ -199,7 +203,6 @@ internal static class Program
             ("minimum", 1094, 939, ["Dark"])
         };
 
-        var showSettingsSec = prefPagesType.GetMethod("ShowAsync", Any)!;
         var customPageType = trayAsm.GetType("InstantReplay.Tray.CustomisationPage", true)!;
         var showCustomSec = customPageType.GetMethod("ShowSectionAsync", Any)!;
 
@@ -214,11 +217,7 @@ internal static class Program
                 await CaptureAndAuditPageAsync("home", w, h, theme, homeNav);
                 await CaptureAndAuditPageAsync("clips", w, h, theme, clipsNav);
 
-                for (var i = 0; i < 4; i++)
-                {
-                    var index = i;
-                    await CaptureAndAuditPageAsync("settings_" + index, w, h, theme, index == 0 ? settingsNav : null, async () => await (Task)showSettingsSec.Invoke(settingsPagesField.GetValue(window)!, [index])!);
-                }
+                await CaptureAndAuditPageAsync("settings", w, h, theme, settingsNav);
                 for (var i = 0; i < 4; i++)
                 {
                     var index = i;
@@ -285,6 +284,43 @@ internal static class Program
 
         Console.WriteLine($"QA_AUDIT_DONE | Pages={pages.Count} | ColdMs={summary.ColdLaunchMs} | Nav30Ms={summary.RapidNav30Ms} | Overflows={pages.Sum(p => p.OverflowCount)} | Overlaps={pages.Sum(p => p.OverlapCount)} | MissingA11y={pages.Sum(p => p.MissingA11yCount)} | SmallTargets={pages.Sum(p => p.SmallTargetCount)}");
         Console.WriteLine($"Mem Cold={memStart.WorkingSetMb:F1}MB/{memStart.GdiObjects}GDI -> Mid={memMid.WorkingSetMb:F1}MB/{memMid.GdiObjects}GDI -> End={memEnd.WorkingSetMb:F1}MB/{memEnd.GdiObjects}GDI");
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    private static void TakeForeground(Form window)
+    {
+        var front = GetForegroundWindow(); if (front == window.Handle) return;
+        var other = GetWindowThreadProcessId(front, out _); var own = GetCurrentThreadId();
+        var attached = other != own && AttachThreadInput(own, other, true);
+        try { SetForegroundWindow(window.Handle); } finally { if (attached) AttachThreadInput(own, other, false); }
+    }
+
+    private sealed class BusyGuard : IMessageFilter
+    {
+        private readonly Dictionary<(nint Window, int Message), int> Counts = [];
+        private long _started = long.MaxValue;
+        internal void Restart() { Counts.Clear(); _cost.Clear(); _lastAt = 0; _started = Environment.TickCount64; }
+        internal void Stop() => _started = long.MaxValue;
+        private readonly Dictionary<(nint Window, int Message), double> _cost = [];
+        private (nint Window, int Message) _last; private long _lastAt;
+        public bool PreFilterMessage(ref Message message)
+        {
+            // The time until the next message belongs to the one before it.
+            var now = Stopwatch.GetTimestamp();
+            if (_lastAt != 0) _cost[_last] = _cost.GetValueOrDefault(_last) + Stopwatch.GetElapsedTime(_lastAt, now).TotalMilliseconds;
+            var key = (message.HWnd, message.Msg); _last = key; _lastAt = now; Counts[key] = Counts.GetValueOrDefault(key) + 1;
+            if (_started == long.MaxValue || Environment.TickCount64 - _started < 10000) return false;
+            foreach (var entry in _cost.OrderByDescending(entry => entry.Value).Take(14))
+            {
+                var path = new List<string>(); for (var control = Control.FromHandle(entry.Key.Window); control is not null; control = control.Parent) path.Add($"{control.GetType().Name}:{control.Name}:{control.Text}{control.Bounds}");
+                Console.WriteLine($"NEVER_IDLE {entry.Value:F0} ms, {Counts.GetValueOrDefault(entry.Key)} x 0x{entry.Key.Message:X} {string.Join(" < ", path.Take(4))}");
+            }
+            Environment.Exit(3); return true;
+        }
     }
 
     private static Control? Find(Control root, Func<Control, bool> match)

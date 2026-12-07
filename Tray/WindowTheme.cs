@@ -235,7 +235,7 @@ internal static partial class WindowTheme
 
         else if(owner is AudioDevicesCard audio)audio.PaintSurface(graphics);
 
-        else if (owner is FormSection section && section.Parent?.Parent is PreferenceViewport) section.PaintSurface(graphics);
+        else if (owner is FormSection { InViewport: true } section) section.PaintSurface(graphics);
         else DrawPanel(graphics, new Rectangle(0, 0, owner.Width - 1, owner.Height - 1));
 
         graphics.Restore(state);
@@ -476,7 +476,7 @@ internal static partial class WindowTheme
 
                 text.BackColor = Input;
 
-                text.BorderStyle = text.Parent is ControlFace && (text is ShortcutInput || text.Name == "SetupFolder") || text.Parent is ModernNumberBox or SearchField or ClipTimeInput ? BorderStyle.None : BorderStyle.FixedSingle;
+                text.BorderStyle = text.Parent is ControlFace && (text is ShortcutInput || text.Name == "SetupFolder") || text.Parent is ModernNumberBox or SearchField or ClipTimeInput or FramedTextBox ? BorderStyle.None : BorderStyle.FixedSingle;
 
                 NativeControlSurface.Attach(text);
 

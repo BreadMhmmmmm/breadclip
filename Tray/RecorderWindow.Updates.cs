@@ -22,18 +22,18 @@ internal sealed partial class RecorderWindow
 
     private readonly UpdateStatusCard _updateCard = new();
     private readonly GlassLabel _updateStatus = new() { Name = "UpdateStatus", AutoSize = true, MaximumSize = new(680, 0), Visible = false };
-    private readonly RoundedButton _checkUpdate = new("Check for updates") { Name = "CheckForUpdates" };
+    private readonly RoundedButton _checkUpdate = new("Check now") { Name = "CheckForUpdates" };
     private readonly RoundedButton _downloadUpdate = new("Download update", true) { Name = "DownloadUpdate", Visible = false };
     private readonly RoundedButton _installStaged = new("Restart & install", true) { Name = "InstallStagedUpdate", Visible = false };
     private readonly RoundedButton _pauseDownload = new("Pause") { Name = "PauseUpdateDownload", Visible = false };
     private readonly RoundedButton _cancelDownload = new("Cancel") { Name = "CancelUpdateDownload", Visible = false };
-    private readonly RoundedButton _viewHistory = new("Release history") { Name = "ViewReleaseHistory" };
+    private readonly RoundedButton _viewHistory = new("History") { Name = "ViewReleaseHistory" };
 
     private FormSection BuildUpdates()
     {
         _updatePrefs = UpdatePreferences.Load(_context.AppDirectory);
         var currentVer = $"{AppUpdates.Current.Major}.{AppUpdates.Current.Minor}.{AppUpdates.Current.Build}";
-        var section = new FormSection("Bread Clip updates", "\uE72C");
+        var section = new FormSection("Updates", "\uE72C");
 
         // Native 7-state Apple Liquid Glass update status card
         var lastResult = UpdateInstallResult.Load(_context.AppDirectory);
@@ -80,7 +80,7 @@ internal sealed partial class RecorderWindow
             dialog.ShowDialog(this);
         };
 
-        var actionRow = new FlowLayoutPanel
+        var actionRow = new GlassFlow
         {
             Dock = DockStyle.Top,
             AutoSize = true,
@@ -94,31 +94,9 @@ internal sealed partial class RecorderWindow
             actionRow.Controls.Add(btn);
         }
 
-        var automatic = new ModernCheckBox
-        {
-            Text = "Check for updates when Bread Clip opens",
-            SettingRowStyle = true, IconGlyph = "\uE72C",
-            Description = "Automatically check GitHub releases on launch.",
-            AutoSize = false, Width = 520, Height = 64, Anchor = AnchorStyles.Left | AnchorStyles.Top, Margin = new Padding(0, 8, 0, 8),
-            Name = "AutomaticUpdates", Checked = _updatePrefs.CheckAutomatically
-        };
-        var autoDownload = new ModernCheckBox
-        {
-            Text = "Download updates automatically in the background",
-            SettingRowStyle = true, IconGlyph = AppIcons.SaveReplay,
-            Description = "Stage verified update packages quietly in the background.",
-            AutoSize = false, Width = 520, Height = 64, Anchor = AnchorStyles.Left | AnchorStyles.Top, Margin = new Padding(0, 0, 0, 8),
-            Name = "AutoDownloadUpdates", Checked = _updatePrefs.AutoDownload
-        };
-        var pauseInGame = new ModernCheckBox
-        {
-            Text = "Pause update downloads and popups while gaming",
-            SettingRowStyle = true, IconGlyph = "\uE7FC",
-            Description = "Pause downloads while fullscreen gameplay is detected.",
-            AutoSize = false, Width = 520, Height = 64, Anchor = AnchorStyles.Left | AnchorStyles.Top, Margin = new Padding(0, 0, 0, 8),
-            Name = "PauseUpdatesInGame", Checked = _updatePrefs.PauseDuringGameplay
-        };
-
+        var automatic = SettingToggle("AutomaticUpdates", _updatePrefs.CheckAutomatically);
+        var autoDownload = SettingToggle("AutoDownloadUpdates", _updatePrefs.AutoDownload);
+        var pauseInGame = SettingToggle("PauseUpdatesInGame", _updatePrefs.PauseDuringGameplay);
         var channelCombo = new ModernComboBox { Name = "UpdateChannelSelector", DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
         channelCombo.Items.AddRange(["Preview (Early access)", "Stable (Recommended)"]);
         channelCombo.SelectedIndex = _updatePrefs.Channel == UpdateChannel.Stable ? 1 : 0;
@@ -143,10 +121,10 @@ internal sealed partial class RecorderWindow
         section.Full(_updateCard);
         section.Full(actionRow);
         section.Full(_updateStatus);
-        section.Add("Release channel", channelCombo);
-        section.Full(automatic);
-        section.Full(autoDownload);
-        section.Full(pauseInGame);
+        section.Row(new("Release channel", "", channelCombo, 236));
+        section.Row(new("Check when Bread Clip opens", "", automatic));
+        section.Row(new("Download in the background", "Updates are verified before they are installed.", autoDownload));
+        section.Row(new("Pause updates while gaming", "", pauseInGame));
 
         Shown += async (_, _) =>
         {

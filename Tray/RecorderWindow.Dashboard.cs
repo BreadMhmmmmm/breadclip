@@ -466,7 +466,7 @@ internal sealed partial class RecorderWindow
             _libraryToolbar.PerformLayout();
         }
 
-        _settingsPages?.ApplyUiScale();
+        if (_settingsView is not null) { _settingsView.Padding = new(0, UiScale.Px(14, 8), 0, 0); _settingsView.ApplyUiScale(); }
         if (_settingsApplyBar is not null)
         {
             _settingsApplyBar.Height = UiScale.Px(76, 56);
@@ -478,7 +478,7 @@ internal sealed partial class RecorderWindow
             _settingsApplyNote.Padding = new Padding(UiScale.Px(8, 5), 0, UiScale.Px(18, 12), 0);
         }
         _apply.Width = UiScale.Px(184, 142);
-        _apply.Font = bodyFont;
+        _apply.Font = _discard.Font = bodyFont; _discard.Width = UiScale.Px(120, 96);
 
         _customisationPage?.ApplyUiScale();
         _helpStack?.ApplyUiScale();

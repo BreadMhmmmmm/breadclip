@@ -185,15 +185,8 @@ internal sealed partial class RecorderWindow : Form
 
 	private readonly CheckBox _microphone = new ModernCheckBox
 	{
-		Text = "Include microphone in clips",
-		SettingRowStyle = true,
-		IconGlyph = "\ue720",
-		Description = "Capture your voice alongside system and game audio.",
+		ToggleStyle = true,
 		AutoSize = false,
-		Width = 340,
-		Height = 64,
-		Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top,
-		Margin = new Padding(0, 4, 0, 8),
 		AccessibleName = "Record microphone",
 		Name = "MicrophoneEnabled"
 	};
@@ -223,11 +216,8 @@ internal sealed partial class RecorderWindow : Form
 
 	private readonly ComboBox _quality = QualityControl();
 
-	private TactileTileGroup? _qualityTiles;
 
-	private TactileTileGroup? _fpsTiles;
 
-	private GlassLabel? _captureProfileSummary;
 
 
 	private readonly ComboBox _quickQuality = QualityControl();
@@ -825,13 +815,10 @@ internal sealed partial class RecorderWindow : Form
 		_quality.SelectedIndexChanged += (object? _, EventArgs _) =>
 		{
 			UpdateFpsChoices(recorderWindow._quality, recorderWindow._fps);
-			recorderWindow._qualityTiles?.RefreshFromSource();
-			recorderWindow._fpsTiles?.RefreshFromSource();
 			recorderWindow.UpdateLiveProfileSummary();
 		};
 		_fps.SelectedIndexChanged += (object? _, EventArgs _) =>
 		{
-			recorderWindow._fpsTiles?.RefreshFromSource();
 			recorderWindow.UpdateLiveProfileSummary();
 		};
 		_quickQuality.SelectedIndexChanged += (object? _, EventArgs _) =>
@@ -969,7 +956,6 @@ internal sealed partial class RecorderWindow : Form
 	private GlassLayout? _libraryToolbar;
 	private RoundedButton? _openClipsFolder;
 	private GlassFlow? _libraryViewRow;
-	private PreferencePages? _settingsPages;
 	private GlassPanel? _settingsApplyBar;
 	private GlassLabel? _settingsApplyNote;
 	private TimelineControlsBar? _editorControlsBar;
@@ -1206,357 +1192,6 @@ internal sealed partial class RecorderWindow : Form
 	}
 
 
-	private void BuildSettings(Control parent)
-	{
-		PreferencePages layout = (_settingsPages = new PreferencePages("Settings"));
-		FormSection recording = new FormSection("Capture setup", "\ue714");
-		FormSection launch = new FormSection("Windows startup", "\ue7f4");
-		FormSection shortcuts = new FormSection("Replay & highlights", "\ue765");
-		GlassLabel startupFeedback = new GlassLabel
-		{
-			AutoSize = true,
-			ForeColor = WindowTheme.Secondary,
-			MaximumSize = new Size(760, 0)
-		};
-		ModernCheckBox windowsStartup = new ModernCheckBox
-		{
-			Text = "Start Bread Clip when I sign in",
-			SettingRowStyle = true,
-			IconGlyph = "\ue7f4",
-			Description = "Launch quietly in the system tray when Windows starts.",
-			AutoSize = false,
-			Width = 340,
-			Height = 64,
-			Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top,
-			Margin = new Padding(0, 4, 0, 8),
-			Name = "StartWithWindows"
-		};
-		bool syncingWindowsStartup = false;
-		try
-		{
-			windowsStartup.Checked = WindowsStartup.IsEnabled(_context.AppDirectory);
-		}
-		catch (Exception ex)
-		{
-			windowsStartup.Enabled = false;
-			_context.ReportUiError("windows_startup_check_failed", ex);
-			startupFeedback.Text = "Windows startup could not be checked. Restart Bread Clip to try again.";
-		}
-		windowsStartup.CheckedChanged += (object? _, EventArgs _) =>
-		{
-			if (syncingWindowsStartup)
-			{
-				return;
-			}
-			try
-			{
-				WindowsStartup.SetEnabled(windowsStartup.Checked, _context.AppDirectory);
-				startupFeedback.Text = (windowsStartup.Checked ? "Starts quietly in the system tray." : "Windows startup is off.");
-			}
-			catch (Exception ex2)
-			{
-				syncingWindowsStartup = true;
-				try
-				{
-					windowsStartup.Checked = !windowsStartup.Checked;
-				}
-				finally
-				{
-					syncingWindowsStartup = false;
-				}
-				startupFeedback.Text = "Could not change Windows startup: " + ex2.Message;
-			}
-		};
-		launch.Full(windowsStartup);
-		launch.Full(startupFeedback);
-		ModernCheckBox startup = new ModernCheckBox
-		{
-			Text = "Start recording when I open Bread Clip",
-			SettingRowStyle = true,
-			IconGlyph = "\ue714",
-			Description = "Begin buffering instant replay automatically on launch.",
-			AutoSize = false,
-			Width = 340,
-			Height = 64,
-			Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top,
-			Margin = new Padding(0, 6, 0, 8),
-			Checked = _context.RecordOnLaunch,
-			Name = "RecordOnLaunch"
-		};
-		bool updatingStartup = false;
-		startup.CheckedChanged += (object? _, EventArgs _) =>
-		{
-			if (updatingStartup)
-			{
-				return;
-			}
-			try
-			{
-				_context.SetRecordOnLaunch(startup.Checked);
-			}
-			catch (Exception ex2)
-			{
-				updatingStartup = true;
-				try
-				{
-					startup.Checked = _context.RecordOnLaunch;
-				}
-				finally
-				{
-					updatingStartup = false;
-				}
-				MessageBox.Show(this, ex2.Message, "Could not save startup preference", MessageBoxButtons.OK, MessageBoxIcon.Hand);
-			}
-		};
-		launch.Full(startup);
-		launch.Note("Windows startup opens the tray app. Recording on launch is a separate choice.");
-		GlassLayout displayRow = new GlassLayout
-		{
-			Dock = DockStyle.Fill,
-			Height = 44,
-			ColumnCount = 2,
-			RowCount = 1,
-			Margin = Padding.Empty
-		};
-		displayRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-		displayRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 44f));
-		displayRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-		_display.Dock = DockStyle.Fill;
-		_rescan.Dock = DockStyle.Fill;
-		_rescan.AutoSize = false;
-		if (_rescan is RoundedButton refreshDisplay)
-		{
-			refreshDisplay.WithIcon("\ue72c", only: true);
-		}
-		_rescan.MinimumSize = Size.Empty;
-		_rescan.Margin = new Padding(UiScale.Px(6, 4), 0, 0, 0);
-		displayRow.Controls.Add(_display, 0, 0);
-		displayRow.Controls.Add(_rescan, 1, 0);
-		recording.Add("Primary display", displayRow, "\ue7f4");
-		RoundedButton screens = new RoundedButton("Choose recording screens…")
-		{
-			Name = "SelectRecordingScreens",
-			RaisedSurface = true
-		}.WithIcon("\ue7fc");
-		screens.Click += async (object? _, EventArgs _) =>
-		{
-			await ChooseRecordingScreensAsync();
-		};
-		recording.Add("Multiple screens", screens, "\ue7fc");
-		_quality.Visible = false;
-		_qualityTiles = new TactileTileGroup("QualityTiles", "Recording quality")
-		{
-			PreferredMaxColumns = 2,
-			TileHeight = 52
-		};
-		_qualityTiles.Controls.Add(_quality);
-		_qualityTiles.BindToComboBox(_quality, DescribeQualityTile);
-		recording.Add("Quality", _qualityTiles, "\uf105");
-		_fps.Visible = false;
-		_fpsTiles = new TactileTileGroup("FpsTiles", "Frame rate")
-		{
-			PreferredMaxColumns = 3,
-			TileHeight = 48
-		};
-		_fpsTiles.Controls.Add(_fps);
-		_fpsTiles.BindToComboBox(_fps, DescribeFpsTile);
-		recording.Add("Frame rate", _fpsTiles, "\ue945");
-		recording.Note("Ultra · 1440p supports up to 144 FPS. Max Quality · 4K supports up to 60 FPS.");
-
-		FormSection captureProfile = new FormSection("Capture profile & live status", "\ue9d2");
-		_captureProfileSummary = new GlassLabel
-		{
-			Name = "CaptureProfileSummary",
-			AutoSize = true,
-			MaximumSize = new Size(900, 0),
-			ForeColor = WindowTheme.Text,
-			Margin = new Padding(0, 4, 0, 6)
-		};
-		captureProfile.Full(_captureProfileSummary);
-		UpdateLiveProfileSummary();
-
-		FormSection audio = new FormSection("Sources & levels", "\ue767");
-		audio.Full(_microphone);
-		audio.Add("Game and apps", Level(_gameVolume), "\ue767");
-		audio.Add("My microphone", Level(_micVolume), "\ue720");
-		audio.Add("Discord", Level(_discordVolume), "\ue95e");
-		audio.Add("Discord connection", _discordState, "\ue95e");
-		audio.Note("Levels apply to new saves. Adjust individual Discord voices in Discord.");
-		FormSection storage = new FormSection("Clip storage", "\ue8b7");
-		_clipsFolderPath.Text = _context.ClipsDirectory;
-		storage.Add("Clips folder", _clipsFolderPath, "\ue8b7");
-		RoundedButton openFolder = new RoundedButton("Open clips folder") { RaisedSurface = true }.WithIcon("\ue8b7");
-		openFolder.Click += (object? _, EventArgs _) =>
-		{
-			_context.OpenClipsFolder();
-		};
-		_changeClipsFolder.Name = "ChangeClipsFolder";
-		if (_changeClipsFolder is RoundedButton changeFolderBtn)
-		{
-			changeFolderBtn.RaisedSurface = true;
-			changeFolderBtn.WithIcon("\ue70f");
-		}
-		_changeClipsFolder.Click += async (object? _, EventArgs _) =>
-		{
-			await ChangeClipsFolderAsync();
-		};
-		storage.Add("", Row(_changeClipsFolder, openFolder));
-		storage.Note("New clips go here. Existing clips and replay history stay put.");
-		shortcuts.Add("Save replay", _shortcutNote, "\ue765");
-		RoundedButton changeShortcut = new RoundedButton("Change save shortcut") { RaisedSurface = true }.WithIcon("\ue70f");
-		changeShortcut.Click += (object? _, EventArgs _) =>
-		{
-			using ShortcutDialog shortcutDialog = new ShortcutDialog(_context);
-			shortcutDialog.ShowDialog(this);
-		};
-		shortcuts.Add("", changeShortcut);
-		BuildHighlightSettings(shortcuts);
-		shortcuts.Note("The save shortcut uses your selected duration. Ctrl+Alt+F2–F6 saves 1–5 minutes.");
-		layout.AddPage("Recording", "\ue714", new SectionPair("RecordingTopPair", recording, BuildGamingModeSettings()), captureProfile);
-		var audioRouting = new FormSection("Separate microphone and game audio", "\ue767");
-		audioRouting.Note("With SteelSeries Sonar, set your game to Sonar Gaming and choose Sonar Microphone as the Bread Clip input. Route mic monitoring to a playback device outside the captured mix, or turn off monitoring in Sonar. Game Only records audio from the selected game instead of the playback mix.");
-		layout.AddPage("Audio", "\ue767", new SectionPair("AudioTopPair", audio, audioRouting));
-		layout.AddPage("Storage", "\ue8b7", storage);
-		layout.AddPage("App & keys", "\ue713", new SectionPair("AppKeysTopPair", launch, shortcuts), BuildUpdates());
-		GlassPanel applyBar = (_settingsApplyBar = new GlassPanel
-		{
-			Name = "SettingsApplyBar",
-			Dock = DockStyle.Bottom,
-			Height = 76,
-			Padding = new Padding(0, 12, 8, 4)
-		});
-		GlassLabel note = (_settingsApplyNote = new GlassLabel
-		{
-			Text = "Apply capture changes when ready. Display, quality, FPS or microphone changes clear unsaved replay history.",
-			Dock = DockStyle.Fill,
-			ForeColor = WindowTheme.Secondary,
-			TextAlign = ContentAlignment.MiddleLeft,
-			Padding = new Padding(8, 0, 18, 0)
-		});
-		_apply.Text = "Apply changes";
-		_apply.AccessibleName = "Apply recording settings";
-		_apply.Dock = DockStyle.Right;
-		_apply.AutoSize = false;
-		_apply.Width = 184;
-		_apply.MinimumSize = Size.Empty;
-		if (_apply is RoundedButton applyAction)
-		{
-			applyAction.WithIcon("\ue73e");
-		}
-		applyBar.Controls.Add(note);
-		applyBar.Controls.Add(_apply);
-		layout.SelectionChanged += (int index) =>
-		{
-			_apply.Visible = index < 2;
-			note.Text = ((index < 2) ? "Apply capture changes when ready. Display, quality, FPS or microphone changes clear unsaved replay history." : "Changes in this section save automatically.");
-		};
-		if (parent is ScrollableControl scroller)
-		{
-			scroller.AutoScroll = false;
-			scroller.AutoScrollMinSize = Size.Empty;
-		}
-		parent.Controls.Add(layout);
-		parent.Controls.Add(applyBar);
-		((ModernComboBox)_duration).PickerRequested = ShowDurationDropdown;
-		((ModernComboBox)_display).PickerRequested = async () =>
-		{
-			await ChooseRecordingScreensAsync();
-		};
-		((ModernComboBox)_quickTarget).PickerRequested = async () =>
-		{
-			await ChooseRecordingScreensAsync();
-		};
-		_display.Format += (object? _, ListControlConvertEventArgs args) =>
-		{
-			if (args.ListItem is Display display)
-			{
-				args.Value = display.Label;
-			}
-		};
-		_display.SelectedIndexChanged += async (object? _, EventArgs _) =>
-		{
-			await RecordingScreenChangedAsync(_display);
-		};
-		_rescan.Click += (object? _, EventArgs _) =>
-		{
-			ReloadSettings();
-		};
-		_apply.Click += async (object? _, EventArgs _) =>
-		{
-			Display[] targets = ScreenTargets(_display.SelectedItem);
-			Display display = targets.FirstOrDefault();
-			if ((object)display != null)
-			{
-				TrayApplicationContext context = _context;
-				int frameRate = (int)_fps.SelectedItem;
-				bool? captureMicrophone = _microphone.Checked;
-				AudioMixSettings audioMix = new AudioMixSettings((double)_gameVolume.Value / 100.0, (double)_micVolume.Value / 100.0, (double)_discordVolume.Value / 100.0);
-				RecordingQuality? quality = _quality.SelectedItem as RecordingQuality?;
-				Func<bool?> confirmReplayReset = ConfirmCaptureChange;
-				await context.ApplySettingsAsync(display, frameRate, captureMicrophone, audioMix, quality, targets, null, confirmReplayReset);
-			}
-		};
-		static Control Level(NumericUpDown number)
-		{
-			ModernSlider slider = new ModernSlider
-			{
-				Minimum = 0,
-				Maximum = 400,
-				Value = (int)number.Value,
-				Width = UiScale.Px(220, 160),
-				AccessibleName = number.AccessibleName
-			};
-			bool syncing = false;
-			slider.ValueChanged += (object? _, EventArgs _) =>
-			{
-				if (!syncing)
-				{
-					number.Value = slider.Value;
-				}
-			};
-			slider.Enabled = number.Enabled;
-			number.EnabledChanged += (object? _, EventArgs _) =>
-			{
-				slider.Enabled = number.Enabled;
-			};
-			number.ValueChanged += (object? _, EventArgs _) =>
-			{
-				syncing = true;
-				try
-				{
-					slider.Value = (int)number.Value;
-				}
-				finally
-				{
-					syncing = false;
-				}
-			};
-			// The slider absorbs narrow columns so the value is never cut off.
-			GlassLayout row = new GlassLayout
-			{
-				Name = "AudioLevelRow",
-				ColumnCount = 3,
-				RowCount = 1,
-				AutoSize = true,
-				AutoSizeMode = AutoSizeMode.GrowAndShrink,
-				Anchor = AnchorStyles.Left | AnchorStyles.Right,
-				Margin = Padding.Empty
-			};
-			row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-			row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-			row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-			row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-			slider.MinimumSize = new Size(60, 0);
-			slider.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-			number.Anchor = AnchorStyles.None;
-			row.Controls.Add(slider, 0, 0);
-			row.Controls.Add(number, 1, 0);
-			row.Controls.Add(new GlassLabel { Text = "%", AutoSize = true, Anchor = AnchorStyles.None, Margin = new Padding(4, 0, 0, 0) }, 2, 0);
-			return row;
-		}
-	}
-
-
 	private static FlowLayoutPanel Row(params Control[] controls)
 	{
 		GlassFlow glassFlow = new GlassFlow();
@@ -1606,6 +1241,12 @@ internal sealed partial class RecorderWindow : Form
 	}
 
 
+	private static int[] FrameRateChoices(RecordingQuality preset, IReadOnlyList<Display> displays)
+	{
+		var refresh = displays.Where(target => target.RefreshRate > 1).Select(target => target.RefreshRate).DefaultIfEmpty(int.MaxValue).Min();
+		return VideoFrameRate.Presets.Where(rate => rate <= preset.MaximumFrameRate() && (rate == 30 || rate - 1 <= refresh)).ToArray();
+	}
+
 	private static void UpdateFpsChoices(ComboBox quality, ComboBox fps, int? preferred = null)
 	{
         var displays = quality.FindForm() is RecorderWindow form
@@ -1618,8 +1259,7 @@ internal sealed partial class RecorderWindow : Form
 		}
 		RecordingQuality preset = (RecordingQuality)selectedItem;
 		int requested = preferred ?? ((fps.SelectedItem is int current) ? current : 30);
-		var refresh = displays.Where(target => target.RefreshRate > 1).Select(target => target.RefreshRate).DefaultIfEmpty(int.MaxValue).Min();
-        int[] choices = VideoFrameRate.Presets.Where(rate => rate <= preset.MaximumFrameRate() && (rate == 30 || rate - 1 <= refresh)).ToArray();
+        int[] choices = FrameRateChoices(preset, displays);
 		int selected = choices.LastOrDefault((int num2) => num2 <= requested, choices[0]);
 		if (fps.Items.Cast<object>().SequenceEqual(choices.Cast<object>()))
 		{
@@ -1663,48 +1303,6 @@ internal sealed partial class RecorderWindow : Form
 		return combo;
 	}
 
-	private static (string Title, string Subtitle, string Glyph) DescribeQualityTile(object item)
-	{
-		if (item is not RecordingQuality quality) return (item?.ToString() ?? "", "", "\uf105");
-		var profile = quality.Profile();
-		var labelParts = quality.Label().Split('·');
-		var title = labelParts[0].Trim();
-		var subtitle = $"{profile.Height}p · {profile.Bitrate / 1_000_000} Mb/s";
-		var glyph = quality switch
-		{
-			RecordingQuality.Compact => "\ue714",
-			RecordingQuality.Balanced => "\uf105",
-			RecordingQuality.Qhd => "\ue945",
-			_ => "\ue9d2"
-		};
-		return (title, subtitle, glyph);
-	}
-
-	private static (string Title, string Subtitle, string Glyph) DescribeFpsTile(object item)
-	{
-		if (item is not int fps) return (item?.ToString() ?? "", "", "\ue945");
-		var subtitle = fps <= 30 ? "Light CPU" : fps <= 60 ? "Balanced" : "High refresh";
-		var glyph = fps <= 30 ? "\ue917" : fps <= 60 ? "\ue945" : "\ue9d2";
-		return ($"{fps} FPS", subtitle, glyph);
-	}
-
-	internal void UpdateLiveProfileSummary()
-	{
-		if (_captureProfileSummary is null || IsDisposed) return;
-		var screens = ScreenTargets(_display.SelectedItem).Length;
-		var screenText = screens > 1 ? $"{screens} displays" : "Primary display";
-		var quality = _quality.SelectedItem is RecordingQuality selectedQ ? selectedQ.Label() : _context.Quality.Label();
-		var fps = _fps.SelectedItem is int selectedFps ? selectedFps : _context.FrameRate;
-		var gaming = _context.Creator.GamingMode switch
-		{
-			GamingModePreference.Off => "Gaming Mode Off",
-			GamingModePreference.On => "Gaming Mode On",
-			_ => _context.GamingModeActive ? "Gaming Mode Active" : "Gaming Mode Auto"
-		};
-		_captureProfileSummary.Text = $"{screenText}  ·  {quality}  ·  {fps} FPS  ·  {gaming}";
-	}
-
-
     private bool _togglingRecording;
     internal void UpdateRecorderState(string status, string lastSaved, bool canConfigure, bool canSave)
     {
@@ -1729,6 +1327,8 @@ internal sealed partial class RecorderWindow : Form
 		_discordVolume.Enabled = canConfigure && _context.DiscordConnected;
 		_discordState.Text = _context.DiscordStatus;
 		_apply.Enabled = canConfigure && ScreenTargets(_display.SelectedItem).Length != 0;
+		UpdateSettingsPending();
+		UpdateDiscordRow();
 		_save.Enabled = canSave;
 		_duration.Enabled = canConfigure;
 		ComboBox quickQuality = _quickQuality;
@@ -1890,8 +1490,6 @@ internal sealed partial class RecorderWindow : Form
 				UpdateQualityChoices(_quickQuality, ScreenTargets(_quickTarget.SelectedItem), quickQuality as RecordingQuality? ?? _context.Quality);
 				UpdateFpsChoices(_quality, _fps, settingsFps ?? _context.FrameRate);
 				UpdateFpsChoices(_quickQuality, _quickFps, quickFps ?? _context.FrameRate);
-				_qualityTiles?.RefreshFromSource();
-				_fpsTiles?.RefreshFromSource();
 				UpdateLiveProfileSummary();
 				_loadedQuality = _context.Quality;
 				_loadedFrameRate = _context.FrameRate;
@@ -1900,7 +1498,8 @@ internal sealed partial class RecorderWindow : Form
 				_micVolume.Value = (decimal)(_context.AudioMix.Microphone * 100.0);
 				_discordVolume.Value = (decimal)(_context.AudioMix.Discord * 100.0);
 				_discordState.Text = _context.DiscordStatus;
-				_apply.Enabled = _canConfigure && _display.SelectedItem is Display;
+				_apply.Enabled = _canConfigure && ScreenTargets(_display.SelectedItem).Length != 0;
+				UpdateSettingsPending();
 				UpdateSaveEstimate();
 				UpdateQuickApply();
 			}
