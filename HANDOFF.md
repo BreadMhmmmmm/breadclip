@@ -130,6 +130,12 @@ Low CPU/RAM/GPU is the top priority.
 
 ## 8. Change log
 
+- 2026-12-07 (Claude): **Application audit, 0.346.0-preview** (branch `audit/2026-12-comprehensive`, local only):
+  - New editing pane (tool rail), Settings (cards) and Customisation (categories with a fixed preview), all chosen by the user; roomier Replay controls in narrow and portrait windows.
+  - Lost microphones and outputs reconnect without clearing replay history; bounded log; shorter stall after first opening; plain message for damaged clips. Full list in `audit/BUG_REGISTER.md`.
+  - Settings and clip sidecar formats unchanged; no new production dependencies.
+  - Verification: Release build 0 errors, suite 99/99, UI scan of 154 page states clean. Package `artifacts/portable-20261207-v0.346.0-preview-final/BreadClip-win-x64.zip` passed 508 file checks, SHA-256 `E7CDBD905BE6196626A3E42A27AA17865938748438065D731FDED5491048237C`. It has not been launched or installed; the user's app was running. Limits and older failing checks: `audit/TEST_REPORT.md`.
+
 - 2026-12-06 (Antigravity): **Actionable Error Surfacing & Opt-In Bug Reporting (`Tray/BugReportBuilder.cs`, `Tray/TrayApplicationContext.cs`, `Tray/DashboardControls.cs`, `Tray/RecorderWindow.Dashboard.cs`, `Tray/RecorderWindow.cs`)**:
   - **Root cause:** `RecorderStatusBar` only widened its status text for `"Capture failed:"` while `RecordingStatus()` returned `"Recording interrupted — retrying"` without the exception message, leaving the status bar truncated to `"Recording interrupted —…"` with no way to inspect or report the underlying error.
   - **Fix:** Added `LastErrorMessage` / `LastErrorDetails` tracking on `TrayApplicationContext` (cleared on clean start/save), updated `RecordingStatus()` to include the concise error message, widened `RecorderStatusBar` for both `"Capture failed:"` and `"Recording interrupted"` with a clickable `· Click to report` action opening Help, and added `BugReportBuilder` + a **Diagnostics & bug report** section in Help (`Report a bug` → pre-filled GitHub Issue on `BreadMhmmmmm/breadclip`, `Copy diagnostics` with `%USERPROFILE%` path sanitization, and `Open log folder`). Zero background telemetry or new dependencies.
@@ -376,6 +382,8 @@ Low CPU/RAM/GPU is the top priority.
 | 2026-11-24 | Antigravity | Initial inspection of source root and portable folder. Created `AGENTS.md` and `HANDOFF.md` in both locations. Confirmed source is 0.280.0-preview, no git. No application code, builds or assets modified. |
 
 ## 9. Outstanding tasks
+
+- Audit follow-up (2026-12-07): start with `audit/CHECKLIST.md` and `audit/FINAL_RECOMMENDATIONS.md`. Open: BC-017, BC-022 to BC-025, BC-047, BC-048, BC-054. BC-017 (replay history lost on a display interruption) needs the user's approval because it changes the capture lifecycle.
 
 - Desktop Companion still needs physical multimonitor and mixed DPI coverage, hardware capture and clip save validation, and a sustained gameplay profile including Desktop Window Manager GPU cost. A short idle run surfaced no measurable GPU engine usage attributed to the fixture process. The broad verification run passed scaling and original sprite checks before reaching its 26-second time limit.
 

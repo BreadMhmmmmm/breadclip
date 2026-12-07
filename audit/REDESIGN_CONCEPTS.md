@@ -1,6 +1,8 @@
 # Redesign concepts
 
-Nothing here has been built into the app. These are working browser prototypes using Bread Clip's colours, font and Windows icons. Saving, importing, sharing and caption generation are placeholders. Native rendering, motion and performance still need testing after a concept is chosen.
+**Outcome (2026-12-07):** the user chose editing pane B, Settings B and Customisation A. All three are now built into the app; see `CHANGELOG.md`. The rest of this file is the original comparison.
+
+These are working browser prototypes using Bread Clip's colours, font and Windows icons. Saving, importing, sharing and caption generation are placeholders. Native rendering, motion and performance still need testing after a concept is chosen.
 
 ## Editing pane (choose one)
 

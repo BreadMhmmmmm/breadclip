@@ -15,17 +15,17 @@ Status: `[x]` done with evidence, `[~]` partly done, `[ ]` not started, `[!]` bl
 - [x] Build Settings B: `settings-board` check 5/5, suite clean, foreground scan of 134 page states clean except 6 small Home/Clips targets. Dark and Light only. Discord "Connect" not tried with a live recording
 - [x] Build Customisation A: `customisation-board` check 10/10, suite clean, foreground scan of 154 page states with no overflow or overlap. The scan found 5 unnamed colour buttons (50 results); fixed and covered by the check, scan not repeated. 6 small Home/Clips targets remain. Dark and Light only. Older checks: `scroll-splash` and `interaction-polish` fail as before, `customisation` times out as before, `customisation-polish` now passes its Customisation part and now passes fully (BC-036 was an outdated check)
 - [x] Replay controls in narrow and full-size windows (user request, BC-039)
-- [ ] Functional inventory: every control, keyboard path, restart persistence
-- [~] Performance: one 30 s live sample only. Packaged start-up, idle, recording, long-run memory and frame times outstanding
-- [ ] Motion: rapid and interrupted use, reduced motion
+- [~] Functional inventory: covered by the checks in `TEST_REPORT.md`; Home layout restart tested. Not every control by hand or every setting across a restart
+- [~] Performance: original against current, first window and a 30-minute recording measured (`PERFORMANCE_REPORT.md`). Packaged start-up [!] blocked while the user's app runs; game FPS and runs over 2 hours outstanding
+- [~] Motion: pane, sidebar, routes, rapid switching and reduced motion checked. Smaller animations not reviewed one by one
 - [~] Scaling: simulated client sizes, plus real moves, half-width, maximise, minimise and restore on 2560x1440 and portrait 1080x1920 at 100% (`monitor-move`). Real 125/150/200% scaling, Snap gestures and other monitor sizes outstanding. The 1094 px minimum (chosen by the user) means a half of a 1920 px screen cannot hold the window
-- [~] Themes: Dark and Light scanned; other themes outstanding
-- [~] Accessibility: names and target sizes scanned; keyboard, contrast, screen reader outstanding
+- [x] Themes: 14 themes on 4 pages inspected at reduced size; main text contrast at least 4.5:1
+- [~] Accessibility: names, target sizes, Tab order and contrast checked; High Contrast and a real screen reader outstanding
 - [~] Recording stress: capture, encoder, storage and export failures, shortcut lifecycle, folder change, two real screens, 30/144/240 FPS switching, 60 FPS cadence and Media Foundation fallback pass (`stress.sh`, private TEMP). Long sessions, real games and game FPS, sleep/resume, physical unplugging and low disk outstanding. `device-loss-smoke` and `physical-capture-smoke` not run: they could disturb the user's live recorder or display
-- [~] Failure scenarios: existing suite plus injected microphone and playback loss; the rest outstanding
+- [~] Failure scenarios: suite, injected device loss and disk-full, damaged clips. Physical unplugging, sleep/wake and a really full disk outstanding
 - [x] Independent review of `224da10..d028bd0`: no P0/P1, 4 P2, 8 P3. Fixed as BC-040 to BC-046; BC-047 and BC-048 remain. Later commits not independently reviewed
-- [ ] Version bump, HANDOFF.md, packaged build and package verification
-- [ ] AUDIT_REPORT, PERFORMANCE_REPORT, DESIGN_REVIEW, REDESIGN_CONCEPTS, TEST_REPORT, CHANGELOG, FINAL_RECOMMENDATIONS
+- [x] 0.346.0-preview, HANDOFF.md, package built and 508 files verified. Package not launched
+- [x] All reports written. No screen recordings
 
 ## Commands (Git Bash, source root)
 ```

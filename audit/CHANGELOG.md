@@ -1,0 +1,24 @@
+# Audit changes (0.345.0-preview to 0.346.0-preview)
+
+Branch `audit/2026-12-comprehensive`, local only. IDs refer to `BUG_REGISTER.md`.
+
+**Recording and sound**
+- A lost microphone or playback device reconnects without clearing replay history; changing the Windows output is followed (BC-001, BC-016, BC-035).
+- Surround and high-rate outputs are converted instead of recording silence (BC-037). Not tested on a surround device.
+- Clear notices when sound is missing, with steps that work (BC-040 to BC-042, BC-045, BC-046).
+- The log no longer grows without limit (BC-002).
+
+**Interface**
+- New editing pane, Settings and Customisation pages.
+- Roomier Replay controls in narrow, half-width and portrait windows (BC-039).
+- The window and Home cards fit smaller and portrait monitors (BC-019, BC-038).
+- The editor's Export options have their own button (BC-043, BC-044).
+- Crop labels and the guided tour highlight fixed (BC-049, BC-050).
+- The stall after first opening fell from about 5.7 s to about 2.1 s in development builds (BC-051).
+- Replay controls are no longer cut off after some resizes (BC-052).
+- Damaged clips explain the problem on the page instead of showing an error code (BC-053).
+
+**Testing**
+- New checks: `editor-rail`, `settings-board`, `customisation-board`, `dock-layout`, `monitor-move`, `theme-matrix`, `playback-reconnect-smoke`, `microphone-reconnect-smoke`, `recording-soak`, `first-window-profile`, `resilience`, and the `UiAudit` scanner.
+
+Settings and clip sidecar formats are unchanged. No production dependencies were added.
