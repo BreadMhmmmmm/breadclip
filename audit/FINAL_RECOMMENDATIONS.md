@@ -1,7 +1,7 @@
 # Final recommendations
 
 ## Needs the user
-1. Decide the Windows start-up entry: it starts the old 0.344 build with the trailer demo profile. It was not changed.
+1. Restart Windows once to confirm 0.347 starts with the normal profile. The start-up entry was repointed on 2026-12-07 with approval; keep that package folder in place.
 2. Play one game for a few minutes with recording off, then on, to measure the FPS cost.
 3. While recording: unplug the headset or microphone, sleep and wake the PC, change the screen resolution (a real test of BC-017), and change Windows scaling to 125% or 150%.
 
