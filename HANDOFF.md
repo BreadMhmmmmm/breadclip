@@ -134,7 +134,7 @@ Low CPU/RAM/GPU is the top priority.
   - `PaneStage` draws the pane and live video while the pane moves; the real controls are laid out once, at rest. Never set `TopMost` on it: that takes keyboard focus (BC-059).
   - `ShareSheet` hosts the compression dialog over the blurred editor. `PreviewEditor.Blocks.cs` holds the shared actions for timeline sections. The final buttons are `RoundedButton.FinalAction`; `UpdateResponsiveEditorHeader` keeps them on one row.
   - BC-056 to BC-059 fixed. Details in `audit/BUG_REGISTER.md`, tests in `audit/TEST_REPORT.md`.
-  - Package `artifacts/portable-20261208-v0.349.0-preview/BreadClip-win-x64.zip` passed 508 file checks, SHA-256 `59CF3F64AB6C9EE1C7CD86BB7EC8BACA112B92087DCAF64B54259F62B8D09FBE`. Not launched. Windows start-up still opens 0.347.
+  - Package `artifacts/portable-20261208-v0.349.0-preview/BreadClip-win-x64.zip` passed 508 file checks, SHA-256 `59CF3F64AB6C9EE1C7CD86BB7EC8BACA112B92087DCAF64B54259F62B8D09FBE`. Not launched by the agent. Windows start-up was repointed to it on 2026-12-08 with the user's approval; keep this folder.
 
 - 2026-12-08 (Claude): **Edit on the video, and the known issues, 0.348.0-preview** (same local branch, `6bc7d81`):
   - Editing pane rebuilt as "On the video", chosen by the user (`Tray/OnVideo/`, `ClipPreview.OnVideo.cs`, `PreviewEditor.OnVideo.cs`, `PaneControls.cs`, `UiSpring.cs`). Pane 672 px, titled rail, no open button.
