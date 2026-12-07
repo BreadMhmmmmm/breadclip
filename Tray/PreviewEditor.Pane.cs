@@ -23,7 +23,7 @@ internal sealed partial class PreviewEditor
     }
     internal RoundedButton ShareAction=>(RoundedButton)_shareButton!;
     internal const int ExpandedWidth = 336, CollapsedWidth = EditorToolRail.RailWidth;
-    private readonly TableLayoutPanel _inspectorLayout;
+    private TableLayoutPanel _inspectorLayout = null!; // Set by Build.
     private readonly GlassLayout _inspectorHeader = new() { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = Padding.Empty, AccessibleName = "Editing tools", AccessibleRole = AccessibleRole.Grouping };
     private readonly Font _toolTitleFont=new(UiFonts.Family,11f,FontStyle.Bold);
     private readonly GlassLabel _toolTitle=new(){Name="EditorToolTitle",Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,Margin=new(3,0,0,0)};

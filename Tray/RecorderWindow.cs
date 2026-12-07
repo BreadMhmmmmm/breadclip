@@ -2157,10 +2157,10 @@ internal sealed partial class RecorderWindow : Form
 			await Task.Delay(350);
 			if (IsDisposed || _disposingResources || !Visible || WindowState == FormWindowState.Minimized || _context.GamingUiPaused || _editor is not null) return;
 			_preview.WarmLayout();
-			await Task.Yield();
+			await Task.Delay(15); // Let waiting input through.
 			if (IsDisposed || _disposingResources || !Visible || WindowState == FormWindowState.Minimized || _context.GamingUiPaused || _editor is not null) return;
 			EnsureEditor();
-			await Task.Yield();
+			await Task.Delay(15); // Let waiting input through.
 			if (!IsDisposed && !_disposingResources && _editorPage is { IsDisposed: false }) Warm(_editorPage);
 		}
 		catch (Exception error) when (error is ObjectDisposedException or InvalidOperationException) { }

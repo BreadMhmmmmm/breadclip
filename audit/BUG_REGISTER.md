@@ -49,6 +49,7 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-046 | P3 | Small review items: stale Apply bar, one device returning cleared the other's error, double reopen after unplug, audio track click did not scroll, window could stay oversized after restore | Correct state | See `audit/CHECKLIST.md` review entry | Several | Suite, `settings-board`, `editor-rail`, `monitor-move` pass; no dedicated check for each |
 | BC-049 | P3 | Crop shape buttons (Original, 16:9, 9:16, 1:1) had no labels on the portrait monitor | Labels shown | Label box shrank with the layout, the font did not | `WindowTheme` | Real portrait images before and after; also in the original version |
 | BC-050 | P3 | Guided tour highlighted the previous editing tool | Current tool | Tour picture taken before the highlight finished | `EditorToolRail` | Images of three steps; `onboarding-smoke` passes. Caused by the new rail |
+| BC-051 | P2 | Window stopped responding for 5.7 s about half a second after first opening (original version, 2 runs) | Responsive | Editor prepared in advance, laying out every tool group repeatedly | `PreviewEditor`, `EditorToolGroup`, `RecorderWindow` | `first-window-profile`: now 2.0-2.2 s (3 runs). Editing pane images identical. Development build; still a visible stall |
 
 ## Open
 
@@ -56,7 +57,7 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 |---|---|---|---|
 | BC-017 | P2 | Display interruption clears replay history; recovery usually 5-7 s, once 37 s | From the user's log |
 | BC-020 | P3 | `TileMonitor2`, `RecordingPresetHigh` as small as 17 px wide on Home/Clips | 6 scan results |
-| BC-022 | P3 | First window takes 10-15 s in the scanner | Not measured in a packaged build; may be harness-only |
+| BC-022 | P3 | First window: about 1.7 s to show, then one stall of 2.0-2.2 s | Reduced by BC-051. Packaged start-up not measured |
 | BC-023 | P3 | `SidebarMotionChecks` timeout/settle failure | Already in HANDOFF |
 | BC-024 | P2 | 240 FPS delivers about 150-175 | Already in HANDOFF |
 | BC-025 | P2 | 5,000-clip library is slow | Already in HANDOFF |

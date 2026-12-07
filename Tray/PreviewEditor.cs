@@ -53,6 +53,22 @@ internal sealed partial class PreviewEditor : GlassUserControl
     internal PreviewEditor(TrayApplicationContext context, ClipPreview preview)
     {
         _context = context; _preview = preview;
+        // Hundreds of controls are added below. Lay them out once, at the end.
+        Control[] building = [this, _sectionContent, .. _sections, _tools, _exportTools, _audioTools, _captionTools];
+        foreach (var control in building) control.SuspendLayout();
+        EditorToolGroup.DeferLayout = true;
+        try { Build(context, preview); }
+        finally { EditorToolGroup.DeferLayout = false; }
+        LayOutGroups(this);
+        foreach (var control in building.Reverse()) control.ResumeLayout(control == this);
+    }
+    private static void LayOutGroups(Control parent)
+    {
+        foreach (Control child in parent.Controls) LayOutGroups(child);
+        if (parent is EditorToolGroup) parent.PerformLayout();
+    }
+    private void Build(TrayApplicationContext context, ClipPreview preview)
+    {
         _status.Visible = false; _status.TextChanged += (_, _) => _status.Visible = !string.IsNullOrWhiteSpace(_status.Text);
         Dock = DockStyle.Fill; Padding = new Padding(14);
         var layout = _inspectorLayout = new GlassLayout { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Margin = Padding.Empty };

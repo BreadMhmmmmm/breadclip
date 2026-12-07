@@ -89,8 +89,11 @@ internal sealed class EditorToolGroup : GlassPanel
         _toggle.WithIcon(_expanded ? "\uE70D" : "\uE76C", true); _toggle.MinimumSize = Size.Empty;
         _title.AccessibleDescription = (_expanded ? "Expanded. " : "Collapsed. ") + "Click to " + (_expanded ? "hide" : "show") + " these controls.";
     }
+    // Set only while the editor is being built on the UI thread; it lays groups out once afterwards.
+    internal static bool DeferLayout;
     protected override void OnLayout(LayoutEventArgs e)
     {
+        if (DeferLayout) return;
         if (_arranging || _title is null) return;
         _arranging = true;
         try

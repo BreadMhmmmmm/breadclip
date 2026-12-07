@@ -160,6 +160,12 @@ if (args.Length == 4 && args[0] == "caption-smoke")
     catch (Exception error) { Console.Error.WriteLine(error); return 1; }
 }
 
+if (args.SequenceEqual(new[] { "first-window-profile" })) { FirstWindowProfile.Run(); return 0; }
+if (args.Length == 3 && args[0] == "recording-soak")
+{
+    try { await RecordingSoak.RunAsync(Path.GetFullPath(args[1]), int.Parse(args[2])); return 0; }
+    catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+}
 if (args.Length == 2 && args[0] == "capture-high-refresh-profile")
 {
     try { await CaptureCadenceChecks.RunAsync(args[1], highRefresh: true); return 0; }
