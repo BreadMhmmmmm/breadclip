@@ -8,7 +8,7 @@ using Windows.Graphics.DirectX.Direct3D11;
 
 namespace InstantReplay.Poc.Capture;
 
-internal sealed class WgcDisplayCapture : ICaptureSource
+internal sealed partial class WgcDisplayCapture : ICaptureSource
 {
     private const int Running = 0;
     private const int Stopping = 1;
@@ -19,18 +19,18 @@ internal sealed class WgcDisplayCapture : ICaptureSource
     {
         SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.Wait
     });
-    private readonly GraphicsCaptureItem _item;
-    private readonly Direct3D11CaptureFramePool _pool;
-    private readonly GraphicsCaptureSession _session;
-    private readonly Display _display;
+    private GraphicsCaptureItem _item;
+    private Direct3D11CaptureFramePool _pool;
+    private GraphicsCaptureSession _session;
+    private Display _display;
     private readonly nint _window;
-    internal int Width { get; }
-    internal int Height { get; }
+    internal int Width { get; private set; }
+    internal int Height { get; private set; }
     private readonly RecorderStats _stats;
     private readonly JsonLog _log;
     private readonly int _frameRate;
-    private readonly TimeSpan? _originalUpdateInterval;
-    private readonly TimeSpan? _effectiveUpdateInterval;
+    private TimeSpan? _originalUpdateInterval;
+    private TimeSpan? _effectiveUpdateInterval;
     private DisplayChangeWatcher? _displayWatcher;
     public CaptureClock Clock { get; } = new();
     private readonly FrameRateGate _rateGate;
@@ -51,7 +51,7 @@ internal sealed class WgcDisplayCapture : ICaptureSource
     internal static int FramePoolBufferCount(int frameRate) => VideoFrameRate.Validate(frameRate) > 60 ? 8 : 6;
 
     public WgcDisplayCapture(IDirect3DDevice device, Display display, RecorderStats stats, JsonLog log,
-        int frameRate = VideoFrameRate.Default, bool borderlessCapture = false, nint window = default)
+        int frameRate = VideoFrameRate.Default, bool borderlessCapture = false, nint window = default, bool resume = false)
     {
         _frameRate = VideoFrameRate.Validate(frameRate);
         _rateGate = new FrameRateGate(_frameRate);
@@ -59,6 +59,15 @@ internal sealed class WgcDisplayCapture : ICaptureSource
         _window = window;
         _stats = stats;
         _log = log;
+        _device = device;
+        _borderless = borderlessCapture;
+        _resume = resume;
+        Open(display);
+    }
+
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_item), nameof(_pool), nameof(_session))]
+    private void Open(Display display)
+    {
         GraphicsCaptureItem? item = null;
         Direct3D11CaptureFramePool? pool = null;
         GraphicsCaptureSession? session = null;
@@ -66,22 +75,21 @@ internal sealed class WgcDisplayCapture : ICaptureSource
         {
             using var factory = WinRT.ActivationFactory.Get("Windows.Graphics.Capture.GraphicsCaptureItem", CaptureItemInteropId);
             // IGraphicsCaptureItemInterop: IUnknown's three slots, CreateForWindow, then CreateForMonitor.
-            var method = Marshal.GetDelegateForFunctionPointer<CreateForMonitor>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(factory.ThisPtr), (window==0?4:3) * nint.Size));
+            var method = Marshal.GetDelegateForFunctionPointer<CreateForMonitor>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(factory.ThisPtr), (_window==0?4:3) * nint.Size));
             var itemId = CaptureItemId;
-            Marshal.ThrowExceptionForHR(method(factory.ThisPtr, window==0?display.Handle:window, ref itemId, out var itemPtr));
+            Marshal.ThrowExceptionForHR(method(factory.ThisPtr, _window==0?display.Handle:_window, ref itemId, out var itemPtr));
             try { item = WinRT.MarshalInterface<GraphicsCaptureItem>.FromAbi(itemPtr); }
             finally { Marshal.Release(itemPtr); }
 
-            Width=item.Size.Width;
-            Height=item.Size.Height;
-            if(Width<2||Height<2)throw new IOException("The selected capture surface is unavailable.");
+            var size = item.Size;
+            if(size.Width<2||size.Height<2)throw new IOException("The selected capture surface is unavailable.");
             // Keep headroom above the 3 frames simultaneously pinned by RollingRecorder._heldFrame
             // and VideoFramePump (current + pending lookahead), preventing silent WGC pool starvation.
-            pool = Direct3D11CaptureFramePool.CreateFreeThreaded(device, DirectXPixelFormat.B8G8R8A8UIntNormalized,
-                FramePoolBufferCount(_frameRate), item.Size);
+            pool = Direct3D11CaptureFramePool.CreateFreeThreaded(_device, DirectXPixelFormat.B8G8R8A8UIntNormalized,
+                FramePoolBufferCount(_frameRate), size);
             session = pool.CreateCaptureSession(item);
             session.IsCursorCaptureEnabled = true;
-            if (borderlessCapture) session.IsBorderRequired = false;
+            if (Volatile.Read(ref _borderless)) session.IsBorderRequired = false;
             _originalUpdateInterval = CaptureSessionInterop.GetUpdateInterval(session);
             _effectiveUpdateInterval = _originalUpdateInterval;
             if (_originalUpdateInterval is { } interval && interval.Ticks > TimeSpan.TicksPerSecond / (_frameRate * 3L))
@@ -93,9 +101,15 @@ internal sealed class WgcDisplayCapture : ICaptureSource
             }
             item.Closed += OnClosed;
             pool.FrameArrived += OnFrameArrived;
-            _item = item;
-            _pool = pool;
-            _session = session;
+            lock (_sourceGate)
+            {
+                _item = item;
+                _pool = pool;
+                _session = session;
+                _display = display;
+                Width = size.Width;
+                Height = size.Height;
+            }
         }
         catch
         {
@@ -131,7 +145,11 @@ internal sealed class WgcDisplayCapture : ICaptureSource
         _session.StartCapture();
     }
 
-    internal void RequireBorder() => _session.IsBorderRequired = true;
+    internal void RequireBorder()
+    {
+        Volatile.Write(ref _borderless, false);
+        lock (_sourceGate) if (Volatile.Read(ref _state) == Running) _session.IsBorderRequired = true;
+    }
 
     private void OnDisplaySettingsChanged()
     {
@@ -140,19 +158,27 @@ internal sealed class WgcDisplayCapture : ICaptureSource
         {
             var current = Displays.Enumerate().FirstOrDefault(item => item.Name == _display.Name);
             if (current is null || current.Handle != _display.Handle)
-                Fail(new IOException("Selected display disconnected or capture was closed."));
+                Interrupt(new IOException("Selected display disconnected or capture was closed."));
             else if (current.Width != _display.Width || current.Height != _display.Height)
-                Fail(new IOException("Display resolution changed during recording."));
+                Interrupt(new IOException("Display resolution changed during recording."));
         }
         catch (Exception error) { Fail(error); }
     }
 
     private void OnClosed(GraphicsCaptureItem sender, object args)
     {
-        if (Volatile.Read(ref _state) == Running) Fail(new IOException(_window!=0?"The captured game window closed.":"Selected display disconnected or capture was closed."));
+        if (Volatile.Read(ref _state) != Running) return;
+        if (_window != 0) Fail(new IOException("The captured game window closed."));
+        else Interrupt(new IOException("Selected display disconnected or capture was closed."));
     }
 
     private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
+    {
+        // Uncontended except while a lost display is being replaced.
+        lock (_sourceGate) ReadFrame(_pool);
+    }
+
+    private void ReadFrame(Direct3D11CaptureFramePool sender)
     {
         if (Volatile.Read(ref _state) != Running) return;
         Direct3D11CaptureFrame? frame = null;
@@ -164,7 +190,7 @@ internal sealed class WgcDisplayCapture : ICaptureSource
             if (Volatile.Read(ref _state) != Running) return;
             if (frame.ContentSize.Width != Width || frame.ContentSize.Height != Height)
             {
-                Fail(new IOException(_window!=0?"Game window size changed. Restart recording to use its new size.":"Display resolution changed during recording."));
+                Interrupt(new IOException(_window!=0?"Game window size changed. Restart recording to use its new size.":"Display resolution changed during recording."));
                 return;
             }
 
@@ -178,6 +204,7 @@ internal sealed class WgcDisplayCapture : ICaptureSource
             if (_frames.Writer.TryWrite(new CapturedFrame(frame, timestamp)))
             {
                 _rateGate.MarkAdmitted(timestamp.Ticks);
+                if (!ReferenceEquals(_deliveredPool, sender)) { _deliveredPool = sender; _deliveredAt = System.Diagnostics.Stopwatch.GetTimestamp(); }
                 frame = null;
             }
             else _stats.DroppedForBackpressure();
@@ -189,6 +216,11 @@ internal sealed class WgcDisplayCapture : ICaptureSource
     private void Fail(Exception ex)
     {
         if (Interlocked.CompareExchange(ref _state, Failed, Running) != Running) return;
+        FinishFailure(ex);
+    }
+
+    private void FinishFailure(Exception ex)
+    {
         SetEndTimestamp();
         _log.Error("capture_failed", ex);
         _frames.Writer.TryComplete(ex);
@@ -254,6 +286,7 @@ internal sealed class WgcDisplayCapture : ICaptureSource
     {
         var previousState = Interlocked.Exchange(ref _state, Stopping);
         if (previousState == Stopping) return;
+        StopResuming();
         SetEndTimestamp();
         try
         {
@@ -275,7 +308,7 @@ internal sealed class WgcDisplayCapture : ICaptureSource
             try { _pool.FrameArrived -= OnFrameArrived; }
             finally
             {
-                try { _pool.Dispose(); }
+                try { _pool.Dispose(); ReleaseRetired(); }
                 finally
                 {
                     try { _item.Closed -= OnClosed; }

@@ -69,10 +69,63 @@ internal sealed partial class TrayApplicationContext
                 useIndicator = indicator.Prepare(display);
             }
             var recording = await RollingSession.StartAsync(display, _clipsDirectory, _log, frameRate: frameRate,
-                captureMicrophone: microphone, audioMix: mix, discordProcessId: discord, quality: quality, microphoneDeviceId: input, borderlessCapture: useIndicator);
+                captureMicrophone: microphone, audioMix: mix, discordProcessId: discord, quality: quality, microphoneDeviceId: input, borderlessCapture: useIndicator, resumeCapture: true);
             _additionalSessions.Add(recording); recording.SetRetention(ReplayDuration.Retention(ReplaySeconds));
             if (useIndicator) indicator!.ConfirmRecording(Shortcut.Name);
         }
+    }
+    private async Task WatchDisplayAsync(RollingSession session, CancellationToken cancel)
+    {
+        try
+        {
+            Exception? interrupted = null;
+            var notified = false;
+            while (session.DisplayInterruptionChanged is { } changed)
+            {
+                var interruption = session.DisplayInterruption;
+                if (cancel.IsCancellationRequested || _exiting || !RecordingSessions.Contains(session)) return;
+                if (interruption is null && interrupted is not null)
+                {
+                    RestoreIndicator(session);
+                    ClearDeviceError(session, interrupted);
+                    if (notified) Notify("Screen recording resumed", $"Recording {session.Display.Name} again. Your replay history was kept.", ToolTipIcon.Info);
+                    notified = false;
+                }
+                if (!ReferenceEquals(interruption, interrupted))
+                {
+                    interrupted = interruption;
+                    if (!_busy && !_stopping) _status.Text = RecordingStatus();
+                    UpdateMenuState();
+                }
+                // Most changes settle in a second or two and need no message.
+                if (interruption is not null && !notified && await Task.WhenAny(changed, Task.Delay(3000, cancel)) != changed)
+                {
+                    if (cancel.IsCancellationRequested || _exiting || !RecordingSessions.Contains(session)) return;
+                    notified = true;
+                    RecordError(interruption);
+                    UpdateMenuState();
+                    Notify("Screen unavailable", "Your replay history is kept. Recording will continue when the screen returns.", ToolTipIcon.Warning);
+                }
+                await changed.WaitAsync(cancel);
+            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+    }
+    // The screen may have come back with a new size or position.
+    private void RestoreIndicator(RollingSession session)
+    {
+        if (!_usingEdgeTab) return;
+        var index = _additionalSessions.IndexOf(session);
+        var indicator = index < 0 ? _edgeTab : index < _additionalIndicators.Count ? _additionalIndicators[index] : null;
+        if (indicator is null) return;
+        try
+        {
+            if (indicator.Prepare(session.Display)) { indicator.ConfirmRecording(Shortcut.Name); return; }
+        }
+        catch (Exception error) { _log.Error("recording_indicator_prepare_failed", error); }
+        indicator.EndRecording();
+        try { session.RequireCaptureBorder(); }
+        catch (Exception error) { _log.Error("capture_border_restore_failed", error); }
     }
     private void EndIndicators()
     {

@@ -28,12 +28,16 @@ internal sealed class RollingSession : IAsyncDisposable
         _capture = capture;
         _recorder = recorder;
         _saveDirectory = saveDirectory;
-        Display = display;
+        _display = display;
         FrameRate = frameRate;
         DiscordProcessId = discordProcessId;
     }
 
-    public Display Display { get; }
+    private readonly Display _display;
+    private WgcDisplayCapture? Source => _capture as WgcDisplayCapture;
+    public Display Display => Source?.CurrentDisplay ?? _display;
+    internal Exception? DisplayInterruption => Source?.Interruption;
+    internal Task? DisplayInterruptionChanged => Source?.InterruptionChanged;
     internal nint GameWindow {get;private init;}
     internal Guid SessionId { get; } = Guid.NewGuid();
     internal TimeSpan CurrentTimestamp => _capture.CurrentTimestamp;
@@ -70,7 +74,7 @@ internal sealed class RollingSession : IAsyncDisposable
     public static async Task<RollingSession> StartAsync(Display display, string saveDirectory,
         JsonLog log, RecorderStats? stats = null, int frameRate = VideoFrameRate.Default, bool captureMicrophone = false,
         AudioMixSettings? audioMix = null, int? discordProcessId = null, RecordingQuality quality = RecordingQuality.Balanced, string? microphoneDeviceId = null,
-        bool borderlessCapture = false, nint gameWindow = default,int? gameProcessId = null)
+        bool borderlessCapture = false, nint gameWindow = default,int? gameProcessId = null, bool resumeCapture = false)
     {
         quality.ValidateFrameRate(frameRate);
         if (!GraphicsCaptureSession.IsSupported())
@@ -85,7 +89,7 @@ internal sealed class RollingSession : IAsyncDisposable
         try
         {
             device = new CaptureDevice();
-            var source=new WgcDisplayCapture(device.Device,display,stats,log,frameRate,borderlessCapture,gameWindow);
+            var source=new WgcDisplayCapture(device.Device,display,stats,log,frameRate,borderlessCapture,gameWindow,resumeCapture);
             capture=source;
             recorder = new RollingRecorder(device, capture, display with { Width=source.Width,Height=source.Height }, log, stats, frameRate, captureMicrophone, audioMix, discordProcessId, quality, microphoneDeviceId,gameProcessId);
             recorder.Start();
@@ -126,7 +130,7 @@ internal sealed class RollingSession : IAsyncDisposable
     }
 
     public Task StopAsync() => _recorder.StopAsync();
-    public void SetRetention(TimeSpan retention) => _recorder.SetRetention(retention);
+    public void SetRetention(TimeSpan retention) { _recorder.SetRetention(retention); Source?.SetMaximumInterruption(retention); }
 
     public void RequireCaptureBorder() { if (_capture is WgcDisplayCapture capture) capture.RequireBorder(); }
 

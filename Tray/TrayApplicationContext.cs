@@ -654,7 +654,7 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
             if (!useEdgeTab) _edgeTab?.EndRecording();
             var session = await RollingSession.StartAsync(display, _clipsDirectory, _log, frameRate: frameRate,
                 captureMicrophone: microphone, audioMix: mix, discordProcessId: discord, quality: preset, microphoneDeviceId: input,
-                borderlessCapture: useEdgeTab, gameWindow:window,gameProcessId:focused?.Id);
+                borderlessCapture: useEdgeTab, gameWindow:window,gameProcessId:focused?.Id, resumeCapture: true);
             _session = session;
             _focusedGame=focused;
             session.SetRetention(ReplayDuration.Retention(ReplaySeconds));
@@ -684,7 +684,8 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
                 Notify("Game sound not recording", "Video is recording without sound. Check your Windows output device, then turn recording off and on to retry.", ToolTipIcon.Warning);
             _failureWatch = new CancellationTokenSource();
             var failureToken = _failureWatch.Token;
-            _failureTask = Task.WhenAll(WatchFailureAsync(session, failureToken), WatchMicrophoneAsync(session, failureToken), WatchPlaybackAsync(session, failureToken));
+            _failureTask = Task.WhenAll([WatchFailureAsync(session, failureToken), WatchMicrophoneAsync(session, failureToken), WatchPlaybackAsync(session, failureToken),
+                .. RecordingSessions.Select(item => WatchDisplayAsync(item, failureToken))]);
             return true;
         }
         catch (Exception error)
@@ -763,6 +764,8 @@ internal sealed partial class TrayApplicationContext : ApplicationContext
         ? (_recordingRequested
             ? (string.IsNullOrWhiteSpace(LastErrorMessage) ? "Recording interrupted — retrying" : $"Recording interrupted: {LastErrorMessage}")
             : "Recording off")
+        : RecordingSessions.FirstOrDefault(session => session.DisplayInterruption is not null) is { } waiting
+        ? $"Waiting for {waiting.Display.Name} · replay history kept"
         : $"Recording {(RecordingSessions.Count > 1 ? $"{RecordingSessions.Count} screens" : _focusedGame?.Title ?? _session.Display.Name)} · {_session.FrameRate} FPS · {_session.Quality}";
 
     private void RecordError(Exception error)

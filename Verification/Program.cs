@@ -549,6 +549,12 @@ if (args.Length == 1 && args[0].Equals("capture-failure-smoke", StringComparison
     catch (Exception ex) { Console.Error.WriteLine($"FAIL capture failure smoke: {ex}"); return 1; }
 }
 
+if (args.Length == 2 && args[0].Equals("capture-resume-smoke", StringComparison.OrdinalIgnoreCase))
+{
+    try { await CaptureResumeSmoke.RunAsync(args[1]); return 0; }
+    catch (Exception ex) { Console.Error.WriteLine($"FAIL capture resume smoke: {ex}"); return 1; }
+}
+
 if (args.Length == 1 && args[0].Equals("hotkey-lifecycle-smoke", StringComparison.OrdinalIgnoreCase))
 {
     try { HotkeyChecks.Run(); ShortcutChecks.Preferences(); await ShortcutChecks.RebindAsync(); Console.WriteLine("PASS immediate, concurrent, and repeated hotkey shutdown across ten startups"); return 0; }
@@ -666,7 +672,7 @@ if (args.Length != 0)
     Console.Error.WriteLine("For a coordinated console test: device-loss-interactive (waits for keyboard confirmation).");
     Console.Error.WriteLine("For manual GPU-loss observation: device-loss-smoke <new-directory> (never resets the GPU).");
     Console.Error.WriteLine("For a manual disconnect test: physical-capture-smoke <new-directory>.");
-    Console.Error.WriteLine("Use inspect <mp4> [--audio] [--fps 1..240], inspect-audio <mp4>, inspect-video-timing <mp4>, remux-checks <segment-directory>, inspect-av-markers <directory>, av-marker-checks, av-marker-smoke <new-directory> [--fps 1..240], audio-loopback-smoke, frame-rate-checks, frame-rate-tray-smoke, tray-smoke, encoder-failure-smoke, encoder-cadence-smoke <new-directory>, rolling-timing-smoke <new-directory>, capture-cadence-smoke <new-directory>, storage-failure-smoke, export-failure-smoke, capture-failure-smoke, hotkey-lifecycle-smoke, or omit arguments to run regression checks.");
+    Console.Error.WriteLine("Use inspect <mp4> [--audio] [--fps 1..240], inspect-audio <mp4>, inspect-video-timing <mp4>, remux-checks <segment-directory>, inspect-av-markers <directory>, av-marker-checks, av-marker-smoke <new-directory> [--fps 1..240], audio-loopback-smoke, frame-rate-checks, frame-rate-tray-smoke, tray-smoke, encoder-failure-smoke, encoder-cadence-smoke <new-directory>, rolling-timing-smoke <new-directory>, capture-cadence-smoke <new-directory>, storage-failure-smoke, export-failure-smoke, capture-failure-smoke, capture-resume-smoke <new-directory>, hotkey-lifecycle-smoke, or omit arguments to run regression checks.");
     return 1;
 }
 

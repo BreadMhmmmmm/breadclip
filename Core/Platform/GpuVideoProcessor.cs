@@ -18,10 +18,15 @@ internal sealed class GpuVideoProcessor : IDisposable
     private readonly List<(nint Texture, uint Subresource, ID3D11VideoProcessorInputView View)> _inputs = new(4);
     private readonly VideoProcessorStream[] _stream = new VideoProcessorStream[1];
     internal int InputViewCreations { get; private set; }
+    // Recording only: a display can change size, and the clip keeps its first size.
+    private readonly bool _fitInput;
+    private readonly int _width, _height;
+    private (uint Width, uint Height) _inputSize;
     internal ID3D11Texture2D Output => _output ?? throw new ObjectDisposedException(nameof(GpuVideoProcessor));
 
     internal GpuVideoProcessor(CaptureDevice device, int inputWidth, int inputHeight, int width, int height, int fps, RawRect crop, bool rgbInput)
     {
+        _fitInput = rgbInput; _width = width; _height = height; _inputSize = ((uint)inputWidth, (uint)inputHeight);
         try
         {
             _videoDevice = device.NativeDevice.QueryInterface<ID3D11VideoDevice>();
@@ -68,9 +73,21 @@ internal sealed class GpuVideoProcessor : IDisposable
             InputViewCreations++;
             if (_inputs.Count == 4) { _inputs[0].View.Dispose(); _inputs.RemoveAt(0); }
             _inputs.Add((texture.NativePointer, subresource, input));
+            if (_fitInput && _inputSize != (description.Width, description.Height)) Fit(description.Width, description.Height);
         }
         _stream[0] = new VideoProcessorStream { Enable = true, InputSurface = input };
         _context!.VideoProcessorBlt(_processor!, _view!, 0, 1, _stream).CheckError();
+    }
+    private void Fit(uint inputWidth, uint inputHeight)
+    {
+        var scale = Math.Min(_width / (double)inputWidth, _height / (double)inputHeight);
+        int width = Math.Max(2, (int)(inputWidth * scale) & ~1), height = Math.Max(2, (int)(inputHeight * scale) & ~1);
+        int left = (_width - width) / 2 & ~1, top = (_height - height) / 2 & ~1;
+        SetCrop(new(0, 0, (int)inputWidth, (int)inputHeight));
+        SetDestination(new(left, top, left + width, top + height));
+        _inputSize = (inputWidth, inputHeight);
+        foreach (var other in _inputs.Take(_inputs.Count - 1)) other.View.Dispose();
+        _inputs.RemoveRange(0, _inputs.Count - 1);
     }
     internal void SetCrop(RawRect crop) => _context!.VideoProcessorSetStreamSourceRect(_processor!, 0, true, crop);
     internal void SetDestination(RawRect rectangle) => _context!.VideoProcessorSetStreamDestRect(_processor!, 0, true, rectangle);
