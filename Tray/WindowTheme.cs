@@ -1289,7 +1289,9 @@ internal sealed class RoundedButton : Button
 
                     var iconSize=UiScale.Px(compact?18:28,compact?14:20);
 
-                    var stackH=UiScale.Px(compact?42:54,compact?32:40);
+                    // The font does not shrink with the layout; a shorter box would hide the label.
+                    var gap=UiScale.Px(4,2);var labelH=Math.Max(UiScale.Px(compact?18:22,compact?14:16),Font.Height);
+                    var stackH=Math.Max(UiScale.Px(compact?42:54,compact?32:40),iconSize+gap+labelH);
 
                     var iconTop=Math.Max(0,(Height-stackH)/2);
 
@@ -1297,7 +1299,7 @@ internal sealed class RoundedButton : Button
 
                     if(!AppIcons.Draw(e.Graphics, _glyph, iconBox, color))WindowTheme.DrawText(e.Graphics,_glyph,_iconFont,iconBox,color,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
 
-                    WindowTheme.DrawText(e.Graphics, Text, Font, new Rectangle(0, iconTop+iconSize+UiScale.Px(4,2), Width, UiScale.Px(compact?18:22,compact?14:16)), color, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis,transparentSurface:true);
+                    WindowTheme.DrawText(e.Graphics, Text, Font, new Rectangle(0, iconTop+iconSize+gap, Width, labelH), color, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis,transparentSurface:true);
 
                 }
 

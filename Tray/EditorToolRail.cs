@@ -60,13 +60,13 @@ internal sealed class EditorToolRail : GlassPanel
             if (button.Tool == tool && !ContainsFocus) RoveTo(button);
         }
     }
+    internal void Settle() { foreach (var button in _buttons) button.Settle(); }
     internal void SetPane(bool open, bool right)
     {
         if (_right != right) { _right = right; Invalidate(); }
         if (_open == open) return;
         _open = open; Select(_selected);
-        foreach (var button in _buttons) button.Settle();
-        Invalidate();
+        Settle(); Invalidate();
     }
     internal void SetEdited(EditorTool tool, bool edited) => _buttons.First(button => button.Tool == tool).SetEdited(edited);
     protected override void OnLayout(LayoutEventArgs e)

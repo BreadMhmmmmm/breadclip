@@ -47,6 +47,8 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-044 | P3 | Export opened 180 px wide the first time, cutting off its labels | Full pane width | Width read from a section not yet laid out | `PreviewEditor.Sections` | `editor-rail` width check; images inspected |
 | BC-045 | P3 | Discord Connect did nothing visible when Discord was closed | Says what to do | Apply found no change | `RecorderWindow.Settings` | Not tried with a live recording. Connect still applies other pending edits |
 | BC-046 | P3 | Small review items: stale Apply bar, one device returning cleared the other's error, double reopen after unplug, audio track click did not scroll, window could stay oversized after restore | Correct state | See `audit/CHECKLIST.md` review entry | Several | Suite, `settings-board`, `editor-rail`, `monitor-move` pass; no dedicated check for each |
+| BC-049 | P3 | Crop shape buttons (Original, 16:9, 9:16, 1:1) had no labels on the portrait monitor | Labels shown | Label box shrank with the layout, the font did not | `WindowTheme` | Real portrait images before and after; also in the original version |
+| BC-050 | P3 | Guided tour highlighted the previous editing tool | Current tool | Tour picture taken before the highlight finished | `EditorToolRail` | Images of three steps; `onboarding-smoke` passes. Caused by the new rail |
 
 ## Open
 

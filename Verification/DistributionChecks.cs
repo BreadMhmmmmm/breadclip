@@ -477,7 +477,8 @@ internal static class DistributionChecks
                         library.OpenClip(library.Gallery.Clips.Single());
                         await library.PreviewLoad;
                         var toggle = library.Controls.Find("ToggleInspector", true).OfType<Button>().Single();
-                        toggle.PerformClick();
+                        // Tools change without motion while the pane is hidden.
+                        if (!library.InspectorExpanded) library.ToggleInspector();
                         await Task.Delay(30);
                         await route.Completion;
                         var tabMotion = (UiTransition)typeof(PreviewEditor).GetField("_sectionMotion", flags)!.GetValue(editor)!;
@@ -500,7 +501,7 @@ internal static class DistributionChecks
                         }
                         finally { tabMotion.FramePresented -= NoteTabFrame; }
                         if (editor.SelectedSection != (int)ClipToolSection.Video || UiMotion.Enabled && frames.Count < 2)
-                            throw new InvalidDataException("Rapid editor tab navigation did not land on Video.");
+                            throw new InvalidDataException($"Rapid editor tab navigation did not land on Video: section {editor.SelectedSection}, {frames.Count} frames, pane {library.InspectorExpanded}.");
                         File.WriteAllText(Path.Combine(evidence, "editor-tab-pacing.json"),
                             System.Text.Json.JsonSerializer.Serialize(new { accelerated, frames }));
                     }

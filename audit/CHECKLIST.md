@@ -21,7 +21,7 @@ Status: `[x]` done with evidence, `[~]` partly done, `[ ]` not started, `[!]` bl
 - [~] Scaling: simulated client sizes, plus real moves, half-width, maximise, minimise and restore on 2560x1440 and portrait 1080x1920 at 100% (`monitor-move`). Real 125/150/200% scaling, Snap gestures and other monitor sizes outstanding. The 1094 px minimum (chosen by the user) means a half of a 1920 px screen cannot hold the window
 - [~] Themes: Dark and Light scanned; other themes outstanding
 - [~] Accessibility: names and target sizes scanned; keyboard, contrast, screen reader outstanding
-- [ ] Recording stress and game FPS
+- [~] Recording stress: capture, encoder, storage and export failures, shortcut lifecycle, folder change, two real screens, 30/144/240 FPS switching, 60 FPS cadence and Media Foundation fallback pass (`stress.sh`, private TEMP). Long sessions, real games and game FPS, sleep/resume, physical unplugging and low disk outstanding. `device-loss-smoke` and `physical-capture-smoke` not run: they could disturb the user's live recorder or display
 - [~] Failure scenarios: existing suite plus injected microphone and playback loss; the rest outstanding
 - [x] Independent review of `224da10..d028bd0`: no P0/P1, 4 P2, 8 P3. Fixed as BC-040 to BC-046; BC-047 and BC-048 remain. Later commits not independently reviewed
 - [ ] Version bump, HANDOFF.md, packaged build and package verification

@@ -78,10 +78,10 @@ internal static class CaptureOptionsChecks
                 {
                     try
                     {
-                        await Task.Delay(700); var displays=context.AvailableDisplays().Take(2).ToArray(); Require(displays.Length==2,"Two connected displays are needed for this proof.");
+                        await Task.Delay(700); await ((TaskCompletionSource)typeof(TrayApplicationContext).GetField("_startupReady",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(context)!).Task.WaitAsync(TimeSpan.FromSeconds(20)); var displays=context.AvailableDisplays().Take(2).ToArray(); Require(displays.Length==2,"Two connected displays are needed for this proof.");
                         Require(await context.ApplySettingsAsync(displays[0],30,false,quality:RecordingQuality.Compact),"Could not set test profile.");
                         Require(await context.SelectDisplaysAsync(displays),"Could not select both displays."); context.SetReplaySeconds(660);
-                        Require(await context.SetRecordingAsync(true) && context.RecordingSessions.Count==2,"Both capture sessions did not start.");
+                        var started=await context.SetRecordingAsync(true); Require(started && context.RecordingSessions.Count==2,$"Both capture sessions did not start: {started}, {context.RecordingSessions.Count} sessions, {context.LastErrorDetails}.");
                         var sessions=context.RecordingSessions.ToArray(); context.SetReplaySeconds(720);
                         Require(sessions.SequenceEqual(context.RecordingSessions),"Duration adjustment restarted capture.");
                         await Task.Delay(9500); Require(await context.SaveAsync(720) is not null,"Multi-screen save failed.");

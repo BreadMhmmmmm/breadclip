@@ -115,7 +115,7 @@ internal sealed partial class PreviewEditor
     internal void SettleTool(EditorTool tool)
     {
         _sectionRequest++; _requestedTool = tool;
-        _sectionMotion.Cancel(); ApplyTool(tool);
+        _sectionMotion.Cancel(); ApplyTool(tool); _rail.Settle();
     }
     private void ApplyTool(EditorTool tool)
     {
