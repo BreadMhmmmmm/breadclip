@@ -1,8 +1,29 @@
 # Test report (2026-12-07)
 
-Final code: `6bc7d81`, version 0.348.0-preview. Tests used private profiles, sample clips and a private temp folder. The user's own Bread Clip was not touched.
+Final code: `0ddc442`, version 0.349.0-preview. Tests used private profiles, sample clips and a private temp folder. The user's own Bread Clip was not touched.
 
-## Run on the final code (0.348)
+## Run on the final code (0.349)
+
+| Check | Result |
+|---|---|
+| Default suite | 100 of 100 |
+| `editor-gestures`, `share-sheet` (new), `pane-motion` (new) | Passed |
+
+Run just before the version number changed:
+
+| Check | Result |
+|---|---|
+| `sidebar` | 4 of 4 |
+| `editor-rail` | Passed, after its list of controls was updated to the new design |
+| `compression-drag` | 3 of 3: the compressed file reached a test window. Not tried with Discord itself. The check had placed its window under the app |
+
+Run earlier in 0.349 work: `tiny-effects-smoke` (one-frame speed, filter and zoom in a 5-minute clip), `video-effects-smoke`, `editor-on-video`, `trim-duration`, `compression-close`.
+
+Of 27 older checks that failed, 23 failed the same way on 0.348. `editor-hierarchy` also fails on both; it expects the old Share button and layout. These failures may hide newer ones.
+
+Package: 508 files verified. **It was not launched**, because the user's own copy was running.
+
+## Run on 0.348 (`6bc7d81`)
 
 | Check | Result |
 |---|---|
@@ -68,7 +89,7 @@ Whether each is an app fault or an outdated check was not established. `settings
 
 ## Not tested
 
-- Everyday use of the 0.348 package.
+- Launching or everyday use of the 0.349 package.
 - Real games, game FPS cost and anti-cheat.
 - Physically unplugging devices, sleep and wake, `device-loss-smoke`, `physical-capture-smoke`: these could disturb the user's recorder or display.
 - Real 125-200% scaling, Snap gestures, High Contrast, a real screen reader.

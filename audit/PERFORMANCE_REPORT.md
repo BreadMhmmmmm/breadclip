@@ -67,6 +67,12 @@ The normal launch with the splash screen was not timed, the last two figures wer
 
 The machine was quieter than in the 0.346 runs, so compare only within this table.
 
+## Editing pane (0.349, development build, 1440p60 clip, 240 Hz)
+
+First movement is typically 30-60 ms after a press (75-120 ms on the first open), with a median frame of 4.2 ms. The longest gaps, about 60-150 ms, are at the hand-over once the pane is at rest. The share sheet starts moving about 200-250 ms after a press. A 5-minute 720p60 clip with one-frame effects exported in 30.2 s.
+
 ## Not measured
+
+- Start-up of the 0.349 package.
 
 Game FPS with recording off/idle/on/saving, presented frames, input latency, playback drops, disk throughput, sessions over 30 minutes, and other hardware.

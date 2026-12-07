@@ -1,6 +1,13 @@
-# Audit changes (0.345.0-preview to 0.348.0-preview)
+# Audit changes (0.345.0-preview to 0.349.0-preview)
 
 Branch `audit/2026-12-comprehensive`, local only. IDs refer to `BUG_REGISTER.md`.
+
+**0.349**
+- Crop ratios no longer shrink the picture (BC-056). Share to Discord responds at once, in a sheet over the blurred editor (BC-057).
+- The editing pane opens, closes and drags smoothly (BC-058).
+- Zoom and Speed reworked. Tiny sections can be moved, stepped frame by frame and seen close up. Added Duplicate (Ctrl+D), snapping and easier delete.
+- Sound effects are drawn at their true length. Audio's controls are no longer drawn on the video.
+- New Export tab, pane icons and track chips. Save copy, Compress and Share to Discord sit on one header row.
 
 **0.348**
 - Tools are used on the video itself, with spring motion. Wider pane, titled tools, and every audio track visible on 1080p and larger windows.

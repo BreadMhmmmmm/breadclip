@@ -130,6 +130,12 @@ Low CPU/RAM/GPU is the top priority.
 
 ## 8. Change log
 
+- 2026-12-08 (Claude): **Editing pane feedback, 0.349.0-preview** (same local branch, `0ddc442`):
+  - `PaneStage` draws the pane and live video while the pane moves; the real controls are laid out once, at rest. Never set `TopMost` on it: that takes keyboard focus (BC-059).
+  - `ShareSheet` hosts the compression dialog over the blurred editor. `PreviewEditor.Blocks.cs` holds the shared actions for timeline sections. The final buttons are `RoundedButton.FinalAction`; `UpdateResponsiveEditorHeader` keeps them on one row.
+  - BC-056 to BC-059 fixed. Details in `audit/BUG_REGISTER.md`, tests in `audit/TEST_REPORT.md`.
+  - Package `artifacts/portable-20261208-v0.349.0-preview/BreadClip-win-x64.zip` passed 508 file checks, SHA-256 `59CF3F64AB6C9EE1C7CD86BB7EC8BACA112B92087DCAF64B54259F62B8D09FBE`. Not launched. Windows start-up still opens 0.347.
+
 - 2026-12-08 (Claude): **Edit on the video, and the known issues, 0.348.0-preview** (same local branch, `6bc7d81`):
   - Editing pane rebuilt as "On the video", chosen by the user (`Tray/OnVideo/`, `ClipPreview.OnVideo.cs`, `PreviewEditor.OnVideo.cs`, `PaneControls.cs`, `UiSpring.cs`). Pane 672 px, titled rail, no open button.
   - BC-022: the editor is built in steps after the window opens. `_editor` is set only once it is whole; use `EnsureEditor()` to finish it at once. Containers created in a `LayoutBatch` are laid out at the end.
@@ -394,7 +400,7 @@ Low CPU/RAM/GPU is the top priority.
 
 ## 9. Outstanding tasks
 
-- Audit follow-up (2026-12-07): start with `audit/CHECKLIST.md` and `audit/FINAL_RECOMMENDATIONS.md`. No recorded bug is open. BC-017 still needs a real resolution change and sleep/wake test.
+- Audit follow-up (2026-12-07): start with `audit/CHECKLIST.md` and `audit/FINAL_RECOMMENDATIONS.md`. No recorded bug is open. BC-017 resumed once in real use; a deliberate resolution change and sleep/wake are untested. Offer the editing tools listed in `audit/FINAL_RECOMMENDATIONS.md`.
 
 - Desktop Companion still needs physical multimonitor and mixed DPI coverage, hardware capture and clip save validation, and a sustained gameplay profile including Desktop Window Manager GPU cost. A short idle run surfaced no measurable GPU engine usage attributed to the fixture process. The broad verification run passed scaling and original sprite checks before reaching its 26-second time limit.
 

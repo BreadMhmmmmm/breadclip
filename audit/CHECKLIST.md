@@ -26,6 +26,7 @@ Status: `[x]` done with evidence, `[~]` partly done, `[ ]` not started, `[!]` bl
 - [x] Independent review of `224da10..d028bd0`: no P0/P1, 4 P2, 8 P3. Fixed as BC-040 to BC-046; BC-047 and BC-048 remain. Later commits not independently reviewed
 - [x] 0.347.0-preview (BC-017, BC-055), HANDOFF.md, package built and 508 files verified. 0.347 package not launched
 - [x] 0.348.0-preview: "On the video" editing pane (user chose concept 2), BC-022 to BC-025, BC-047, BC-048, BC-054. Package built, 508 files verified, launched with a private profile for timing
+- [x] 0.349.0-preview: user feedback on the editing pane, BC-056 to BC-059. Package built, 508 files verified, **not launched** (the user's 0.348 was running)
 - [x] All reports written. No screen recordings
 
 ## Commands (Git Bash, source root)

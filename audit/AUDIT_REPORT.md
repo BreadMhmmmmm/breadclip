@@ -1,6 +1,6 @@
 # Audit report (2026-12-07)
 
-**Result.** 0.348.0-preview builds, passes the default suite and has a verified package. No P0 was found. All three P1s are fixed. No recorded issue remains open. This is not a claim that Bread Clip is bug-free: real games and physical device or display changes are untested.
+**Result.** 0.349.0-preview builds, passes the default suite and has a verified package. No P0 was found. All three P1s are fixed. No recorded issue remains open. This is not a claim that Bread Clip is bug-free: real games and physical device or display changes are untested.
 
 ## What mattered most
 
@@ -9,7 +9,7 @@
 | A microphone that dropped out stayed missing until restart (BC-001, P1) | Reconnects without losing replay history; injected loss only |
 | Unplugging the playback device could stop recording and clear replay history (BC-016, P1) | Recording continues and sound reconnects; injected loss only |
 | Changing the Windows output while recording left clips silent (BC-035, P1) | The new output is followed |
-| A screen disconnecting or changing size cleared replay history (BC-017) | History is kept and recording continues; injected interruption only |
+| A screen disconnecting or changing size cleared replay history (BC-017) | History is kept and recording continues; one real interruption in the user's log resumed after 770 ms |
 | Launching Bread Clip did nothing while it was only in the tray (BC-055) | The window opens |
 | The log had grown to 489 MB (BC-002) | Bounded |
 | Surround outputs could record silence (BC-037) | Converted; no surround device to test with |
@@ -18,7 +18,7 @@
 
 ## Redesigns (chosen by the user)
 
-The editing pane was rebuilt in 0.348 as "On the video": each tool is used on the picture, beside a wider pane with titled tools. Settings B (cards) and Customisation A (categories with a fixed preview) are built. Replay controls were made roomier in narrow and portrait windows at the user's request.
+The editing pane was rebuilt in 0.348 as "On the video": each tool is used on the picture, beside a wider pane with titled tools. 0.349 reworked it from the user's feedback: smoother pane, simpler Zoom and Speed, precise editing of tiny sections, a new Export tab and clearer final buttons. Settings B (cards) and Customisation A (categories with a fixed preview) are built. Replay controls were made roomier in narrow and portrait windows at the user's request.
 
 ## Performance
 
