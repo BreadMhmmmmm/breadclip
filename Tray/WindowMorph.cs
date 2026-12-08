@@ -56,10 +56,11 @@ internal sealed class WindowMorph : IDisposable
     private readonly List<double> _gaps = [];
     private nint _window;
     private ID3D11Device? _device; private ID2D1Factory1? _factory; private ID2D1Device? _d2d; private ID2D1DeviceContext? _draw;
-    private IDXGISwapChain1? _chain; private ID2D1Bitmap1? _back; private ID2D1Bitmap1? _oldPicture, _newPicture; private ID2D1SolidColorBrush? _brush; private ID2D1Layer? _layer;
+    private IDXGISwapChain1? _chain; private ID2D1Bitmap1? _back, _scratch; private ID2D1Bitmap1? _oldPicture, _newPicture; private ID2D1SolidColorBrush? _brush; private ID2D1Layer? _layer;
+    private Vortice.Direct2D1.Effects.GaussianBlur? _blur;
     private nint _composition, _target, _visual;
     private Rectangle _stage; private Box _frame; private Spring _corner; private List<Piece> _pieces = []; private Color4 _ground;
-    private Rectangle _to; private Point? _held; private double _mix, _final; private bool _arrived, _dragging; private int _run;
+    private Rectangle _to; private Point? _held; private double _mix, _final, _blurAmount; private bool _arrived, _dragging; private int _run;
     internal string LastMetrics { get; private set; } = "idle";
     // For the checks: the frame on screen, each time one is shown.
     internal static Action<double, RectangleF>? Watched;
@@ -130,13 +131,13 @@ internal sealed class WindowMorph : IDisposable
                 }
                 if (!moving) continue;
                 var now = Stopwatch.GetTimestamp(); var gap = Stopwatch.GetElapsedTime(last, now).TotalSeconds; last = now; _gaps.Add(gap * 1000);
-                var before = _final; var beforeLeft = _frame.Left; Render(Math.Clamp(gap, .0005, .034)); Watched?.Invoke(Stopwatch.GetElapsedTime(began).TotalMilliseconds, _frame.Now);
-                if ((before < 1 || beforeLeft >= .5) && _final >= 1 && _frame.Left < .5)
+                var before = _final; var beforeLeft = _frame.Left; var beforeBlur = _blurAmount; Render(Math.Clamp(gap, .0005, .034)); Watched?.Invoke(Stopwatch.GetElapsedTime(began).TotalMilliseconds, _frame.Now);
+                if ((before < 1 || beforeLeft >= .5 || beforeBlur > .02) && _final >= 1 && _frame.Left < .5 && _blurAmount <= .02)
                 {
                     var order = _gaps.Order().ToArray(); LastMetrics = $"Morph: {order.Length}f med={order[order.Length / 2]:0.0}ms p95={order[(int)(order.Length * .95)]:0.0}ms max={order[^1]:0.0}ms tot={Stopwatch.GetElapsedTime(began).TotalMilliseconds:0}ms";
                     _landed(_run);
                 }
-                else if (!_dragging && Stopwatch.GetElapsedTime(began).TotalSeconds > 3 && _final < 1) { _final = 1; _landed(_run); }
+                else if (!_dragging && Stopwatch.GetElapsedTime(began).TotalSeconds > 3 && (_final < 1 || _blurAmount > .02)) { _final = 1; _blurAmount = 0; _landed(_run); }
             }
             catch (Exception failure)
             {
@@ -150,7 +151,7 @@ internal sealed class WindowMorph : IDisposable
     private void Start(Job job, bool moving)
     {
         Prepare(job.Stage, moving); _run = job.Run; _to = job.To; _held = job.Held; _final = 0; _arrived = false; _dragging = job.Drag;
-        if (!moving) { _frame = Box.At(job.From); _corner = new() { At = job.Scene!.Radius }; _pieces = []; }
+        if (!moving) { _frame = Box.At(job.From); _corner = new() { At = job.Scene!.Radius }; _pieces = []; _blurAmount = 0; }
         _corner.Goal = job.Radius; _unit = job.Unit;
         if (job.Scene is { } scene)
         {
@@ -195,7 +196,11 @@ internal sealed class WindowMorph : IDisposable
         }
         // What the pointer does is followed at once; only the change of size is eased.
         if (_shownTo != to) { if (seconds > 0 && _held is not null && !_shownTo.IsEmpty) { double x = to.X - _shownTo.X, y = to.Y - _shownTo.Y; _frame.L.At += x; _frame.R.At += x; _frame.T.At += y; _frame.B.At += y; } _shownTo = to; }
-        if (_dragging) { _frame = Box.At(to); _shownTo = to; }
+        if (_dragging)
+        {
+            _frame = Box.At(to); _shownTo = to;
+            _blurAmount = Math.Min(1, _blurAmount + seconds / .12);
+        }
         else
         {
             _frame.Aim(to); _frame.Step(seconds); _corner.Step(seconds);
@@ -211,15 +216,18 @@ internal sealed class WindowMorph : IDisposable
             }
             if (_arrived) _mix = Math.Min(1, _mix + seconds / .16);
             if (_arrived && _mix >= 1 && left < .75 && fadeLeft < .05) _final = Math.Min(1, _final + seconds / .10);
+            if (!_arrived || _mix < 1 || left >= 2.0) _blurAmount = Math.Min(1, _blurAmount + seconds / .09);
+            else _blurAmount = Math.Max(0, _blurAmount - seconds / .14);
         }
 
-        var d = _draw!; d.Target = _back; d.BeginDraw(); d.Clear(new Color4(0, 0, 0, 0)); d.Transform = Matrix3x2.CreateTranslation(-_stage.X, -_stage.Y);
+        var d = _draw!;
         var frame = _frame.Now; if (_final >= 1 && _frame.Left < .5) frame = to; var corner = (float)Math.Max(0, _corner.At); var depth = Math.Min(1, corner / 8);
-        if (depth > .02f) for (var i = 14; i > 0; i--) { _brush!.Color = new Color4(0, 0, 0, .016f * depth); var halo = RectangleF.Inflate(frame, i * 1.6f, i * 1.6f); halo.Offset(0, 6); d.FillRoundedRectangle(new RoundedRectangle(halo, corner + i * 1.6f, corner + i * 1.6f), _brush); }
-        using (var shape = _factory!.CreateRoundedRectangleGeometry(new RoundedRectangle(frame, corner, corner)))
+        var blurT = _blurAmount * _blurAmount * (3 - 2 * _blurAmount);
+        var sigma = (float)(blurT * 7.5 * _unit);
+        void DrawContent(Matrix3x2 originTransform, RectangleF fillBounds)
         {
-            d.PushLayer(new LayerParameters { ContentBounds = Raw(frame), GeometricMask = corner > .3f ? shape : null, MaskAntialiasMode = AntialiasMode.PerPrimitive, MaskTransform = Matrix3x2.Identity, Opacity = 1 }, null!);
-            _brush!.Color = _ground; d.FillRectangle(frame, _brush); d.Transform = Matrix3x2.CreateTranslation(frame.X - _stage.X, frame.Y - _stage.Y);
+            d.Transform = originTransform;
+            _brush!.Color = _ground; d.FillRectangle(fillBounds, _brush);
             if (_final < 1) foreach (var piece in _pieces) if (piece.Shown > .01) Paint(d, piece);
             if (_final > 0 && _newPicture is not null)
             {
@@ -228,6 +236,34 @@ internal sealed class WindowMorph : IDisposable
                 var srcRect = Raw(new RectangleF(0, 0, _newPicture.PixelSize.Width, _newPicture.PixelSize.Height));
                 d.DrawBitmap(_newPicture, dstRect, finalAlpha, InterpolationMode.Linear, srcRect, null);
             }
+        }
+        if (sigma > .15f && _scratch is not null && _blur is not null)
+        {
+            d.Target = _scratch; d.BeginDraw(); d.Clear(new Color4(0, 0, 0, 0));
+            DrawContent(Matrix3x2.Identity, new RectangleF(0, 0, frame.Width, frame.Height));
+            d.EndDraw().CheckError();
+
+            d.Target = _back; d.BeginDraw(); d.Clear(new Color4(0, 0, 0, 0)); d.Transform = Matrix3x2.CreateTranslation(-_stage.X, -_stage.Y);
+            if (depth > .02f) for (var i = 14; i > 0; i--) { _brush!.Color = new Color4(0, 0, 0, .016f * depth); var halo = RectangleF.Inflate(frame, i * 1.6f, i * 1.6f); halo.Offset(0, 6); d.FillRoundedRectangle(new RoundedRectangle(halo, corner + i * 1.6f, corner + i * 1.6f), _brush); }
+            using (var shape = _factory!.CreateRoundedRectangleGeometry(new RoundedRectangle(frame, corner, corner)))
+            {
+                d.PushLayer(new LayerParameters { ContentBounds = Raw(frame), GeometricMask = corner > .3f ? shape : null, MaskAntialiasMode = AntialiasMode.PerPrimitive, MaskTransform = Matrix3x2.Identity, Opacity = 1 }, null!);
+                _blur.SetInput(0, _scratch, true);
+                _blur.StandardDeviation = sigma;
+                using var output = _blur.Output;
+                d.DrawImage(output, new Vector2(frame.X, frame.Y), Raw(new RectangleF(0, 0, frame.Width, frame.Height)), InterpolationMode.Linear, CompositeMode.SourceOver);
+                d.PopLayer();
+            }
+            d.EndDraw().CheckError(); _chain!.Present(1, PresentFlags.None).CheckError();
+            return;
+        }
+        d.Target = _back; d.BeginDraw(); d.Clear(new Color4(0, 0, 0, 0)); d.Transform = Matrix3x2.CreateTranslation(-_stage.X, -_stage.Y);
+        if (depth > .02f) for (var i = 14; i > 0; i--) { _brush!.Color = new Color4(0, 0, 0, .016f * depth); var halo = RectangleF.Inflate(frame, i * 1.6f, i * 1.6f); halo.Offset(0, 6); d.FillRoundedRectangle(new RoundedRectangle(halo, corner + i * 1.6f, corner + i * 1.6f), _brush); }
+        using (var shape = _factory!.CreateRoundedRectangleGeometry(new RoundedRectangle(frame, corner, corner)))
+        {
+            d.PushLayer(new LayerParameters { ContentBounds = Raw(frame), GeometricMask = corner > .3f ? shape : null, MaskAntialiasMode = AntialiasMode.PerPrimitive, MaskTransform = Matrix3x2.Identity, Opacity = 1 }, null!);
+            _brush!.Color = _ground; d.FillRectangle(frame, _brush);
+            DrawContent(Matrix3x2.CreateTranslation(frame.X - _stage.X, frame.Y - _stage.Y), new RectangleF(0, 0, frame.Width, frame.Height));
             d.PopLayer();
         }
         d.EndDraw().CheckError(); _chain!.Present(1, PresentFlags.None).CheckError();
@@ -339,29 +375,31 @@ internal sealed class WindowMorph : IDisposable
             D3D11.D3D11CreateDevice(null, Vortice.Direct3D.DriverType.Hardware, DeviceCreationFlags.BgraSupport, [Vortice.Direct3D.FeatureLevel.Level_11_0, Vortice.Direct3D.FeatureLevel.Level_10_0], out _device).CheckError();
             using var dxgi = _device!.QueryInterface<IDXGIDevice1>(); dxgi.MaximumFrameLatency = 1; _factory = D2D1.D2D1CreateFactory<ID2D1Factory1>(Vortice.Direct2D1.FactoryType.SingleThreaded); _d2d = _factory.CreateDevice(dxgi); _draw = _d2d.CreateDeviceContext(DeviceContextOptions.None); _draw.UnitMode = UnitMode.Pixels;
             _brush = _draw.CreateSolidColorBrush(new Color4(0, 0, 0, 1));
+            _blur = new Vortice.Direct2D1.Effects.GaussianBlur(_draw) { Optimization = GaussianBlurOptimization.Speed, BorderMode = BorderMode.Hard };
             // Seen through, clicked through, never active and never in the taskbar.
             if (_window == 0) { _window = CreateWindowExW(0x08000000 | 0x00200000 | 0x00080000 | 0x20 | 0x80 | 0x8, "Static", "Bread Clip motion", 0x80000000, stage.X, stage.Y, stage.Width, stage.Height, 0, 0, 0, 0); if (_window == 0) throw new InvalidOperationException("No window for the motion."); SetLayeredWindowAttributes(_window, 0, 255, 2); }
             var id = new Guid("C37EA93A-E7AA-450D-B16F-9746CB0407F3"); Marshal.ThrowExceptionForHR(DCompositionCreateDevice(dxgi.NativePointer, ref id, out _composition));
             Marshal.ThrowExceptionForHR(Method<CreateTarget>(_composition, 6)(_composition, _window, 1, out _target)); Marshal.ThrowExceptionForHR(Method<CreateVisual>(_composition, 7)(_composition, out _visual)); Marshal.ThrowExceptionForHR(Method<SetObject>(_target, 3)(_target, _visual));
         }
         if (_chain is not null && _stage == stage) return;
-        _draw!.Target = null; _back?.Dispose(); _back = null; _chain?.Dispose(); _stage = stage;
+        _draw!.Target = null; _back?.Dispose(); _back = null; _scratch?.Dispose(); _scratch = null; _chain?.Dispose(); _stage = stage;
         using (var dxgi = _device.QueryInterface<IDXGIDevice>()) using (var adapter = dxgi.GetAdapter()) using (var maker = adapter.GetParent<IDXGIFactory2>())
             _chain = maker.CreateSwapChainForComposition(_device, new SwapChainDescription1 { Width = (uint)stage.Width, Height = (uint)stage.Height, Format = Format.B8G8R8A8_UNorm, SampleDescription = new(1, 0), BufferUsage = Usage.RenderTargetOutput, BufferCount = 2, Scaling = Scaling.Stretch, SwapEffect = SwapEffect.FlipSequential, AlphaMode = Vortice.DXGI.AlphaMode.Premultiplied });
         using (var surface = _chain.GetBuffer<IDXGISurface>(0)) _back = _draw.CreateBitmapFromDxgiSurface(surface, new BitmapProperties1(Clear, 96, 96, BitmapOptions.Target | BitmapOptions.CannotDraw));
+        _scratch = _draw.CreateBitmap(new Vortice.Mathematics.SizeI(stage.Width, stage.Height), new BitmapProperties1(Clear, 96, 96, BitmapOptions.Target));
         Marshal.ThrowExceptionForHR(Method<SetObject>(_visual, 15)(_visual, _chain.NativePointer)); if (moving) SetWindowPos(_window, -1, stage.X, stage.Y, stage.Width, stage.Height, 0x10);
     }
     private void Commit() => Marshal.ThrowExceptionForHR(Method<JustCall>(_composition, 3)(_composition));
     // The pictures and the screen-sized buffers go as soon as the window is back.
     private void Forget()
     {
-        _pieces = []; _shownTo = default; _oldPicture?.Dispose(); _newPicture?.Dispose(); _oldPicture = _newPicture = null; if (_draw is not null) _draw.Target = null; _back?.Dispose(); _back = null;
+        _pieces = []; _shownTo = default; _blurAmount = 0; _oldPicture?.Dispose(); _newPicture?.Dispose(); _oldPicture = _newPicture = null; if (_draw is not null) _draw.Target = null; _back?.Dispose(); _back = null; _scratch?.Dispose(); _scratch = null;
         if (_visual != 0) { _ = Method<SetObject>(_visual, 15)(_visual, 0); Commit(); } _chain?.Dispose(); _chain = null; _device?.ImmediateContext.Flush();
     }
     private void Release()
     {
         Forget(); if (_visual != 0) Marshal.Release(_visual); if (_target != 0) Marshal.Release(_target); if (_composition != 0) Marshal.Release(_composition); _visual = _target = _composition = 0;
-        _brush?.Dispose(); _draw?.Dispose(); _d2d?.Dispose(); _factory?.Dispose(); _device?.Dispose(); _brush = null; _draw = null; _d2d = null; _factory = null; _device = null; if (_window != 0) { DestroyWindow(_window); _window = 0; }
+        _blur?.Dispose(); _brush?.Dispose(); _draw?.Dispose(); _d2d?.Dispose(); _factory?.Dispose(); _device?.Dispose(); _blur = null; _brush = null; _draw = null; _d2d = null; _factory = null; _device = null; if (_window != 0) { DestroyWindow(_window); _window = 0; }
     }
     private static void Pump() { while (PeekMessageW(out var message, 0, 0, 0, 1)) DispatchMessageW(ref message); }
 
