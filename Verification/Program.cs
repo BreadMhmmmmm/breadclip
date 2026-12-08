@@ -430,6 +430,12 @@ if (args.Length == 3 && args[0] == "editor-smoke")
     catch (Exception error) { Console.Error.WriteLine($"FAIL editor smoke: {error}"); return 1; }
 }
 
+if (args.Length == 3 && args[0] == "trim-export-quality-smoke")
+{
+    try { await TrimExportQualitySmoke.RunAsync(args[1], args[2]); return 0; }
+    catch (Exception error) { Console.Error.WriteLine($"FAIL trim/export/quality smoke: {error}"); return 1; }
+}
+
 if (args.Length == 1 && args[0].Equals("frame-rate-checks", StringComparison.OrdinalIgnoreCase))
 {
     try

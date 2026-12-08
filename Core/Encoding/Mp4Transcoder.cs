@@ -28,7 +28,7 @@ internal static partial class Mp4Transcoder
         if (duration <= TimeSpan.Zero || !double.IsFinite(duration.TotalSeconds)) throw new InvalidDataException("The clip has no valid duration.");
         VideoFrameRate.Validate(maximumFrameRate);
         var frameBudget = fillBudget ? 1 : Math.Sqrt(Math.Min(1, maximumFrameRate / 60d));
-        var bits = Math.Floor(maximumBytes * 8.0 * (fillBudget ? .94 : quality.Profile().Budget) * frameBudget / duration.TotalSeconds - (audio ? AudioBits(retainedAudioTracks) : 0));
+        var bits = Math.Floor(maximumBytes * 8.0 * (fillBudget ? .94 : quality.Profile().Budget) / duration.TotalSeconds - (audio ? AudioBits(retainedAudioTracks) : 0));
         if (bits < 64_000) throw new ArgumentException("This limit is too small for the full clip. Trim the clip or choose a larger limit.", nameof(maximumBytes));
         // Upload presets use the available budget up to the encoder's existing UHD ceiling.
         var bitrateCeiling = fillBudget ? CompressionQuality.Uhd.Profile().MaximumBitrate : quality.Profile().MaximumBitrate;
@@ -50,7 +50,7 @@ internal static partial class Mp4Transcoder
         using var runtime = new MediaFoundationRuntime();
         try
         {
-            uint? bitrate = 8_000_000;
+            uint? bitrate = null;
             var encoder = Encode(source, temporary, 0, ref bitrate, 1, log, progress, token, edit);
             token.ThrowIfCancellationRequested();
             var bytes = new FileInfo(temporary).Length;
@@ -156,7 +156,7 @@ internal static partial class Mp4Transcoder
         if (width <= 0 || height <= 0) throw new InvalidDataException("The clip has invalid video dimensions.");
         edit?.Validate(duration, width, height);
         var start = edit?.Start.Ticks ?? 0;
-        var end = edit?.End.Ticks ?? duration.Ticks;
+        var end = Math.Min(edit?.End.Ticks ?? duration.Ticks, duration.Ticks);
         var crop = (edit?.Crop ?? new VideoCrop()).Pixels(width, height);
         using var nv12 = MediaFactory.MFCreateMediaType();
         nv12.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Video).CheckError();
@@ -174,7 +174,7 @@ internal static partial class Mp4Transcoder
             clipAudio.SoundEffects=edit?.SoundEffects??[];
             if (edit?.TrackGains is not null)
                 foreach (var (stream, gain) in edit.TrackGains) clipAudio.SetGain(stream, gain);
-            clipAudio.Seek(edit?.Start??TimeSpan.Zero, edit?.End??duration);
+            clipAudio.Seek(edit?.Start??TimeSpan.Zero, TimeSpan.FromTicks(end));
         }
         else try
         {
@@ -209,13 +209,18 @@ internal static partial class Mp4Transcoder
         var directNvenc = !AvoidDirectEncoder && NvencH264Session.IsNvidia(device);
         var separate = clipAudio is not null && (clipAudio.Tracks.Count > 1 || sourceLayout is not null) ? clipAudio.Tracks.Count : 0;
         if (edit is null) separate = SharedTracks(maximumBytes, duration, separate);
-        bitrate ??= VideoBitrate(maximumBytes, duration, audioFormat is not null, quality, separate, fillBudget: fillBudget, maximumFrameRate: maximumFrameRate);
         var compressionProfile = quality.Profile();
         var maximumHeight = edit is not null ? 2160 : compressionProfile.Height;
         var cropWidth = crop.Right - crop.Left; var cropHeight = crop.Bottom - crop.Top;
         var scale = Math.Min(1.0, Math.Min((edit is null ? compressionProfile.Width : 3840.0) / cropWidth, maximumHeight / (double)cropHeight));
         var outputWidth = Math.Max(2, (int)(cropWidth * scale) & ~1);
         var outputHeight = Math.Max(2, (int)(cropHeight * scale) & ~1);
+        var rate = nativeVideo.GetUInt64(MediaTypeAttributeKeys.FrameRate);
+        var frameRate = (int)Math.Clamp(Math.Ceiling((rate >> 32) / (double)(uint)rate), 1,
+            edit is null ? maximumFrameRate : outputHeight > 1440 ? RecordingQuality.Uhd.MaximumFrameRate() : VideoFrameRate.Maximum);
+        bitrate ??= edit is not null
+            ? EditVideoBitrate(nativeVideo, source, duration, outputWidth, outputHeight, frameRate)
+            : VideoBitrate(maximumBytes, duration, audioFormat is not null, quality, separate, fillBudget: fillBudget, maximumFrameRate: maximumFrameRate);
         if (edit is not null && outputHeight > 1440) bitrate = Math.Max(bitrate ?? 0, RecordingQuality.Uhd.Profile().Bitrate);
         using var outputType = MediaFactory.MFCreateMediaType();
         outputType.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Video).CheckError();
@@ -223,20 +228,17 @@ internal static partial class Mp4Transcoder
         outputType.Set(MediaTypeAttributeKeys.AvgBitrate, bitrate.Value).CheckError();
         outputType.Set(MediaTypeAttributeKeys.InterlaceMode, (uint)VideoInterlaceMode.Progressive).CheckError();
         MediaFactory.MFSetAttributeSize(outputType, MediaTypeAttributeKeys.FrameSize, (uint)outputWidth, (uint)outputHeight).CheckError();
-        var rate = nativeVideo.GetUInt64(MediaTypeAttributeKeys.FrameRate);
-        var frameRate = (int)Math.Clamp(Math.Ceiling((rate >> 32) / (double)(uint)rate), 1,
-            edit is null ? maximumFrameRate : outputHeight > 1440 ? RecordingQuality.Uhd.MaximumFrameRate() : VideoFrameRate.Maximum);
         MediaFactory.MFSetAttributeRatio(outputType, MediaTypeAttributeKeys.FrameRate, (uint)frameRate, 1).CheckError();
         MediaFactory.MFSetAttributeRatio(outputType, MediaTypeAttributeKeys.PixelAspectRatio, 1, 1).CheckError();
         var decodedSize = videoInput.GetUInt64(MediaTypeAttributeKeys.FrameSize);
-        using var dynamicInput = !directNvenc && (edit?.DynamicFraming==true || edit?.Filters is { Count: > 0 } || edit?.HasOverlays==true) ? Nv12Type(outputWidth, outputHeight, frameRate) : null;
-        using var dynamicCrop = dynamicInput is null ? null : new GpuVideoProcessor(device, (int)(decodedSize >> 32), (int)(uint)decodedSize, outputWidth, outputHeight, frameRate, crop, false);
+        using var dynamicInput = !directNvenc && (edit?.Crop != new VideoCrop() || edit?.DynamicFraming==true || edit?.Filters is { Count: > 0 } || edit?.HasOverlays==true) ? Nv12Type(outputWidth, outputHeight, frameRate) : null;
+        using var dynamicCrop = dynamicInput is null ? null : new GpuVideoProcessor(device, (int)(decodedSize >> 32), (int)(uint)decodedSize, outputWidth, outputHeight, frameRate, crop, false, highQuality: true);
         using var colourFilter = !directNvenc && edit?.Filters is {Count:>0} ? new Nv12ColourFilter(device) : null;
         using var overlay = edit?.HasOverlays == true ? new Nv12Overlay(device, edit, width, height) : null;
         using var dynamicSurface = dynamicInput is null ? null : new DecodedVideoSurface(device, videoInput);
         using var videoSamplesPool = directNvenc ? null : new GpuVideoSamplePool(manager, dynamicInput ?? videoInput);
         using var nvenc = directNvenc ? new NvencH264Session(device, (int)(decodedSize >> 32), (int)(uint)decodedSize,
-            outputWidth, outputHeight, frameRate, bitrate.Value, crop, rgbInput: false) : null;
+            outputWidth, outputHeight, frameRate, bitrate.Value, crop, rgbInput: false, profile: NvencProfile.OfflineQuality) : null;
         using var directType = nvenc?.CreateMediaType();
         using var writeAttributes = MediaFactory.MFCreateAttributes(3);
         writeAttributes.Set(SinkWriterAttributeKeys.D3DManager, manager).CheckError();
@@ -244,7 +246,16 @@ internal static partial class Mp4Transcoder
         writeAttributes.Set(SinkWriterAttributeKeys.DisableThrottling, 1u).CheckError();
         using var writer = MediaFactory.MFCreateSinkWriterFromURL(destination, null, writeAttributes);
         var videoStream = writer.AddStream(directType ?? outputType);
-        writer.SetInputMediaType(videoStream, directType ?? dynamicInput ?? videoInput, null);
+        if (nvenc is not null)
+        {
+            writer.SetInputMediaType(videoStream, directType!, null);
+        }
+        else
+        {
+            using var encodingParameters = MediaFoundationSinkWriterEncoder.CreateMfEncodingParameters(bitrate.Value, frameRate, offlineQuality: true);
+            try { writer.SetInputMediaType(videoStream, dynamicInput ?? videoInput, encodingParameters); }
+            catch (SharpGen.Runtime.SharpGenException) { writer.SetInputMediaType(videoStream, dynamicInput ?? videoInput, null); }
+        }
         using var nvencVideo = nvenc is null ? null : new NvencTranscodeStream(device, nvenc, writer, videoStream, videoInput,
             edit is null ? frameRate : outputHeight > 1440 ? RecordingQuality.Uhd.MaximumFrameRate() : VideoFrameRate.Maximum,
             edit?.DynamicFraming==true ? time => edit.CropAt(edit.SourceAt(time / (double)TimeSpan.TicksPerSecond)).Pixels(width, height) : null,
@@ -280,52 +291,66 @@ internal static partial class Mp4Transcoder
         if ((primedFlags & SourceReaderFlag.EndOfStream) != 0) ended.Add(primedStream);
         var lastProgress = -1;
         var audioPacket = clipAudio?.ReadPacket(token: token);
-        WriteEditedAudio(firstVideo.SampleTime);
-        var videoSamples = Submit(firstVideo, videoStream) ? 1 : 0;
-        firstVideo.Dispose();
-        while (ended.Count < (audioStream >= 0 && clipAudio is null ? 2 : 1))
+        IMFSample? preStartFallback = null;
+        var videoSamples = 0;
+        try
         {
-            token.ThrowIfCancellationRequested();
-            using var sample = reader.ReadSample(SourceReaderIndex.AnyStream, SourceReaderControlFlag.None, out var actual, out var flags, out var timestamp);
-            if ((flags & SourceReaderFlag.Error) != 0) throw new InvalidDataException("Decoding the selected clip failed.");
-            if (!mapping.TryGetValue(actual, out var stream))
+            WriteEditedAudio(firstVideo.SampleTime);
+            if (Submit(firstVideo, videoStream)) videoSamples++;
+            firstVideo.Dispose();
+            while (ended.Count < (audioStream >= 0 && clipAudio is null ? 2 : 1))
             {
-                using var type = reader.GetNativeMediaType((SourceReaderIndex)actual, 0);
-                stream = type.GetGUID(MediaTypeAttributeKeys.MajorType) == MediaTypeGuids.Video ? videoStream : audioStream;
-                mapping.Add(actual, stream);
-            }
-            if ((flags & SourceReaderFlag.CurrentMediaTypeChanged) != 0)
-            {
-                // Decoders commonly complete color/stride negotiation on their
-                // first sample. Accept that when the actual sample layout agrees.
-                using var current = reader.GetCurrentMediaType((SourceReaderIndex)actual);
-                var compatible = stream == videoStream
-                    ? current.GetGUID(MediaTypeAttributeKeys.Subtype) == VideoFormatGuids.NV12 &&
-                      current.GetUInt64(MediaTypeAttributeKeys.FrameSize) == videoInput.GetUInt64(MediaTypeAttributeKeys.FrameSize)
-                    : audioFormat is not null && current.GetGUID(MediaTypeAttributeKeys.Subtype) == AudioFormatGuids.Pcm &&
-                      current.GetUInt32(MediaTypeAttributeKeys.AudioSamplesPerSecond) == audioFormat.SampleRate &&
-                      current.GetUInt32(MediaTypeAttributeKeys.AudioNumChannels) == audioFormat.Channels &&
-                      current.GetUInt32(MediaTypeAttributeKeys.AudioBitsPerSample) == 16;
-                if (!compatible)
+                token.ThrowIfCancellationRequested();
+                using var sample = reader.ReadSample(SourceReaderIndex.AnyStream, SourceReaderControlFlag.None, out var actual, out var flags, out var timestamp);
+                if ((flags & SourceReaderFlag.Error) != 0) throw new InvalidDataException("Decoding the selected clip failed.");
+                if (!mapping.TryGetValue(actual, out var stream))
                 {
-                    log.Info("compression_format_changed", new { stream, actual, timestamp,
-                        subtype = current.GetGUID(MediaTypeAttributeKeys.Subtype),
-                        videoSize = stream == videoStream ? current.GetUInt64(MediaTypeAttributeKeys.FrameSize) : 0,
-                        expectedVideoSize = videoInput.GetUInt64(MediaTypeAttributeKeys.FrameSize) });
-                    throw new NotSupportedException("The clip changes media format while playing.");
+                    using var type = reader.GetNativeMediaType((SourceReaderIndex)actual, 0);
+                    stream = type.GetGUID(MediaTypeAttributeKeys.MajorType) == MediaTypeGuids.Video ? videoStream : audioStream;
+                    mapping.Add(actual, stream);
                 }
+                if ((flags & SourceReaderFlag.CurrentMediaTypeChanged) != 0)
+                {
+                    // Decoders commonly complete color/stride negotiation on their
+                    // first sample. Accept that when the actual sample layout agrees.
+                    using var current = reader.GetCurrentMediaType((SourceReaderIndex)actual);
+                    var compatible = stream == videoStream
+                        ? current.GetGUID(MediaTypeAttributeKeys.Subtype) == VideoFormatGuids.NV12 &&
+                          current.GetUInt64(MediaTypeAttributeKeys.FrameSize) == videoInput.GetUInt64(MediaTypeAttributeKeys.FrameSize)
+                        : audioFormat is not null && current.GetGUID(MediaTypeAttributeKeys.Subtype) == AudioFormatGuids.Pcm &&
+                          current.GetUInt32(MediaTypeAttributeKeys.AudioSamplesPerSecond) == audioFormat.SampleRate &&
+                          current.GetUInt32(MediaTypeAttributeKeys.AudioNumChannels) == audioFormat.Channels &&
+                          current.GetUInt32(MediaTypeAttributeKeys.AudioBitsPerSample) == 16;
+                    if (!compatible)
+                    {
+                        log.Info("compression_format_changed", new { stream, actual, timestamp,
+                            subtype = current.GetGUID(MediaTypeAttributeKeys.Subtype),
+                            videoSize = stream == videoStream ? current.GetUInt64(MediaTypeAttributeKeys.FrameSize) : 0,
+                            expectedVideoSize = videoInput.GetUInt64(MediaTypeAttributeKeys.FrameSize) });
+                        throw new NotSupportedException("The clip changes media format while playing.");
+                    }
+                }
+                if (sample is not null && sample.SampleTime >= 0)
+                {
+                    if (stream == videoStream) WriteEditedAudio(sample.SampleTime);
+                    if (Submit(sample, stream) && stream == videoStream) videoSamples++;
+                }
+                if ((flags & SourceReaderFlag.EndOfStream) != 0) ended.Add(actual);
+                if (timestamp >= end) ended.Add(actual);
+                var percent = (int)Math.Clamp((timestamp - start) * 100.0 / (end - start), 0, 99);
+                if (percent > lastProgress) { lastProgress = percent; progress?.Report(new VideoExportProgress(percent, attempt)); }
             }
-            if (sample is not null && sample.SampleTime >= 0)
+            if (videoSamples == 0 && preStartFallback is not null)
             {
-                if (stream == videoStream) WriteEditedAudio(sample.SampleTime);
-                if (Submit(sample, stream) && stream == videoStream) videoSamples++;
+                using var fallback = preStartFallback;
+                preStartFallback = null;
+                fallback.SampleTime = start;
+                fallback.SampleDuration = Math.Max(1, end - start);
+                if (Submit(fallback, videoStream)) videoSamples++;
             }
-            if ((flags & SourceReaderFlag.EndOfStream) != 0) ended.Add(actual);
-            if (timestamp >= end) ended.Add(actual);
-            var percent = (int)Math.Clamp((timestamp - start) * 100.0 / (end - start), 0, 99);
-            if (percent > lastProgress) { lastProgress = percent; progress?.Report(new VideoExportProgress(percent, attempt)); }
+            if (videoSamples == 0) throw new InvalidDataException("The clip has no decodable video frames.");
         }
-        if (videoSamples == 0) throw new InvalidDataException("The clip has no decodable video frames.");
+        finally { preStartFallback?.Dispose(); }
         WriteEditedAudio(long.MaxValue);
         token.ThrowIfCancellationRequested(); nvencVideo?.Complete(); nvenc?.Complete(); writer.Finalize(); token.ThrowIfCancellationRequested();
         writer.Dispose();
@@ -352,10 +377,22 @@ internal static partial class Mp4Transcoder
         bool Submit(IMFSample sample, int stream)
         {
             var time = sample.SampleTime; var stop = checked(time + sample.SampleDuration);
-            if (stop <= start || time >= end) return false;
+            if (stop <= start)
+            {
+                if (stream == videoStream && videoSamples == 0)
+                {
+                    preStartFallback?.Dispose();
+                    preStartFallback = sample.QueryInterface<IMFSample>();
+                }
+                return false;
+            }
+            if (time >= end) return false;
+            if (stream == videoStream && !ReferenceEquals(sample, preStartFallback)) { preStartFallback?.Dispose(); preStartFallback = null; }
             sample.SampleTime = edit is null ? Math.Max(time, start) - start : (long)Math.Round(edit.OutputAt(Math.Max(time, start) / (double)TimeSpan.TicksPerSecond) * TimeSpan.TicksPerSecond);
             var mappedEnd = edit is null ? Math.Min(stop, end) - start : (long)Math.Round(edit.OutputAt(Math.Min(stop, end) / (double)TimeSpan.TicksPerSecond) * TimeSpan.TicksPerSecond);
-            sample.SampleDuration = Math.Max(1, mappedEnd - sample.SampleTime);
+            var mappedDuration = mappedEnd - sample.SampleTime;
+            if (stream == videoStream && mappedDuration < 10_000 && (videoSamples > 0 || mappedDuration <= 0)) return false;
+            sample.SampleDuration = Math.Max(1, mappedDuration);
             if (stream == videoStream && nvencVideo is not null) return nvencVideo.Submit(sample);
             if (stream == videoStream && dynamicCrop is not null)
             {
@@ -404,6 +441,21 @@ internal static partial class Mp4Transcoder
             writer.WriteSample(stream, sample);
             return true;
         }
+    }
+
+    private static uint EditVideoBitrate(IMFMediaType nativeVideo, string source, TimeSpan duration, int outputWidth, int outputHeight, int frameRate)
+    {
+        uint sourceBitrate = 0;
+        try { sourceBitrate = nativeVideo.GetUInt32(MediaTypeAttributeKeys.AvgBitrate); }
+        catch (SharpGen.Runtime.SharpGenException) { }
+        if (sourceBitrate == 0)
+        {
+            var seconds = Math.Max(0.1, duration.TotalSeconds);
+            sourceBitrate = (uint)Math.Clamp(new FileInfo(source).Length * 8.0 / seconds, 1_000_000, 80_000_000);
+        }
+        uint baseFloor = outputHeight <= 720 ? 8_000_000u : outputHeight <= 1080 ? 18_000_000u : outputHeight <= 1440 ? 28_000_000u : 50_000_000u;
+        var fpsFloor = (uint)Math.Round(baseFloor * Math.Clamp(frameRate / 60d, 0.5, 2.5));
+        return Math.Clamp(Math.Max(fpsFloor, sourceBitrate), 4_000_000u, 80_000_000u);
     }
 
     internal static IMFSample PcmSample(byte[] pcm, long time, long duration)

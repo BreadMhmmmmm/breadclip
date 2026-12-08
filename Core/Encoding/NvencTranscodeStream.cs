@@ -43,6 +43,7 @@ internal sealed class NvencTranscodeStream : IDisposable
         {
             var duration = end - sample.SampleTime;
             if (duration <= 0) throw new InvalidDataException("Decoded frame timestamps moved backwards.");
+            if (duration < 10_000) duration = 10_000;
             if (_cropAt is not null) _encoder.SetCrop(_cropAt(sample.SampleTime));
             var pixels=_filter is null?(lease.Texture,lease.Subresource):_filter.Apply(lease.Texture,lease.Subresource,_filterAt!(sample.SampleTime));
             Action<Vortice.Direct3D11.ID3D11Texture2D>? words = null;

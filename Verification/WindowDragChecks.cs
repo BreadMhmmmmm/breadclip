@@ -75,6 +75,17 @@ internal static class WindowDragChecks
                 await Film($"{p}-7-double-click", () => { var at = Caption(); Go(at); Thread.Sleep(60); Over(at); for (var i = 0; i < 2; i++) { Button(true); Thread.Sleep(25); Button(false); Thread.Sleep(50); } }, () => window.WindowState == FormWindowState.Maximized);
                 await Film($"{p}-8-flick-down-and-up", () => { Drag(Caption(), new(screen.Width / 2, 300), 160, 0); Thread.Sleep(120); while (carried) Thread.Sleep(10); Drag(window.Invoke(Caption), new(screen.Width / 2 + 640, screen.Top), 160, 60); }, () => window.WindowState == FormWindowState.Maximized);
                 window.WindowState = FormWindowState.Normal; window.Bounds = home; await Task.Delay(900);
+                // Edge drags: right edge crossing sidebar collapse width (~1180 px), bottom edge, and bottom-right corner.
+                Rectangle Bounds() => window.Invoke(() => window.Bounds);
+                Point RightEdge() { var b = Bounds(); return new(b.Right - 4, b.Top + b.Height / 2); }
+                Point BottomEdge() { var b = Bounds(); return new(b.Left + b.Width / 2, b.Bottom - 4); }
+                Point CornerEdge() { var b = Bounds(); return new(b.Right - 5, b.Bottom - 5); }
+                await Film($"{p}-9-edge-right", () => { var b = Bounds(); Drag(RightEdge(), new(b.Left + 1110, b.Top + b.Height / 2), 450, 80); b = Bounds(); Drag(RightEdge(), new(b.Left + 1500, b.Top + b.Height / 2), 220, 120); }, () => window.WindowState == FormWindowState.Normal && window.Width >= 1450);
+                window.Bounds = home; await Task.Delay(500);
+                await Film($"{p}-10-edge-bottom", () => { var b = Bounds(); Drag(BottomEdge(), new(b.Left + b.Width / 2, Math.Min(area.Bottom - 20, b.Top + 1140)), 400, 80); b = Bounds(); Drag(BottomEdge(), new(b.Left + b.Width / 2, b.Top + 960), 200, 120); }, () => window.WindowState == FormWindowState.Normal && window.Height is >= 939 and <= 1000);
+                window.Bounds = home; await Task.Delay(500);
+                await Film($"{p}-11-edge-corner", () => { var b = Bounds(); Drag(CornerEdge(), new(b.Left + 1110, Math.Min(area.Bottom - 20, b.Top + 1060)), 400, 80); b = Bounds(); Drag(CornerEdge(), new(b.Left + 1480, b.Top + 960), 220, 120); }, () => window.WindowState == FormWindowState.Normal && window.Width >= 1420);
+                window.WindowState = FormWindowState.Normal; window.Bounds = home; await Task.Delay(900);
             }
         }
         catch { foreach (var line in trace) Console.WriteLine("   " + line); throw; }

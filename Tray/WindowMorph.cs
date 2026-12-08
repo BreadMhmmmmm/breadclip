@@ -17,9 +17,9 @@ namespace InstantReplay.Tray;
 internal sealed class WindowMorph : IDisposable
 {
     internal sealed record Scene(TransitionSurface Picture, ResizeRegion[] Regions, int Radius);
-    private enum Order { Begin, Arrive, Settle, Hide, Stop }
+    private enum Order { Begin, Track, Arrive, Settle, Hide, Stop }
     private sealed record Job(Order Order, Rectangle Stage = default, Rectangle From = default, Rectangle To = default, Scene? Scene = null,
-        ResizeRegion[]? Expected = null, int Radius = 0, Point? Held = null, int Run = 0, ManualResetEventSlim? Ready = null, float Unit = 1);
+        ResizeRegion[]? Expected = null, int Radius = 0, Point? Held = null, int Run = 0, ManualResetEventSlim? Ready = null, float Unit = 1, bool Drag = false);
 
     // Apple's own move and reposition: no bounce, most of the way there in a third of a second.
     private const double Pace = 2 * Math.PI / .40;
@@ -59,7 +59,7 @@ internal sealed class WindowMorph : IDisposable
     private IDXGISwapChain1? _chain; private ID2D1Bitmap1? _back; private ID2D1Bitmap1? _oldPicture, _newPicture; private ID2D1SolidColorBrush? _brush; private ID2D1Layer? _layer;
     private nint _composition, _target, _visual;
     private Rectangle _stage; private Box _frame; private Spring _corner; private List<Piece> _pieces = []; private Color4 _ground;
-    private Rectangle _to; private Point? _held; private double _mix, _final; private bool _arrived; private int _run;
+    private Rectangle _to; private Point? _held; private double _mix, _final; private bool _arrived, _dragging; private int _run;
     internal string LastMetrics { get; private set; } = "idle";
     // For the checks: the frame on screen, each time one is shown.
     internal static Action<double, RectangleF>? Watched;
@@ -73,13 +73,14 @@ internal sealed class WindowMorph : IDisposable
     }
 
     // Returns once the picture is on screen in the window's place, so the window can be hidden behind it.
-    internal bool Begin(int run, Rectangle stage, Rectangle from, Rectangle to, Scene? before, ResizeRegion[] expected, int radius, Point? held, float unit)
+    internal bool Begin(int run, Rectangle stage, Rectangle from, Rectangle to, Scene? before, ResizeRegion[] expected, int radius, Point? held, float unit, bool drag = false)
     {
         if (Broken) { before?.Picture.Dispose(); return false; }
         using var ready = new ManualResetEventSlim();
-        _jobs.Add(new(Order.Begin, stage, from, to, before, expected, radius, held, run, ready, unit));
+        _jobs.Add(new(Order.Begin, stage, from, to, before, expected, radius, held, run, ready, unit, drag));
         ready.Wait(); return !Broken;
     }
+    internal void Track(int run, Rectangle to, ResizeRegion[] expected) => _jobs.Add(new(Order.Track, To: to, Expected: expected, Run: run));
     internal void Arrive(int run, Scene after) => _jobs.Add(new(Order.Arrive, Scene: after, Run: run));
     // The pointer let go, or the window came to rest somewhere else.
     internal void Settle(Rectangle to) => _jobs.Add(new(Order.Settle, To: to));
@@ -97,18 +98,35 @@ internal sealed class WindowMorph : IDisposable
             Pump();
             try
             {
-                if (job is not null)
+                while (job is not null)
                 {
                     if (job.Order == Order.Stop) { Release(); return; }
                     if (job.Order == Order.Begin)
                     {
                         Start(job, moving); Render(0); if (!moving) { ShowWindow(_window, 8); SetWindowPos(_window, -1, _stage.X, _stage.Y, _stage.Width, _stage.Height, 0x50); } Commit(); DwmFlush(); DwmFlush();
-                        moving = true; began = last = Stopwatch.GetTimestamp(); _gaps.Clear(); job.Ready!.Set(); continue;
+                        moving = true; began = last = Stopwatch.GetTimestamp(); _gaps.Clear(); job.Ready!.Set(); job = null; continue;
+                    }
+                    Job? nextJob = null;
+                    if (job.Order == Order.Track)
+                    {
+                        while (_jobs.TryTake(out var queued))
+                        {
+                            if (queued.Order == Order.Track) job = queued;
+                            else { nextJob = queued; break; }
+                        }
+                        if (moving && job.Run == _run)
+                        {
+                            _to = job.To;
+                            _frame = Box.At(_to);
+                            if (job.Expected is { } expected) Snap(expected);
+                        }
+                        job = nextJob;
+                        continue;
                     }
                     if (job.Order == Order.Arrive) { if (moving && job.Run == _run) Meet(job.Scene!); else job.Scene!.Picture.Dispose(); }
-                    else if (job.Order == Order.Settle) { _held = null; _to = job.To; }
+                    else if (job.Order == Order.Settle) { _dragging = false; _held = null; _to = job.To; }
                     else if (job.Order == Order.Hide && job.Run == _run) { ShowWindow(_window, 0); Forget(); moving = false; }
-                    continue;
+                    job = null;
                 }
                 if (!moving) continue;
                 var now = Stopwatch.GetTimestamp(); var gap = Stopwatch.GetElapsedTime(last, now).TotalSeconds; last = now; _gaps.Add(gap * 1000);
@@ -118,7 +136,7 @@ internal sealed class WindowMorph : IDisposable
                     var order = _gaps.Order().ToArray(); LastMetrics = $"Morph: {order.Length}f med={order[order.Length / 2]:0.0}ms p95={order[(int)(order.Length * .95)]:0.0}ms max={order[^1]:0.0}ms tot={Stopwatch.GetElapsedTime(began).TotalMilliseconds:0}ms";
                     _landed(_run);
                 }
-                else if (Stopwatch.GetElapsedTime(began).TotalSeconds > 3 && _final < 1) { _final = 1; _landed(_run); }
+                else if (!_dragging && Stopwatch.GetElapsedTime(began).TotalSeconds > 3 && _final < 1) { _final = 1; _landed(_run); }
             }
             catch (Exception failure)
             {
@@ -131,7 +149,7 @@ internal sealed class WindowMorph : IDisposable
 
     private void Start(Job job, bool moving)
     {
-        Prepare(job.Stage, moving); _run = job.Run; _to = job.To; _held = job.Held; _final = 0; _arrived = false;
+        Prepare(job.Stage, moving); _run = job.Run; _to = job.To; _held = job.Held; _final = 0; _arrived = false; _dragging = job.Drag;
         if (!moving) { _frame = Box.At(job.From); _corner = new() { At = job.Scene!.Radius }; _pieces = []; }
         _corner.Goal = job.Radius; _unit = job.Unit;
         if (job.Scene is { } scene)
@@ -150,6 +168,7 @@ internal sealed class WindowMorph : IDisposable
     }
     private void Sort() => _pieces = [.. _pieces.OrderBy(p => p.Look.ZOrder)];
     private void Aim(ResizeRegion[] regions) { var goals = regions.ToDictionary(r => r.Key, r => r.Bounds); foreach (var piece in _pieces) if (goals.TryGetValue(piece.Key, out var goal) && !Hops(piece.Look.Bounds, goal)) piece.Box.Aim(goal); }
+    private void Snap(ResizeRegion[] regions) { var goals = regions.ToDictionary(r => r.Key, r => r.Bounds); foreach (var piece in _pieces) if (goals.TryGetValue(piece.Key, out var goal) && !Hops(piece.Look.Bounds, goal)) piece.Box = Box.At(goal); }
     // A control that changes rows would cross over its neighbours on the way. It leaves one place and appears in the other.
     private static bool Hops(RectangleF from, RectangleF to) => Math.Min(from.Bottom, to.Bottom) - Math.Max(from.Top, to.Top) < Math.Min(from.Height, to.Height) * .5f && Math.Abs(from.X - to.X) > 24;
     private void Meet(Scene after)
@@ -176,11 +195,15 @@ internal sealed class WindowMorph : IDisposable
         }
         // What the pointer does is followed at once; only the change of size is eased.
         if (_shownTo != to) { if (seconds > 0 && _held is not null && !_shownTo.IsEmpty) { double x = to.X - _shownTo.X, y = to.Y - _shownTo.Y; _frame.L.At += x; _frame.R.At += x; _frame.T.At += y; _frame.B.At += y; } _shownTo = to; }
-        _frame.Aim(to); _frame.Step(seconds); _corner.Step(seconds);
-        var left = _frame.Left; foreach (var piece in _pieces) { piece.Box.Step(seconds); piece.Shown = Math.Clamp(piece.Shown + (piece.New is null && _arrived ? -seconds / .09 : piece.Old is null ? seconds / .16 : 0), 0, 1); if (piece.New is not null) left = Math.Max(left, piece.Box.Left); }
-        if (_arrived) _mix = Math.Min(1, _mix + seconds / .09);
-        // The finished window comes up over the last pixel or two, so nothing is left to jump.
-        if (_arrived && _mix >= 1 && left < 2) _final = Math.Min(1, _final + seconds / .05);
+        if (_dragging) { _frame = Box.At(to); _shownTo = to; }
+        else
+        {
+            _frame.Aim(to); _frame.Step(seconds); _corner.Step(seconds);
+            var left = _frame.Left; foreach (var piece in _pieces) { piece.Box.Step(seconds); piece.Shown = Math.Clamp(piece.Shown + (piece.New is null && _arrived ? -seconds / .09 : piece.Old is null ? seconds / .16 : 0), 0, 1); if (piece.New is not null) left = Math.Max(left, piece.Box.Left); }
+            if (_arrived) _mix = Math.Min(1, _mix + seconds / .09);
+            // The finished window comes up over the last pixel or two, so nothing is left to jump.
+            if (_arrived && _mix >= 1 && left < 2) _final = Math.Min(1, _final + seconds / .05);
+        }
 
         var d = _draw!; d.Target = _back; d.BeginDraw(); d.Clear(new Color4(0, 0, 0, 0)); d.Transform = Matrix3x2.CreateTranslation(-_stage.X, -_stage.Y);
         var frame = _frame.Now; if (_final >= 1) frame = to; var corner = (float)Math.Max(0, _corner.At); var depth = Math.Min(1, corner / 8);

@@ -42,6 +42,7 @@ internal sealed class DecodedClipAudio : IWaveProvider, IDisposable
         }
         catch { Dispose(); throw; }
     }
+    internal long RemainingFrames => Math.Max(0, _end - _position);
     private static long Frame(TimeSpan time) => checked((long)Math.Round(time.TotalSeconds * 48000));
     internal void SetGain(int stream, double gain)
     {
@@ -51,9 +52,9 @@ internal sealed class DecodedClipAudio : IWaveProvider, IDisposable
     }
     internal void Seek(TimeSpan position, TimeSpan? end = null)
     {
-        if (position < TimeSpan.Zero || position > Duration || end is { } stop && (stop <= position || stop > Duration))
+        if (position < TimeSpan.Zero || position > Duration || end is { } stop && (stop <= position || stop > Duration + TimeSpan.FromMilliseconds(1)))
             throw new ArgumentOutOfRangeException(nameof(position));
-        _position = Frame(position); _end = Frame(end ?? Duration);
+        _position = Frame(position); _end = Frame(end is { } limit ? (limit > Duration ? Duration : limit) : Duration);
         _processor.Reset();
         foreach (var reader in _readers) reader.Seek(_position);
     }

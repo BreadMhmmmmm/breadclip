@@ -22,6 +22,12 @@ internal static class EditorChecks
         }
         var crop = new VideoCrop(.101, .201, .799, .899).Pixels(1920, 1080);
         if ((crop.Left | crop.Top | crop.Right | crop.Bottom) % 2 != 0) throw new InvalidDataException("H.264 crop edges were not chroma-aligned.");
+        var slightlyOver = new VideoEdit(TimeSpan.Zero, TimeSpan.FromSeconds(10.0005), new(),
+            Zooms: [new ZoomKeyframe(10.0005, 1.5)],
+            Speeds: [new SpeedSection(2, 10.0005, 0.5)],
+            ZoomRanges: [new ZoomSection(1, 10.0005, 1.5)],
+            Filters: [new FilterSection(0, 10.0005, VideoFilter.Vivid)]);
+        slightlyOver.Validate(duration, 1920, 1080);
     }
     internal static void Quality()
     {

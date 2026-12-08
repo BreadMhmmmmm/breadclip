@@ -95,8 +95,22 @@ internal sealed class TimelineWorkspace:GlassPanel
     private void MovePane(double width)
     {
         _paneWidth=width;if(_stage is not{Up:true} stage)return;
-        var row=PaneRow;if(stage.Location!=row.Location)stage.Location=row.Location;
+        stage.SyncBounds(PaneRow);
         stage.Grip=_paneGrip.Bar;stage.Move(width);
+    }
+    private Rectangle? PictureBoundsInWorkspace(ClipPreview? preview)
+    {
+        if (preview is null) return null;
+        var host = preview.Controls.Find("VideoSurface", true).FirstOrDefault();
+        if (host is null || !host.IsHandleCreated) return null;
+        var picture = preview.DisplayedPictureBounds;
+        if (picture.Width <= 1 || picture.Height <= 1) return null;
+        return RectangleToClient(host.RectangleToScreen(picture));
+    }
+    private void SyncStageSettled(PaneStage stage)
+    {
+        stage.Grip = _paneGrip.Bar;
+        stage.SyncSettled(PaneRow, _preview.Bounds, PictureBoundsInWorkspace(Preview), _paneGrip.Bounds, RestingPaneWidth);
     }
     private void PaneSettled()
     {
@@ -108,8 +122,10 @@ internal sealed class TimelineWorkspace:GlassPanel
         var request=++_lowering;
         if(_stage is{Up:true} stage)
         {
-            await stage.SettledAsync(()=>Preview);
+            await stage.SettledAsync(()=>Preview, ()=>SyncStageSettled(stage));
             if(IsDisposed||request!=_lowering||_paneActive)return;
+            if(Environment.GetEnvironmentVariable("PANE_TRACE")=="1")
+                Console.WriteLine($"pane-trace: stage={stage.Bounds} row={PaneRow} shown={stage.Shown:F1} rest={RestingPaneWidth} preview={_preview.Bounds} grip={_paneGrip.Bounds} pic={PictureBoundsInWorkspace(Preview)}");
             stage.Lower();
         }
         var done=_paneDone;_paneDone=null;done?.TrySetResult();
@@ -126,7 +142,7 @@ internal sealed class TimelineWorkspace:GlassPanel
             if(_stage is{Up:true} stage)
             {
                 if(IsHandleCreated)RedrawWindow(Handle,0,0,0x0181);
-                stage.Watch(Preview);stage.Grip=_paneGrip.Bar;stage.Move(RestingPaneWidth);stage.Draw();if(!hold)stage.Lower();
+                stage.Watch(Preview);SyncStageSettled(stage);stage.Draw();if(!hold)stage.Lower();
             }
         }
         finally{_endingPane=false;}
@@ -250,30 +266,34 @@ internal sealed class TimelineWorkspace:GlassPanel
         var beforePreview=_preview.Bounds;var beforeGrip=_grip.Bounds;var beforeDeck=_deck.Bounds;
         try
         {
-            var scale=DeviceDpi/96d;var grip=GripHeight;
-            // Every audio track shows without scrolling unless that would take half the window.
-            var bottom=ClampHeight((int)Math.Round(_manualHeight*scale??Math.Min(_automaticHeight*scale,Height*.48)));
-            var top=Math.Max(0,Height-grip-bottom);
-            var previewBox=new Rectangle(0,0,Width,top);
-            if(_inspector is{} inspector)
+            for (var pass = 0; pass < 3; pass++)
             {
-                var gap=PaneGap;
-                // Keep the upper row filled, including when the tools collapse.
-                // Letterboxing belongs to the video surface, not the workspace.
-                var paneWidth=RestingPaneWidth;
-                var previewWidth=Math.Max(1,Width-paneWidth-gap);
-                var previewX=_inspectorRight?0:Width-previewWidth;
-                var paneX=_inspectorRight?Width-paneWidth:0;
-                inspector.SetBounds(paneX,0,paneWidth,top);
-                _paneGrip.SetBounds(_inspectorRight?paneX-gap:paneWidth,0,gap,top);
-                previewBox=new Rectangle(previewX,0,previewWidth,top);
-                bottom=Math.Max(0,Height-top-grip);
+                _layoutAgain=false;
+                var scale=DeviceDpi/96d;var grip=GripHeight;
+                // Every audio track shows without scrolling unless that would take half the window.
+                var bottom=ClampHeight((int)Math.Round(_manualHeight*scale??Math.Min(_automaticHeight*scale,Height*.48)));
+                var top=Math.Max(0,Height-grip-bottom);
+                var previewBox=new Rectangle(0,0,Width,top);
+                if(_inspector is{} inspector)
+                {
+                    var gap=PaneGap;
+                    // Keep the upper row filled, including when the tools collapse.
+                    // Letterboxing belongs to the video surface, not the workspace.
+                    var paneWidth=RestingPaneWidth;
+                    var previewWidth=Math.Max(1,Width-paneWidth-gap);
+                    var previewX=_inspectorRight?0:Width-previewWidth;
+                    var paneX=_inspectorRight?Width-paneWidth:0;
+                    inspector.SetBounds(paneX,0,paneWidth,top);
+                    _paneGrip.SetBounds(_inspectorRight?paneX-gap:paneWidth,0,gap,top);
+                    previewBox=new Rectangle(previewX,0,previewWidth,top);
+                    bottom=Math.Max(0,Height-top-grip);
+                }
+                SetSplitBounds(previewBox,new(0,top,Width,grip),new(0,top+grip,Width,bottom));
+                if(!_layoutAgain)break;
             }
-            SetSplitBounds(previewBox,new(0,top,Width,grip),new(0,top+grip,Width,bottom));
         }
-        finally{_layout=false;}
+        finally{_layout=false;_layoutAgain=false;}
         base.OnLayout(e);
-        if(_layoutAgain){_layoutAgain=false;PerformLayout();}
         // Moving child HWNDs can copy their previous pixels into the new deck.
         // Repaint the whole split on this frame, including the vacated grip.
         if(IsHandleCreated&&!_trackTransition.CoversNativeVideo&&FindForm() is not RecorderWindow{EditorLayoutCovered:true}&&!(beforeGrip==_grip.Bounds&&beforeDeck==_deck.Bounds)&&(beforePreview!=_preview.Bounds||beforeGrip!=_grip.Bounds||beforeDeck!=_deck.Bounds))

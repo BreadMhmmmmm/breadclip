@@ -47,8 +47,9 @@ internal sealed class MediaFoundationSinkWriterEncoder(CaptureDevice device, Rec
             attributes.Set(SinkWriterAttributeKeys.ReadwriteEnableHardwareTransforms, 1u).CheckError();
             attributes.Set(SinkWriterAttributeKeys.DisableThrottling, 1u).CheckError();
 
+            var liveBitrate = quality.BitrateFor(_frameRate);
             using var outputType = CreateVideoType(VideoFormatGuids.H264, size.Width, size.Height);
-            outputType.Set(MediaTypeAttributeKeys.AvgBitrate, quality.BitrateFor(frameRate)).CheckError();
+            outputType.Set(MediaTypeAttributeKeys.AvgBitrate, liveBitrate).CheckError();
             // AMD/Intel hardware encoders consume NV12. Convert on our GPU
             // explicitly instead of relying on the sink's RGB conversion chain.
             using var inputType = CreateVideoType(VideoFormatGuids.NV12, size.Width, size.Height);
@@ -61,7 +62,9 @@ internal sealed class MediaFoundationSinkWriterEncoder(CaptureDevice device, Rec
                 using var writer = MediaFactory.MFCreateSinkWriterFromURL(partialOutput, null, attributes);
                 var stream = writer.AddStream(outputType);
                 RecordSetupStage("sinkWriter", ref stageStart);
-                writer.SetInputMediaType(stream, inputType, null);
+                using var encodingParameters = CreateMfEncodingParameters(liveBitrate, _frameRate, offlineQuality: false);
+                try { writer.SetInputMediaType(stream, inputType, encodingParameters); }
+                catch (SharpGen.Runtime.SharpGenException) { writer.SetInputMediaType(stream, inputType, null); }
                 RecordSetupStage("inputType", ref stageStart);
                 PreserveFrameCadence(writer, stream);
                 RecordSetupStage("videoProcessor", ref stageStart);
@@ -103,6 +106,22 @@ internal sealed class MediaFoundationSinkWriterEncoder(CaptureDevice device, Rec
         var end = Stopwatch.GetTimestamp();
         SetupStagesMs.Add(name, Stopwatch.GetElapsedTime(start, end).TotalMilliseconds);
         start = end;
+    }
+
+    internal static IMFAttributes CreateMfEncodingParameters(uint bitrate, int frameRate, bool offlineQuality)
+    {
+        var attributes = MediaFactory.MFCreateAttributes(8);
+        attributes.Set(new Guid("1c0608e9-370c-4710-8a58-cb6181c42423"), 1u).CheckError(); // CODECAPI_AVEncCommonRateControlMode = PeakConstrainedVBR
+        attributes.Set(new Guid("f7222374-2144-4815-b550-a37f8e12ee52"), bitrate).CheckError(); // CODECAPI_AVEncCommonMeanBitRate
+        var maxBitrate = (uint)Math.Min(uint.MaxValue, Math.Round(bitrate * (offlineQuality ? 1.25 : 1.35)));
+        attributes.Set(new Guid("9651eae4-39b9-4ebf-85ef-d7f444ec7465"), maxBitrate).CheckError(); // CODECAPI_AVEncCommonMaxBitRate
+        var vbvBytes = (uint)Math.Clamp(bitrate / 8UL * (offlineQuality ? 2UL : 1UL), 65_536UL, uint.MaxValue);
+        attributes.Set(new Guid("0db96574-b6a4-4c8b-8106-3773de0310cd"), vbvBytes).CheckError(); // CODECAPI_AVEncCommonBufferSize
+        attributes.Set(new Guid("98332df8-03cd-476b-89fa-3f9e442dec9f"), offlineQuality ? 85u : 50u).CheckError(); // CODECAPI_AVEncCommonQualityVsSpeed
+        attributes.Set(new Guid("95f31b26-95a4-41aa-9303-246a7fc6eef1"), (uint)(frameRate * 2)).CheckError(); // CODECAPI_AVEncMPVGOPSize
+        attributes.Set(new Guid("ee6cad62-d305-4248-a50e-e1b255f7caf8"), 1u).CheckError(); // CODECAPI_AVEncH264CABACEnable
+        attributes.Set(new Guid("8d390aac-dc5c-4200-b57f-814d04babab2"), 0u).CheckError(); // CODECAPI_AVEncMPVDefaultBPictureCount
+        return attributes;
     }
 
     private static void PreserveFrameCadence(IMFSinkWriter writer, int stream)

@@ -43,13 +43,20 @@ internal static class HighlightReel
         {
             using var device = new CaptureDevice(); using var manager = MediaFactory.MFCreateDXGIDeviceManager(); manager.ResetDevice(device.NativeDevice).CheckError();
             using var input = Mp4Transcoder.Nv12Type(Width, Height, Fps);
-            using var nvenc = NvencH264Session.IsNvidia(device) ? new NvencH264Session(device, Width, Height, Width, Height, Fps, 6_000_000, new(0, 0, Width, Height), false) : null;
+            using var nvenc = NvencH264Session.IsNvidia(device) ? new NvencH264Session(device, Width, Height, Width, Height, Fps, 8_000_000, new(0, 0, Width, Height), false, NvencProfile.OfflineQuality) : null;
             using var output = nvenc?.CreateMediaType() ?? H264Type();
             using var attributes = MediaFactory.MFCreateAttributes(3);
             attributes.Set(SinkWriterAttributeKeys.D3DManager, manager).CheckError(); attributes.Set(SinkWriterAttributeKeys.DisableThrottling, 1u).CheckError();
             attributes.Set(SinkWriterAttributeKeys.ReadwriteEnableHardwareTransforms, nvenc is null ? 1u : 0u).CheckError();
             using var writer = MediaFactory.MFCreateSinkWriterFromURL(temporary, null, attributes);
-            var videoStream = writer.AddStream(output); writer.SetInputMediaType(videoStream, nvenc is null ? input : output, null);
+            var videoStream = writer.AddStream(output);
+            if (nvenc is not null) writer.SetInputMediaType(videoStream, output, null);
+            else
+            {
+                using var encodingParameters = MediaFoundationSinkWriterEncoder.CreateMfEncodingParameters(8_000_000u, Fps, offlineQuality: true);
+                try { writer.SetInputMediaType(videoStream, input, encodingParameters); }
+                catch (SharpGen.Runtime.SharpGenException) { writer.SetInputMediaType(videoStream, input, null); }
+            }
             using var pcm = Mp4Remuxer.CreatePcmType(new AudioPcmFormat(48000, 2)); using var aac = Mp4Remuxer.CreateAacType(new AudioPcmFormat(48000, 2), 128_000);
             var audioStream = writer.AddStream(aac); writer.SetInputMediaType(audioStream, pcm, null);
             using var pool = nvenc is null ? new GpuVideoSamplePool(manager, input) : null;
@@ -93,7 +100,7 @@ internal static class HighlightReel
                 using var firstGuard = current;
                 using var type = reader.GetCurrentMediaType(SourceReaderIndex.FirstVideoStream); var decodedSize = type.GetUInt64(MediaTypeAttributeKeys.FrameSize); negotiated = decodedSize;
                 using var surface = new DecodedVideoSurface(device, type);
-                using var processor = new GpuVideoProcessor(device, (int)(decodedSize >> 32), (int)(uint)decodedSize, Width, Height, Fps, new(0, 0, w & ~1, h & ~1), false);
+                using var processor = new GpuVideoProcessor(device, (int)(decodedSize >> 32), (int)(uint)decodedSize, Width, Height, Fps, new(0, 0, w & ~1, h & ~1), false, highQuality: true);
                 var scale = Math.Min(Width / (double)w, Height / (double)h); var dw = Math.Max(2, (int)(w * scale) & ~1); var dh = Math.Max(2, (int)(h * scale) & ~1);
                 var x = (Width - dw) / 2 & ~1; var y = (Height - dh) / 2 & ~1; processor.SetDestination(new(x, y, x + dw, y + dh));
                 using var audio = new DecodedClipAudio(part.Path); audio.Seek(part.Start, part.End);
@@ -126,6 +133,6 @@ internal static class HighlightReel
     }
     private static IMFMediaType H264Type()
     {
-        var type = Mp4Transcoder.Nv12Type(Width, Height, Fps); type.Set(MediaTypeAttributeKeys.Subtype, VideoFormatGuids.H264).CheckError(); type.Set(MediaTypeAttributeKeys.AvgBitrate, 6_000_000u).CheckError(); return type;
+        var type = Mp4Transcoder.Nv12Type(Width, Height, Fps); type.Set(MediaTypeAttributeKeys.Subtype, VideoFormatGuids.H264).CheckError(); type.Set(MediaTypeAttributeKeys.AvgBitrate, 8_000_000u).CheckError(); return type;
     }
 }

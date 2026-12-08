@@ -14,7 +14,7 @@ internal sealed class PaneStage : Form
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int size);
     [DllImport("dwmapi.dll")] private static extern int DwmFlush();
     private readonly WpfControls.Canvas _stage = new() { ClipToBounds = true, SnapsToDevicePixels = true };
-    private readonly Wpf.Shapes.Rectangle _card = new(), _video = new(), _bar = new(), _edge = new();
+    private readonly Wpf.Shapes.Rectangle _card = new(), _cardInner = new(), _video = new(), _bar = new(), _edge = new();
     private readonly WpfControls.Canvas _pane = new(), _content = new();
     private readonly WpfControls.Image _tools = new() { Stretch = Media.Stretch.None }, _rail = new() { Stretch = Media.Stretch.None }, _face = new() { Stretch = Media.Stretch.None };
     private readonly Media.RectangleGeometry _paneShape = new() { RadiusX = WindowTheme.PanelRadius, RadiusY = WindowTheme.PanelRadius }, _contentShape = new();
@@ -34,9 +34,10 @@ internal sealed class PaneStage : Form
         Name = "EditorPaneStage"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
         BackColor = WindowTheme.TimelineBackground; _stage.Background = Paint(WindowTheme.TimelineBackground);
         Media.RenderOptions.SetBitmapScalingMode(_tools, Media.BitmapScalingMode.NearestNeighbor); Media.RenderOptions.SetBitmapScalingMode(_rail, Media.BitmapScalingMode.NearestNeighbor);
-        _video.Fill = _live; _card.RadiusX = _card.RadiusY = _edge.RadiusX = _edge.RadiusY = WindowTheme.PanelRadius; _card.StrokeThickness = _edge.StrokeThickness = 1; _bar.RadiusX = _bar.RadiusY = 2;
+        _video.Fill = _live; _card.RadiusX = _card.RadiusY = _edge.RadiusX = _edge.RadiusY = WindowTheme.PanelRadius; _card.StrokeThickness = _edge.StrokeThickness = 1;
+        _cardInner.RadiusX = _cardInner.RadiusY = Math.Max(1, WindowTheme.PanelRadius - 6); _cardInner.StrokeThickness = 0; _bar.RadiusX = _bar.RadiusY = 2;
         _tools.RenderTransform = _drift; _content.Children.Add(_tools); _content.Clip = _contentShape; _pane.Children.Add(_face); _pane.Children.Add(_content); _pane.Children.Add(_rail); _pane.Clip = _paneShape;
-        foreach (var part in new Wpf.UIElement[] { _card, _video, _bar, _pane, _edge }) _stage.Children.Add(part);
+        foreach (var part in new Wpf.UIElement[] { _card, _cardInner, _video, _bar, _pane, _edge }) _stage.Children.Add(part);
         _host = new ElementHost { Dock = DockStyle.Fill, Child = _stage, TabStop = false, BackColor = WindowTheme.TimelineBackground };
         Controls.Add(_host);
     }
@@ -62,7 +63,12 @@ internal sealed class PaneStage : Form
     internal void Raise(Form owner, Rectangle bounds, ClipPreview? preview, Control tools, EditorToolRail rail, bool right, int open, int closed, int gap, double width)
     {
         _right = right; _open = open; _closed = closed; _gap = gap; var scale = 96d / DeviceDpi; _stage.LayoutTransform = scale == 1 ? null : new Media.ScaleTransform(scale, scale);
-        BackColor = _host.BackColor = WindowTheme.TimelineBackground; _stage.Background = Paint(WindowTheme.TimelineBackground); _card.Fill = Paint(WindowTheme.Surface); _card.Stroke = _edge.Stroke = Paint(WindowTheme.Border);
+        BackColor = _host.BackColor = WindowTheme.TimelineBackground; _stage.Background = Paint(WindowTheme.TimelineBackground);
+        var cardSurface = new Media.LinearGradientBrush(
+            Media.Color.FromRgb(WindowTheme.SurfaceLight.R, WindowTheme.SurfaceLight.G, WindowTheme.SurfaceLight.B),
+            Media.Color.FromRgb(WindowTheme.Surface.R, WindowTheme.Surface.G, WindowTheme.Surface.B), 105);
+        cardSurface.Freeze();
+        _card.Fill = cardSurface; _card.Stroke = Paint(WindowTheme.BorderHover); _cardInner.Fill = Paint(WindowTheme.Surface); _edge.Stroke = Paint(WindowTheme.Border);
         // The empty pane, for the settings to fade in over.
         using (var face = new Bitmap(Math.Max(1, open), Math.Max(1, bounds.Height), System.Drawing.Imaging.PixelFormat.Format32bppRgb))
         {
@@ -102,26 +108,59 @@ internal sealed class PaneStage : Form
     private void Aim(Wpf.Rect area) { if (_live.Viewbox != area) _live.Viewbox = area; _aspect = area.Width / area.Height; KeepWords(); }
     private double _pictureWidth;
     private void KeepWords() { if (_followed?.OnVideo is { } layer && _live.Viewbox.Width > 1 && _pictureWidth > 1) layer.SetShownScale(_pictureWidth * 96 / DeviceDpi / _live.Viewbox.Width); }
+    internal void SyncBounds(Rectangle bounds)
+    {
+        if (Bounds == bounds) return;
+        Bounds = bounds;
+        var scale = 96d / DeviceDpi; _stage.LayoutTransform = scale == 1 ? null : new Media.ScaleTransform(scale, scale);
+        var paneX = _right ? Math.Max(0, bounds.Width - _open) : 0;
+        WpfControls.Canvas.SetLeft(_face, paneX);
+        WpfControls.Canvas.SetLeft(_tools, paneX);
+    }
     internal new void Move(double width)
     {
-        Shown = width; double w = Width, h = Height; var left = _right ? w - width : 0; var inset = 10 * DeviceDpi / 96d;
+        Shown = width; double w = Width, h = Height; var left = _right ? w - width : 0; var inset = 10d;
         var card = _right ? new Wpf.Rect(0, 0, Math.Max(1, w - width - _gap), h) : new Wpf.Rect(width + _gap, 0, Math.Max(1, w - width - _gap), h);
-        Place(_card, card.X, 0, card.Width, h);
+        Place(_card, card.X + .25, .25, Math.Max(1, card.Width - .5), Math.Max(1, h - .5));
+        Place(_cardInner, card.X + 6, 6, Math.Max(1, card.Width - 12), Math.Max(1, h - 12));
         var roomWidth = Math.Max(1, card.Width - inset * 2); var roomHeight = Math.Max(1, h - inset * 2); var picture = Math.Min(roomWidth, roomHeight * _aspect);
         Place(_video, card.X + (card.Width - picture) / 2, (h - picture / _aspect) / 2, picture, picture / _aspect); _pictureWidth = picture; KeepWords();
-        var bar = Math.Min(h, Grip.Length * DeviceDpi / 96d); if (_barColor != Grip.Color) { _barColor = Grip.Color; _bar.Fill = Paint(Grip.Color); } var thick = 4 * DeviceDpi / 96d; Place(_bar, (_right ? left - _gap / 2d : width + _gap / 2d) - thick / 2, (h - bar) / 2, thick, bar);
+        var bar = Math.Min(h, Grip.Length * DeviceDpi / 96d); if (_barColor != Grip.Color) { _barColor = Grip.Color; _bar.Fill = Paint(Grip.Color); } var thick = 4 * DeviceDpi / 96d;
+        var barX = (_right ? left - _gap / 2d : width + _gap / 2d) - thick / 2;
+        Place(_bar, barX, (h - bar) / 2, thick, bar);
         _paneShape.Rect = new(left, 0, Math.Max(0, width), h); Place(_edge, left, 0, width, h);
         // The settings arrive with the edge: they drift the last part of the way and come into focus.
         var open = _open <= _closed ? 1 : Math.Clamp((width - _closed) / (_open - _closed), 0, 1);
         _contentShape.Rect = _right ? new(left, 0, Math.Max(0, width - _closed), h) : new(_closed, 0, Math.Max(0, width - _closed), h);
         _drift.X = (_right ? 1 : -1) * (1 - open) * 56 * DeviceDpi / 96d; _content.Opacity = Math.Clamp(open * 1.6 - .1, 0, 1);
     }
+    internal void SyncSettled(Rectangle bounds, Rectangle previewBounds, Rectangle? pictureBoundsInRow, Rectangle gripBounds, int paneWidth)
+    {
+        SyncBounds(bounds);
+        Move(paneWidth);
+        Place(_card, previewBounds.X + .25, previewBounds.Y + .25, Math.Max(1, previewBounds.Width - .5), Math.Max(1, previewBounds.Height - .5));
+        Place(_cardInner, previewBounds.X + 6, previewBounds.Y + 6, Math.Max(1, previewBounds.Width - 12), Math.Max(1, previewBounds.Height - 12));
+        if (pictureBoundsInRow is { Width: > 1, Height: > 1 } pic)
+        {
+            Place(_video, pic.X, pic.Y, pic.Width, pic.Height);
+            _pictureWidth = pic.Width; KeepWords();
+        }
+        var scale = DeviceDpi / 96d;
+        var barLength = Math.Min(gripBounds.Height, Grip.Length * scale);
+        var thick = 4 * scale;
+        var gap = Math.Min(gripBounds.Width, _gap);
+        var barLeft = gripBounds.X + (_right ? gripBounds.Width - gap : 0) + gap / 2d - 2 * scale;
+        Place(_bar, barLeft, gripBounds.Y + (gripBounds.Height - barLength) / 2d, thick, barLength);
+        var edgeLeft = _right ? Width - paneWidth : 0;
+        _paneShape.Rect = new(edgeLeft, 0, Math.Max(0, paneWidth), Height);
+        Place(_edge, edgeLeft, 0, paneWidth, Height);
+    }
     // The video's own surface needs a few frames to show its new size after a layout.
     // Until it has stopped changing, follow where its picture really is.
-    internal async Task SettledAsync(Func<ClipPreview?> preview)
+    internal async Task SettledAsync(Func<ClipPreview?> preview, Action? syncSettled = null)
     {
         var left = 4; var area = _live.Viewbox; var done = new TaskCompletionSource(); var seen = TimeSpan.MinValue;
-        void Frame(object? sender, EventArgs e) { var time = ((Media.RenderingEventArgs)e).RenderingTime; if (time == seen) return; seen = time; if (!Up) { done.TrySetResult(); return; } Watch(preview()); Move(Shown); if (_live.Viewbox != area) { area = _live.Viewbox; left = 4; } if (--left <= 0) done.TrySetResult(); }
+        void Frame(object? sender, EventArgs e) { var time = ((Media.RenderingEventArgs)e).RenderingTime; if (time == seen) return; seen = time; if (!Up) { done.TrySetResult(); return; } Watch(preview()); if (syncSettled is not null) syncSettled(); else Move(Shown); if (_live.Viewbox != area) { area = _live.Viewbox; left = 4; } if (--left <= 0) done.TrySetResult(); }
         Media.CompositionTarget.Rendering += Frame;
         try { await Task.WhenAny(done.Task, Task.Delay(250)); }
         finally { Media.CompositionTarget.Rendering -= Frame; }

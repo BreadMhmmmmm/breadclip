@@ -1,6 +1,12 @@
-# Audit changes (0.345.0-preview to 0.354.0-preview)
+# Audit changes (0.345.0-preview to 0.355.0-preview)
 
 Branch `audit/2026-12-comprehensive`, local only. IDs refer to `BUG_REGISTER.md`.
+
+**0.355**
+- Dragging any window edge or corner follows the pointer smoothly at full rate (`1.6–3.0 ms` median across all pages, `BC-065`), and multi-monitor portrait minimums update on arrival.
+- The editing pane lands without jumping across all window sizes, including `1280` (`BC-066`).
+- Fixed clip indexing, fractional trim, static crop, and zero-duration sample errors during editing and export (`BC-067`).
+- Stabilized live capture bitrate with peak-constrained VBR (`LiveCapture`) without 3D shader overhead (`BC-068`), and upgraded offline export & share compression to NVENC `P6` two-pass AQ with higher quality ceilings and resolution-aware edit bitrates (`BC-069`).
 
 **0.354**
 - Maximise, restore, snapping and pulling a snapped window free are one smooth movement (BC-064).

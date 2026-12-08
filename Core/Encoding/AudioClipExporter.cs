@@ -29,7 +29,7 @@ internal static class AudioClipExporter
             using (var audio = new EditedClipAudio(source))
             {
                 if (audio.Tracks.Count == 0) throw new InvalidDataException("This clip contains no audio.");
-                if (edit.Start < TimeSpan.Zero || edit.End > audio.Duration || edit.End - edit.Start < TimeSpan.FromMilliseconds(100))
+                if (edit.Start < TimeSpan.Zero || edit.End > audio.Duration + TimeSpan.FromMilliseconds(1) || edit.End - edit.Start < TimeSpan.FromMilliseconds(100))
                     throw new ArgumentException("Choose at least 0.1 seconds within the clip.");
                 if (sourceStream is { } stream && !audio.Tracks.Any(track => track.Stream == stream))
                     throw new ArgumentException("This clip does not contain that audio source.");
@@ -38,7 +38,7 @@ internal static class AudioClipExporter
                 foreach (var track in audio.Tracks)
                     audio.SetGain(track.Stream, sourceStream is { } selected && selected != track.Stream ? 0 :
                         edit.TrackGains?.GetValueOrDefault(track.Stream, track.Gain) ?? track.Gain);
-                audio.Seek(edit.Start, edit.End);
+                audio.Seek(edit.Start, edit.End > audio.Duration ? audio.Duration : edit.End);
                 using var writer = MediaFactory.MFCreateSinkWriterFromURL(temporary, null, null);
                 using var pcm = Mp4Remuxer.CreatePcmType(new AudioPcmFormat(48000, 2));
                 using var aac = Mp4Remuxer.CreateAacType(new AudioPcmFormat(48000, 2), (uint)bitrate);

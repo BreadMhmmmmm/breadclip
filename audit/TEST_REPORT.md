@@ -2,6 +2,17 @@
 
 Final code: `0ddc442`, version 0.349.0-preview. Tests used private profiles, sample clips and a private temp folder. The user's own Bread Clip was not touched.
 
+## 0.355
+
+- **Fault 1 — 1:1 edge dragging (`WindowMorph` `Order.Track`)**: `window-resize` passed all 5 pages (`Home` drag `p50=1.8ms p95=9.9ms`, `Clips` `1.6/3.6ms`, `Edit Clip` `2.1/7.6ms` down from `317–325ms` med / `411–421ms` p95, `Settings` `2.4/10.4ms`, `Customisation` `3.0/8.3ms`), rapid reversals, and reduced motion. Desktop `window-drag` (`Home,Edit Clip`, `artifacts/audit-20261208/window-drag-run1`) passed all 22 checks including new edge-drag tests `9-edge-right`, `10-edge-bottom`, and `11-edge-corner` (`Morph: med=4.2ms, p95=6.0–7.1ms`).
+- **Fault 2 — Editing pane landing alignment (`PaneStage` + `TimelineWorkspace.OnLayout`)**: Desktop `pane-motion` passed **5/5 consecutive runs** (`artifacts/audit-20261208/pane-v2-run-1`..`5`); `10-open-1280` held `after landing: furthest from the last 0.6` across all 5 runs (`0 px` vertical video jump).
+- **Multi-monitor & dock layout**: `dock-layout` passed 26 checks; `monitor-move` passed across both displays (`2560x1392` and portrait `1080x1872`, minimum `1078x939` fitting `1080x939`).
+- **Trim/export/indexing & NVENC VBR/compression quality**:
+  - `trim-export-quality-smoke`: fractional trim `EditedClipAudio` alignment **PASS**, `OfflineQuality` (`attempt=0 preset=P6 tuning=HighQuality rc=Vbr aq=True taq=True mp=NvEncTwoPassFullResolution`), `LiveCapture 1080p60` (`P4 LowLatency Vbr aq=False`: steady `p50=4.58ms p95=6.37ms`, `avgBitrate=3.64 Mbps`, `peak1s=3.90 Mbps`), `LiveCapture 1080p240` (`P1 LowLatency Vbr aq=False`: steady `p50=4.37ms p95=6.40ms`), 30 FPS share compress (`3762 KB` / `1504 kbps`), and trim+crop + `Waveforms` re-indexing (`nvenc`: `240` indexed frames; `mf`: `240` indexed frames).
+  - `nvenc-live-reuse-smoke` (`DISPLAY2` `323` samples, `DISPLAY1` `418` samples, `0` zero-duration samples), `compression-smoke`, `editor-smoke`, `shared-audio-check`, `sound-effects-checks`, `4k-smoke`, and default `BufferChecks` suite (**100/100**) all **PASS**.
+- **Package**: `artifacts/portable-20261208-v0.355.0-preview/BreadClip-win-x64.zip` (`508` release files verified, SHA256 `F6FF605C9D7111EB8E73AEC377B8767866B967071C0D4BEADB640C94BAD51A22`).
+- **Not tested**: `125–200%` display scaling, the packaged build by hand, and resizing/capturing with a live game running.
+
 ## 0.353
 
 - **Individual-widget FLIP overhaul** (`WindowResizeAnimator` v2): near-critically damped spring (`stiffness = 380, damping = 39, mass = 1` Max/Restore; `460/43/1` Snap), dual `Before` + `After` snapshots via `WM_WINDOWPOSCHANGING` & pre-`ScMaximize`/`ScRestore` capture, synchronous post-resume `LayoutShell` + `_shell.PerformLayout()`, breakpoint-aware continuous manual drag, and automated frame-by-frame trajectory & contact-sheet verification (`artifacts/audit-20261208/resize-v2-run5/contact-sheets/`).

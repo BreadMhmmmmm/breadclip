@@ -24,7 +24,7 @@ internal sealed class GpuVideoProcessor : IDisposable
     private (uint Width, uint Height) _inputSize;
     internal ID3D11Texture2D Output => _output ?? throw new ObjectDisposedException(nameof(GpuVideoProcessor));
 
-    internal GpuVideoProcessor(CaptureDevice device, int inputWidth, int inputHeight, int width, int height, int fps, RawRect crop, bool rgbInput)
+    internal GpuVideoProcessor(CaptureDevice device, int inputWidth, int inputHeight, int width, int height, int fps, RawRect crop, bool rgbInput, bool highQuality = false)
     {
         _fitInput = rgbInput; _width = width; _height = height; _inputSize = ((uint)inputWidth, (uint)inputHeight);
         try
@@ -35,7 +35,7 @@ internal sealed class GpuVideoProcessor : IDisposable
             {
                 InputFrameFormat = VideoFrameFormat.Progressive, InputWidth = (uint)inputWidth, InputHeight = (uint)inputHeight,
                 OutputWidth = (uint)width, OutputHeight = (uint)height, InputFrameRate = new Rational((uint)fps, 1),
-                OutputFrameRate = new Rational((uint)fps, 1), Usage = VideoUsage.OptimalSpeed
+                OutputFrameRate = new Rational((uint)fps, 1), Usage = highQuality ? VideoUsage.OptimalQuality : VideoUsage.OptimalSpeed
             });
             _processor = _videoDevice.CreateVideoProcessor(_enumerator, 0);
             _output = device.NativeDevice.CreateTexture2D(new Texture2DDescription

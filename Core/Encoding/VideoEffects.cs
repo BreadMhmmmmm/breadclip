@@ -38,7 +38,7 @@ internal sealed partial record VideoEdit
         if (ZoomRanges?.Count>128 || Filters?.Count>128) throw new ArgumentException("Use at most 128 regions per effect track.");
         static void Range(double start,double end,double last,double duration)
         {
-            if(!double.IsFinite(start)||!double.IsFinite(end)||start<last||end>duration||end-start<ShortestEffect-1e-7)
+            if(!double.IsFinite(start)||!double.IsFinite(end)||start<last||end>duration+.001||end-start<ShortestEffect-1e-7)
                 throw new ArgumentException("Effect ranges must not overlap and must be at least one frame long, inside the video.");
         }
         double previous=0;

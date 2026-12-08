@@ -417,24 +417,34 @@ internal sealed partial class RecorderWindow
         // Carried by its title bar: any change of size is a jump, not a drag of the edge.
         if (_titleMove) { _hoverPreview.Stop(); base.OnResizeBegin(e); return; }
         _isDragResizing = true;
-        _dragPrevRegions = CaptureResizeRegions();
         _sizingSidebarCompact = _sidebar.Width < 100;
         _hoverPreview.Stop();
+        BeginDragMorph();
         base.OnResizeBegin(e);
     }
 
     protected override void OnResizeEnd(EventArgs e)
     {
         _inMoveLoop = false;
-        UpdateMinimumForScreen();
         if (!_isDragResizing)
         {
+            UpdateMinimumForScreen();
             if (_morphing) { _morphHeld = false; _morph?.Settle(Seen(Bounds)); }
             base.OnResizeEnd(e);
             return;
         }
         _isDragResizing = false;
         _dragPrevRegions = null;
+        if (_dragMorphing)
+        {
+            _sizingSidebarCompact = null;
+            FinishDragMorph();
+            UpdateMinimumForScreen();
+            _settledClientSize = ClientSize;
+            base.OnResizeEnd(e);
+            return;
+        }
+        UpdateMinimumForScreen();
         var automatic = _shell is not null && _activePage != _editorPage && _sidebarCollapsed is null;
         var compact = automatic && _shell!.ClientSize.Width < LogicalToDeviceUnits(1180);
         if (automatic && _sizingSidebarCompact != compact)

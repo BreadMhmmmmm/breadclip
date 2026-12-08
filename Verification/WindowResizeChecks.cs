@@ -200,31 +200,74 @@ internal static class WindowResizeChecks
             Application.DoEvents();
             await WaitSettledAsync(window);
 
-            var stepTimes = new List<double>();
+            var stepTimes = new List<double>(24);
+            var setSizeTimes = new List<double>(24);
+            var doEventsTimes = new List<double>(24);
+            var updateTimes = new List<double>(24);
+            var baseTimes = new List<double>(24);
+            var syncTimes = new List<double>(24);
+            var regTimes = new List<double>(24);
+            var snapTimes = new List<double>(24);
+            RecorderWindow.DragStepTrace = (b, sy, r, sn) =>
+            {
+                baseTimes.Add(b);
+                syncTimes.Add(sy);
+                regTimes.Add(r);
+                snapTimes.Add(sn);
+            };
             SendMessage(window.Handle, WmEnterSizeMove, 0, 0);
             var stepClock = new Stopwatch();
-            for (var i = 1; i <= 24; i++)
+            var phaseClock = new Stopwatch();
+            try
             {
-                var w = i <= 8 ? baseW + i * 32 : i <= 16 ? baseW + 256 : baseW + 256 - (i - 16) * 28;
-                var h = i <= 8 ? baseH : i <= 16 ? baseH + (i - 8) * 24 : baseH + 192 - (i - 16) * 20;
-                stepClock.Restart();
-                window.Size = new Size(Math.Min(w, area.Width - 40), Math.Min(h, area.Height - 40));
-                Application.DoEvents();
-                window.Update();
-                stepClock.Stop();
-                stepTimes.Add(stepClock.Elapsed.TotalMilliseconds);
+                for (var i = 1; i <= 24; i++)
+                {
+                    var w = i <= 8 ? baseW + i * 32 : i <= 16 ? baseW + 256 : baseW + 256 - (i - 16) * 28;
+                    var h = i <= 8 ? baseH : i <= 16 ? baseH + (i - 8) * 24 : baseH + 192 - (i - 16) * 20;
+                    stepClock.Restart();
+                    phaseClock.Restart();
+                    window.Size = new Size(Math.Min(w, area.Width - 40), Math.Min(h, area.Height - 40));
+                    phaseClock.Stop();
+                    setSizeTimes.Add(phaseClock.Elapsed.TotalMilliseconds);
+
+                    phaseClock.Restart();
+                    Application.DoEvents();
+                    phaseClock.Stop();
+                    doEventsTimes.Add(phaseClock.Elapsed.TotalMilliseconds);
+
+                    phaseClock.Restart();
+                    window.Update();
+                    phaseClock.Stop();
+                    updateTimes.Add(phaseClock.Elapsed.TotalMilliseconds);
+
+                    stepClock.Stop();
+                    stepTimes.Add(stepClock.Elapsed.TotalMilliseconds);
+                }
+            }
+            finally
+            {
+                RecorderWindow.DragStepTrace = null;
             }
             var endSw = Stopwatch.StartNew();
             SendMessage(window.Handle, WmExitSizeMove, 0, 0);
             await WaitSettledAsync(window);
             var endMs = endSw.Elapsed.TotalMilliseconds;
 
+            static double Pct(List<double> values, double q)
+            {
+                if (values.Count == 0) return 0;
+                var s = values.Order().ToArray();
+                return s[Math.Clamp((int)(s.Length * q), 0, s.Length - 1)];
+            }
+
             stepTimes.Sort();
             var p50 = stepTimes[stepTimes.Count / 2];
             var p95 = stepTimes[(int)(stepTimes.Count * 0.95)];
             var maxStep = stepTimes[^1];
+            var snapCount = snapTimes.Count(v => v > 0.1);
 
             Log($"PAGE {page,-14} | Max {maxCommit,5:0.0}ms ({maxOverlay}) | Rest {restCommit,5:0.0}ms ({restOverlay}) | HalfSnap {halfCommit,5:0.0}ms ({halfOverlay}) | QSnap {quarterCommit,5:0.0}ms ({quarterOverlay}) | Drag p50={p50:0.0}ms p95={p95:0.0}ms max={maxStep:0.0}ms end={endMs:0.0}ms");
+            Log($"DRAG-PROFILE {page,-14} | tot p50={p50:0.0} p95={p95:0.0} | setSize p50={Pct(setSizeTimes, 0.5):0.0} p95={Pct(setSizeTimes, 0.95):0.0} (base={Pct(baseTimes, 0.5):0.0} sync={Pct(syncTimes, 0.5):0.0} reg={Pct(regTimes, 0.5):0.0} snap={Pct(snapTimes, 0.5):0.0} p95={Pct(snapTimes, 0.95):0.0} [{snapCount}s]) | doEvents p50={Pct(doEventsTimes, 0.5):0.0} p95={Pct(doEventsTimes, 0.95):0.0} | update p50={Pct(updateTimes, 0.5):0.0} p95={Pct(updateTimes, 0.95):0.0}");
         }
 
         // 5. Rapid consecutive state changes & mid-animation reversal on Home and Edit Clip

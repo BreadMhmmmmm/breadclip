@@ -22,6 +22,10 @@ internal static class CompressionChecks
             CompressionQuality.Smaller.Profile().Height != 480 || CompressionQuality.Balanced.Profile().Height != 720 ||
             CompressionQuality.HigherDetail.Profile().Height != 1080)
             throw new InvalidDataException("Compression choices do not have distinct size/detail limits.");
+        var fps30Rate = Mp4Transcoder.VideoBitrate(19_500_000, TimeSpan.FromSeconds(60), true, CompressionQuality.HigherDetail, maximumFrameRate: 30);
+        var fps60Rate = Mp4Transcoder.VideoBitrate(19_500_000, TimeSpan.FromSeconds(60), true, CompressionQuality.HigherDetail, maximumFrameRate: 60);
+        if (fps30Rate != fps60Rate)
+            throw new InvalidDataException($"30 FPS share should use full size budget ({fps30Rate} vs {fps60Rate}).");
         foreach(var seconds in new[]{1d,30d,120d})
         {
             var rates=Enum.GetValues<CompressionQuality>().Select(q=>Mp4Transcoder.VideoBitrate(19_500_000,TimeSpan.FromSeconds(seconds),true,q)).ToArray();

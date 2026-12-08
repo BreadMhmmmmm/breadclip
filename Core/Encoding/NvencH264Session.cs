@@ -11,6 +11,8 @@ namespace InstantReplay.Poc.Encoding;
 
 // Direct driver API; never instantiates the NVIDIA Media Foundation MFT.
 // Zero B frames/lookahead: one registered GPU surface and one encoded buffer.
+internal enum NvencProfile { LiveCapture, OfflineQuality }
+
 internal sealed class NvencH264Session : IDisposable
 {
     internal const string Description = "NVIDIA NVENC H.264 (direct)";
@@ -32,40 +34,21 @@ internal sealed class NvencH264Session : IDisposable
     private bool _segmentFirst = true;
     private bool _initialized, _completed, _disposed;
     internal TimeSpan LastPreprocessTime { get; private set; }
+    internal string ActiveConfig { get; private set; } = "";
     internal static bool IsNvidia(CaptureDevice device) => device.AdapterVendorId == 0x10de;
 
     internal unsafe NvencH264Session(CaptureDevice device, int inputWidth, int inputHeight, int width, int height,
-        int fps, uint bitrate, RawRect crop, bool rgbInput)
+        int fps, uint bitrate, RawRect crop, bool rgbInput, NvencProfile profile = NvencProfile.LiveCapture)
     {
         _width = width; _height = height; _fps = VideoFrameRate.Validate(fps); _bitrate = bitrate;
         if (width < 2 || height < 2 || (width & 1) != 0 || (height & 1) != 0 || bitrate == 0) throw new ArgumentOutOfRangeException(nameof(width));
         _ = Ready.Value;
         try
         {
-            _processor = new GpuVideoProcessor(device, inputWidth, inputHeight, width, height, fps, crop, rgbInput);
+            var offline = profile == NvencProfile.OfflineQuality;
+            _processor = new GpuVideoProcessor(device, inputWidth, inputHeight, width, height, fps, crop, rgbInput, highQuality: offline);
             _encoder = OpenEncoderForDirectX(device.NativeDevice.NativePointer);
-            var config = _encoder.GetEncodePresetConfigEx(NvEncCodecGuids.H264, NvEncPresetGuids.P1, NvEncTuningInfo.UltraLowLatency).PresetCfg;
-            config.ProfileGuid = NvEncProfileGuids.H264High;
-            config.FrameIntervalP = 1; config.GopLength = (uint)(fps * 2);
-            config.RcParams.EnableLookahead = false; config.RcParams.ZeroReorderDelay = true;
-            config.RcParams.EnableAQ = false; config.RcParams.EnableTemporalAQ = false;
-            config.RcParams.RateControlMode = NvEncParamsRcMode.Cbr;
-            config.RcParams.AverageBitRate = config.RcParams.MaxBitRate = bitrate;
-            config.EncodeCodecConfig.H264Config.IdrPeriod = config.GopLength;
-            config.EncodeCodecConfig.H264Config.RepeatSPSPPS = true;
-            config.EncodeCodecConfig.H264Config.H264VUIParameters.VideoSignalTypePresentFlag = 1;
-            config.EncodeCodecConfig.H264Config.H264VUIParameters.ColourDescriptionPresentFlag = 1;
-            config.EncodeCodecConfig.H264Config.H264VUIParameters.ColourPrimaries = NvEncVuiColorPrimaries.Bt709;
-            config.EncodeCodecConfig.H264Config.H264VUIParameters.TransferCharacteristics = NvEncVuiTransferCharacteristic.Bt709;
-            config.EncodeCodecConfig.H264Config.H264VUIParameters.ColourMatrix = NvEncVuiMatrixCoeffs.Bt709;
-            var init = new NvEncInitializeParams
-            {
-                Version = NV_ENC_INITIALIZE_PARAMS_VER, EncodeGuid = NvEncCodecGuids.H264, PresetGuid = NvEncPresetGuids.P1,
-                EncodeWidth = (uint)width, EncodeHeight = (uint)height, MaxEncodeWidth = (uint)width, MaxEncodeHeight = (uint)height,
-                DarWidth = (uint)width, DarHeight = (uint)height, FrameRateNum = (uint)fps, FrameRateDen = 1,
-                EnablePTD = 1, EnableEncodeAsync = 0, EncodeConfig = &config, TuningInfo = NvEncTuningInfo.UltraLowLatency
-            };
-            _encoder.InitializeEncoder(ref init);
+            InitializeEncoderWithFallback(device.NativeDevice.NativePointer, width, height, fps, bitrate, offline);
             _initialized = true;
             _bitstream = _encoder.CreateBitstreamBuffer();
             var resource = new NvEncRegisterResource
@@ -80,6 +63,86 @@ internal sealed class NvencH264Session : IDisposable
         {
             try { Dispose(); } catch (Exception cleanup) { throw new AggregateException("NVENC initialization and cleanup failed.", original, cleanup); }
             throw;
+        }
+    }
+
+    private unsafe void InitializeEncoderWithFallback(nint directXDevice, int width, int height, int fps, uint bitrate, bool offline)
+    {
+        var pixelsPerSec = (long)width * height * fps;
+        var preferredPreset = offline ? NvEncPresetGuids.P6
+            : fps >= 200 ? NvEncPresetGuids.P1
+            : pixelsPerSec > 1920L * 1080L * 90L ? NvEncPresetGuids.P2 : NvEncPresetGuids.P4;
+        var attempts = offline
+            ? new (Guid Preset, NvEncTuningInfo Tuning, NvEncParamsRcMode Rc, bool SpatialAq, bool TemporalAq, NvEncMultiPass MultiPass)[]
+            {
+                (NvEncPresetGuids.P6, NvEncTuningInfo.HighQuality, NvEncParamsRcMode.Vbr, true, true, NvEncMultiPass.NvEncTwoPassFullResolution),
+                (NvEncPresetGuids.P6, NvEncTuningInfo.HighQuality, NvEncParamsRcMode.Vbr, true, false, NvEncMultiPass.NvEncTwoPassFullResolution),
+                (NvEncPresetGuids.P6, NvEncTuningInfo.HighQuality, NvEncParamsRcMode.Vbr, true, false, NvEncMultiPass.Disabled),
+                (NvEncPresetGuids.P1, NvEncTuningInfo.UltraLowLatency, NvEncParamsRcMode.Cbr, false, false, NvEncMultiPass.Disabled)
+            }
+            : new (Guid Preset, NvEncTuningInfo Tuning, NvEncParamsRcMode Rc, bool SpatialAq, bool TemporalAq, NvEncMultiPass MultiPass)[]
+            {
+                (preferredPreset, NvEncTuningInfo.LowLatency, NvEncParamsRcMode.Vbr, false, false, NvEncMultiPass.Disabled),
+                (NvEncPresetGuids.P1, NvEncTuningInfo.UltraLowLatency, NvEncParamsRcMode.Cbr, false, false, NvEncMultiPass.Disabled)
+            };
+
+        for (var i = 0; i < attempts.Length; i++)
+        {
+            var attempt = attempts[i];
+            try
+            {
+                var config = _encoder.GetEncodePresetConfigEx(NvEncCodecGuids.H264, attempt.Preset, attempt.Tuning).PresetCfg;
+                config.ProfileGuid = NvEncProfileGuids.H264High;
+                config.FrameIntervalP = 1;
+                config.GopLength = (uint)(fps * 2);
+                config.RcParams.EnableLookahead = false;
+                config.RcParams.ZeroReorderDelay = true;
+                config.RcParams.TargetQuality = 0;
+                config.RcParams.TargetQualityLSB = 0;
+                config.RcParams.EnableMinQP = false;
+                config.RcParams.EnableMaxQP = false;
+                config.RcParams.EnableInitialRCQP = false;
+                config.RcParams.EnableAQ = attempt.SpatialAq;
+                config.RcParams.AqStrength = attempt.SpatialAq ? 8u : 0u;
+                config.RcParams.EnableTemporalAQ = attempt.TemporalAq;
+                config.RcParams.RateControlMode = attempt.Rc;
+                config.RcParams.MultiPass = attempt.MultiPass;
+                config.RcParams.AverageBitRate = bitrate;
+                if (attempt.Rc == NvEncParamsRcMode.Vbr)
+                {
+                    config.RcParams.MaxBitRate = (uint)Math.Min(uint.MaxValue, Math.Round(bitrate * (offline ? 1.25 : 1.35)));
+                    config.RcParams.VbvBufferSize = (uint)Math.Min(uint.MaxValue, bitrate * (offline ? 2UL : 1UL));
+                    config.RcParams.VbvInitialDelay = (uint)Math.Min(uint.MaxValue, config.RcParams.VbvBufferSize * 9UL / 10UL);
+                }
+                else
+                {
+                    config.RcParams.MaxBitRate = bitrate;
+                }
+                config.EncodeCodecConfig.H264Config.IdrPeriod = config.GopLength;
+                config.EncodeCodecConfig.H264Config.RepeatSPSPPS = true;
+                config.EncodeCodecConfig.H264Config.EntropyCodingMode = !offline && fps >= 200 ? NvEncH264EntropyCodingMode.Autoselect : NvEncH264EntropyCodingMode.Cabac;
+                config.EncodeCodecConfig.H264Config.H264VUIParameters.VideoSignalTypePresentFlag = 1;
+                config.EncodeCodecConfig.H264Config.H264VUIParameters.ColourDescriptionPresentFlag = 1;
+                config.EncodeCodecConfig.H264Config.H264VUIParameters.ColourPrimaries = NvEncVuiColorPrimaries.Bt709;
+                config.EncodeCodecConfig.H264Config.H264VUIParameters.TransferCharacteristics = NvEncVuiTransferCharacteristic.Bt709;
+                config.EncodeCodecConfig.H264Config.H264VUIParameters.ColourMatrix = NvEncVuiMatrixCoeffs.Bt709;
+                var init = new NvEncInitializeParams
+                {
+                    Version = NV_ENC_INITIALIZE_PARAMS_VER, EncodeGuid = NvEncCodecGuids.H264, PresetGuid = attempt.Preset,
+                    EncodeWidth = (uint)width, EncodeHeight = (uint)height, MaxEncodeWidth = (uint)width, MaxEncodeHeight = (uint)height,
+                    DarWidth = (uint)width, DarHeight = (uint)height, FrameRateNum = (uint)fps, FrameRateDen = 1,
+                    EnablePTD = 1, EnableEncodeAsync = 0, EncodeConfig = &config, TuningInfo = attempt.Tuning
+                };
+                _encoder.InitializeEncoder(ref init);
+                var presetName = attempt.Preset == NvEncPresetGuids.P6 ? "P6" : attempt.Preset == NvEncPresetGuids.P4 ? "P4" : attempt.Preset == NvEncPresetGuids.P3 ? "P3" : attempt.Preset == NvEncPresetGuids.P2 ? "P2" : "P1";
+                ActiveConfig = $"attempt={i} preset={presetName} tuning={attempt.Tuning} rc={attempt.Rc} aq={attempt.SpatialAq} taq={attempt.TemporalAq} mp={attempt.MultiPass}";
+                return;
+            }
+            catch (Exception) when (i + 1 < attempts.Length)
+            {
+                _encoder.DestroyEncoder();
+                _encoder = OpenEncoderForDirectX(directXDevice);
+            }
         }
     }
     internal unsafe IMFMediaType CreateMediaType()

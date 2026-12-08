@@ -28,10 +28,12 @@ internal sealed class EditedClipAudio : IWaveProvider, IDisposable
     public WaveFormat WaveFormat => _source.WaveFormat;
     internal EditedClipAudio(string path) { _source = new(path); Seek(TimeSpan.Zero); }
     internal void SetGain(int stream, double gain) {if(stream!=SoundStream||SoundEffects.Count==0)_source.SetGain(stream,gain);}
+    private bool HasActiveSpeed => _speeds.Any(s => s.Start < _edit.End.TotalSeconds && s.End > _edit.Start.TotalSeconds && s.Rate != 1);
     internal void Seek(TimeSpan begin, TimeSpan? end = null)
     {
-        _source.Seek(begin, end); _edit = new(begin, end ?? Duration, new(), Speeds: _speeds);
-        _output = _decoded = 0; _frames = (long)Math.Round(_edit.OutputSeconds * 48000);
+        var clampedEnd = end is { } stop && stop > Duration ? Duration : end ?? Duration;
+        _source.Seek(begin, clampedEnd); _edit = new(begin, clampedEnd, new(), Speeds: _speeds);
+        _output = _decoded = 0; _frames = HasActiveSpeed ? (long)Math.Round(_edit.OutputSeconds * 48000) : _source.RemainingFrames;
         _chunks.Clear(); _tail = _pending = null; _pendingAt = 0;
     }
     internal DecodedClipAudio.Packet? ReadPacket(int maximumFrames = 1024, CancellationToken token = default)
@@ -40,9 +42,11 @@ internal sealed class EditedClipAudio : IWaveProvider, IDisposable
         token.ThrowIfCancellationRequested();
         var count = (int)Math.Min(maximumFrames, _frames - _output); if (count <= 0 || Tracks.Count == 0&&SoundEffects.Count==0) return null;
         var time = _output * TimeSpan.TicksPerSecond / 48000;
-        if (!_speeds.Any(s => s.Start < _edit.End.TotalSeconds && s.End > _edit.Start.TotalSeconds && s.Rate != 1))
+        if (!HasActiveSpeed)
         {
-            var packet = _source.ReadPacket(count, token)??new DecodedClipAudio.Packet(time,count*TimeSpan.TicksPerSecond/48000,new byte[count*4],[]);
+            var packet = _source.ReadPacket(count, token) ?? new DecodedClipAudio.Packet(
+                time, count * TimeSpan.TicksPerSecond / 48000, new byte[count * 4],
+                _source.Tracks.Select(_ => new byte[count * 4]).ToArray());
             packet=MixSounds(packet,_output);
             _output += packet.Mixed.Length / 4;
             return packet with { Time = time };

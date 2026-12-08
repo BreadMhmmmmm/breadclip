@@ -2300,7 +2300,7 @@ internal sealed partial class RecorderWindow : Form
     {
         base.OnLocationChanged(args);
         // Wait for the move to finish; WinForms adjusts sizes set during it.
-        if (!IsHandleCreated || _inMoveLoop || _morphing || _minimumUpdateQueued) return;
+        if (!IsHandleCreated || _inMoveLoop || _dragMorphing || _minimumUpdateQueued) return;
         _minimumUpdateQueued = true;
         BeginInvoke(() => { _minimumUpdateQueued = false; if (!IsDisposed) UpdateMinimumForScreen(); });
     }
@@ -2369,6 +2369,8 @@ internal sealed partial class RecorderWindow : Form
 		finally { _syncingCaptureBarHeight = false; }
 	}
 
+	internal static Action<double, double, double, double>? DragStepTrace;
+
 	protected override void OnResize(EventArgs args)
 	{
 		if (WindowState == FormWindowState.Minimized && !_preview.IsDisposed)
@@ -2380,13 +2382,22 @@ internal sealed partial class RecorderWindow : Form
 			CancelAnalysis();
 			_preview.Release();
 		}
+		var trace = _isDragResizing ? DragStepTrace : null;
+		var t0 = trace is not null ? Stopwatch.GetTimestamp() : 0;
 		base.OnResize(args);
-		if (WindowState != FormWindowState.Minimized) SyncCaptureBarHeight();
-		UpdateMetricsTimer();
+		var t1 = trace is not null ? Stopwatch.GetTimestamp() : 0;
+		if (WindowState != FormWindowState.Minimized && !_dragMorphing) SyncCaptureBarHeight();
+		if (!_dragMorphing) UpdateMetricsTimer();
+		var t2 = trace is not null ? Stopwatch.GetTimestamp() : 0;
 
-		if (_isDragResizing && UiMotion.Enabled && IsHandleCreated && Visible && WindowState != FormWindowState.Minimized && !_transition.CoversNativeVideo)
+		double regionsMs = 0, snapMs = 0;
+		if (!_dragMorphing && _isDragResizing && UiMotion.Enabled && IsHandleCreated && Visible && WindowState != FormWindowState.Minimized && !_transition.CoversNativeVideo)
 		{
+			var tr0 = trace is not null ? Stopwatch.GetTimestamp() : 0;
 			var currentDragRegions = CaptureResizeRegions();
+			var tr1 = trace is not null ? Stopwatch.GetTimestamp() : 0;
+			regionsMs = trace is not null ? (tr1 - tr0) * 1000.0 / Stopwatch.Frequency : 0;
+
 			if (_resizeAnimator.Running)
 			{
 				var afterShot = CaptureLiveAfterSnapshot();
@@ -2399,7 +2410,15 @@ internal sealed partial class RecorderWindow : Form
 				if (afterShot is not null && _resizeAnimator.Start(ResizeMotionKind.Snap, _dragPrevRegions, currentDragRegions, null, afterShot))
 					_resizeAnimator.ShowNow();
 			}
+			var tr2 = trace is not null ? Stopwatch.GetTimestamp() : 0;
+			snapMs = trace is not null ? (tr2 - tr1) * 1000.0 / Stopwatch.Frequency : 0;
 			_dragPrevRegions = currentDragRegions;
+		}
+		if (trace is not null)
+		{
+			var baseMs = (t1 - t0) * 1000.0 / Stopwatch.Frequency;
+			var syncMs = (t2 - t1) * 1000.0 / Stopwatch.Frequency;
+			trace(baseMs, syncMs, regionsMs, snapMs);
 		}
 		if (!_isDragResizing && !_morphing && WindowState != FormWindowState.Minimized && IsHandleCreated && Visible)
 			_settledClientSize = ClientSize;
@@ -2442,7 +2461,11 @@ internal sealed partial class RecorderWindow : Form
 		{
 			base.WndProc(ref message);
 			var going = Marshal.PtrToStructure<WindowPos>(message.LParam);
-			if (WillJump(going)) BeginMorph(going);
+			if (_dragMorphing && (going.flags & 1) == 0 && going.cx > 100 && going.cy > 100)
+			{
+				TrackDragMorph(new Rectangle((going.flags & 2) != 0 ? Left : going.x, (going.flags & 2) != 0 ? Top : going.y, going.cx, going.cy));
+			}
+			else if (WillJump(going)) BeginMorph(going);
 			return;
 		}
 		base.WndProc(ref message);

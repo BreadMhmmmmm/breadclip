@@ -71,7 +71,7 @@ internal sealed partial record VideoEdit
         double last = -1;
         foreach (var key in Zooms ?? [])
         {
-            if (key is null || !double.IsFinite(key.Seconds) || key.Seconds < 0 || key.Seconds > duration.TotalSeconds || key.Seconds <= last ||
+            if (key is null || !double.IsFinite(key.Seconds) || key.Seconds < 0 || key.Seconds > duration.TotalSeconds + .001 || key.Seconds <= last ||
                 !double.IsFinite(key.Zoom) || key.Zoom is < 1 or > 4 || !double.IsFinite(key.X) || !double.IsFinite(key.Y) || key.X is < 0 or > 1 || key.Y is < 0 or > 1)
                 throw new ArgumentException("Zoom keyframes must have unique ordered times, 100–400% zoom and positions inside the frame.");
             Resolve(key).Pixels(width, height); last = key.Seconds;
@@ -79,7 +79,7 @@ internal sealed partial record VideoEdit
         last = 0;
         foreach (var range in Speeds ?? [])
         {
-            if (range is null || !double.IsFinite(range.Start) || !double.IsFinite(range.End) || !double.IsFinite(range.Rate) || range.Start < last || range.End > duration.TotalSeconds ||
+            if (range is null || !double.IsFinite(range.Start) || !double.IsFinite(range.End) || !double.IsFinite(range.Rate) || range.Start < last || range.End > duration.TotalSeconds + .001 ||
                 range.End - range.Start < ShortestEffect - 1e-7 || range.Rate is < .25 or > 2)
                 throw new ArgumentException("Speed sections must not overlap, must lie inside the clip and use 0.25–2× speed.");
             last = range.End;

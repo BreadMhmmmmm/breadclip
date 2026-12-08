@@ -7,7 +7,8 @@ namespace InstantReplay.Tray;
 // window is laid out once out of sight, and it comes back when the picture has arrived.
 internal sealed partial class RecorderWindow
 {
-    private WindowMorph? _morph; private int _morphRun; private bool _morphing, _titleMove, _inMoveLoop, _morphHeld, _arrivalQueued;
+    private WindowMorph? _morph; private int _morphRun; private bool _morphing, _titleMove, _inMoveLoop, _morphHeld, _arrivalQueued, _dragMorphing;
+    private Rectangle _dragBeforeSeen; private ResizeRegion[] _dragBeforeRegions = [];
     private readonly Dictionary<(Control Page, Size Client), ResizeRegion[]> _knownLayouts = [];
     internal bool Morphing => _morphing;
     // For the checks: when each step of the motion happens.
@@ -81,7 +82,8 @@ internal sealed partial class RecorderWindow
             var b = r.Bounds;
             if (r.Key is "caption" or "dock-slab") b.Width += across;
             else if (r.Key == "status") b = new(b.X, b.Y + down, b.Width + across, b.Height);
-            else if (r.Key is "sidebar-bg" or "editor-inspector") b.Height = Math.Max(1, b.Height + down);
+            else if (r.Key is "sidebar-bg" or "editor-inspector" or "home-clips-card" or "custom-nav" or "custom-aside") b.Height = Math.Max(1, b.Height + down);
+            else if (r.Key is "custom-foot" || (r.Key.StartsWith("nav-", StringComparison.Ordinal) && b.Y > from.Height / 2)) b.Y += down;
             else if (r.Key == "editor-preview") b = new(b.X, b.Y, Math.Max(1, b.Width + across), Math.Max(1, b.Height + down));
             else if (r.Key == "editor-deck") b = new(b.X, b.Y + down, Math.Max(1, b.Width + across), b.Height);
             else if (r.Key.StartsWith("header-", StringComparison.Ordinal) && b.X > from.Width / 2) b.X += across;
@@ -104,7 +106,7 @@ internal sealed partial class RecorderWindow
     private void ArriveMorph()
     {
         _arrivalQueued = false; if (!_morphing || IsDisposed || _morph is null) return; MoveTrace?.Invoke("morph: laying out");
-        LayoutShell(defer: false); _shell?.PerformLayout(); _root?.PerformLayout(); SyncCaptureBarHeight(); _preview.RefreshRegion(); MoveTrace?.Invoke("morph: laid out");
+        UpdateMinimumForScreen(); LayoutShell(defer: false); _shell?.PerformLayout(); _root?.PerformLayout(); SyncCaptureBarHeight(); _preview.RefreshRegion(); MoveTrace?.Invoke("morph: laid out");
         if (PictureWindow(Bounds) is not { } after) { EndMorph(); return; }
         if (_activePage is not null) { if (_knownLayouts.Count > 24) _knownLayouts.Clear(); _knownLayouts[(_activePage, Seen(Bounds).Size)] = after.Regions; }
         _morph.Arrive(_morphRun, after); if (!_morphHeld) _morph.Settle(Seen(Bounds)); MoveTrace?.Invoke("morph: arrived");
@@ -115,8 +117,65 @@ internal sealed partial class RecorderWindow
         EndMorph(); UpdateMinimumForScreen(); // It may have come to another screen.
         _settledClientSize = ClientSize;
     }
+    private bool BeginDragMorph()
+    {
+        if (!UiMotion.Enabled || !IsHandleCreated || !Visible || IsIconic(Handle) || _transition.CoversNativeVideo || _fullscreenWindow is not null || _activePage is null || _morphing)
+            return false;
+        var from = Bounds;
+        var before = PictureWindow(from);
+        if (before is null) return false;
+        _morph ??= new WindowMorph(run => { if (IsHandleCreated && !IsDisposed) try { BeginInvoke(() => LandMorph(run)); } catch (InvalidOperationException) { } });
+        var was = Seen(from);
+        var stage = Screen.FromRectangle(from).Bounds;
+        if (!_morph.Begin(++_morphRun, stage, was, was, before, before.Regions, SeenRadius(from), held: null, DeviceDpi / 96f, drag: true))
+        {
+            EndMorph();
+            return false;
+        }
+        _morphing = true;
+        _dragMorphing = true;
+        _dragBeforeSeen = was;
+        _dragBeforeRegions = before.Regions;
+        Veil(true);
+        SuspendLayout();
+        _shell?.SuspendLayout();
+        return true;
+    }
+
+    private void TrackDragMorph(Rectangle going)
+    {
+        if (!_dragMorphing || _morph is null) return;
+        var seen = Seen(going);
+        _morph.Track(_morphRun, seen, ExpectedRegions(_dragBeforeRegions, _dragBeforeSeen.Size, seen.Size));
+    }
+
+    private void FinishDragMorph()
+    {
+        if (!_dragMorphing) return;
+        _dragMorphing = false;
+        var beforeSeen = _dragBeforeSeen;
+        _dragBeforeRegions = [];
+        _shell?.ResumeLayout(true);
+        ResumeLayout(true);
+        var endSeen = Seen(Bounds);
+        if (endSeen == beforeSeen || _morph is null)
+        {
+            EndMorph();
+            return;
+        }
+        _morph.Settle(endSeen);
+        ArriveMorph();
+    }
+
     private void EndMorph()
     {
+        if (_dragMorphing)
+        {
+            _dragMorphing = false;
+            _dragBeforeRegions = [];
+            _shell?.ResumeLayout(true);
+            ResumeLayout(true);
+        }
         if (!_morphing && _morph is null) return; _morphing = _morphHeld = false;
         if (IsHandleCreated) { Veil(false); _ = DwmFlush(); _ = DwmFlush(); } _morph?.Hide(_morphRun); MoveTrace?.Invoke("morph: ended");
     }

@@ -146,13 +146,14 @@ internal static class ClipMediaAnalysis
                 tracks.Add(new AudioWaveform(track.Name, stream, peaks, signal, track.Gain));
                 reader.SetStreamSelection((SourceReaderIndex)stream, false);
         }
-        reader.SetStreamSelection(SourceReaderIndex.AllStreams, false);
-        reader.SetStreamSelection(SourceReaderIndex.FirstVideoStream, true); reader.SetCurrentPosition(0);
+        using var videoReader = MediaFactory.MFCreateSourceReaderFromURL(path, null);
+        videoReader.SetStreamSelection(SourceReaderIndex.AllStreams, false);
+        videoReader.SetStreamSelection(SourceReaderIndex.FirstVideoStream, true); videoReader.SetCurrentPosition(0);
         var frames = new List<long>();
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            using var sample = reader.ReadSample(SourceReaderIndex.FirstVideoStream, SourceReaderControlFlag.None, out _, out var flags, out _);
+            using var sample = videoReader.ReadSample(SourceReaderIndex.FirstVideoStream, SourceReaderControlFlag.None, out _, out var flags, out _);
             if ((flags & SourceReaderFlag.Error) != 0) throw new InvalidDataException("Video frame indexing failed.");
             if (sample is not null && sample.SampleTime >= 0 && sample.SampleTime < metadata.Duration.Ticks)
             {
