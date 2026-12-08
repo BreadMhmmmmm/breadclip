@@ -636,15 +636,15 @@ internal sealed partial class RecorderWindow : Form
 			obj.Margin = new Padding(2, 5, 2, 0);
 		}
 		_clipPosition.Margin = new Padding(4, 8, 4, 0);
-		FlowLayoutPanel editorActions = (_editorActionRow = Row(_saveEditedHeader, _compressHeader, _quickShare));
+		FlowLayoutPanel editorActions = (_editorActionRow = Row(_saveEditedHeader, _quickShare, _compressHeader));
 		editorActions.Anchor = AnchorStyles.Left; header.Controls.Add(editorActions, 1, 0);
 		header.SizeChanged += (_, _) => recorderWindow.UpdateResponsiveEditorHeader();
         _saveEditedHeader.IconPainter = PaintEditedSaveIcon;
         _saveEditedHeader.Click += async (_, _) => await SaveEditedWithFeedbackAsync();
-        _compressHeader.Click += async (_, _) => await CompressSelectedAsync();
+        _compressHeader.Click += async (_, _) => await CompressSelectedAsync(from: _compressHeader);
 		_quickShare.Click += async (object? _, EventArgs _) =>
 		{
-			await recorderWindow.CompressSelectedAsync(quick: true);
+			await recorderWindow.ShareOriginalSelectedAsync(_quickShare);
 		};
 		header.Layout += (object? _, LayoutEventArgs _) =>
 		{
@@ -1944,6 +1944,70 @@ internal sealed partial class RecorderWindow : Form
 		_analysis = null;
 	}
 
+
+	internal async Task ShareOriginalSelectedAsync(Control? from = null)
+	{
+		SavedClip clip = _selectedClip;
+		if ((object)clip == null || _compressionDialog != null || EditorBusy)
+		{
+			return;
+		}
+		var editor = EnsureEditor();
+		string? temporarySource = null;
+		try
+		{
+			editor.SettleSection();
+			_library.ValidatePath(clip.Path);
+			_preview.Pause();
+			var dialog = new CompressionDialog(_context, clip, initialOptions: null, automatic: false, edits: editor.PendingEdits(), shareOriginal: true);
+			var button = from ?? _quickShare;
+			try
+			{
+				_compressionDialog = dialog;
+				UpdateClipActions();
+				await ShareSheet.ShowAsync(this, dialog, button.RectangleToScreen(button.ClientRectangle));
+				if (!IsDisposed) await RefreshClipsAsync();
+			}
+			finally { temporarySource = dialog.PreparedInput; dialog.Dispose(); }
+		}
+		catch (Exception error)
+		{
+			if (!IsDisposed) ReportError("clip_share_original_dialog_failed", error);
+		}
+		finally
+		{
+			_compressionDialog = null;
+			if (temporarySource is not null)
+			{
+				try { _context.DeleteCompressionInput(temporarySource); }
+				catch (Exception error) { _context.ReportUiError("compression_input_cleanup_failed", error); }
+			}
+			try
+			{
+				if (!IsDisposed && _activePage == _editorPage)
+				{
+					SavedClip selected = _selectedClip;
+					if ((object)selected != null)
+					{
+						if (!string.Equals(_preview.LoadedPath, selected.Path, StringComparison.OrdinalIgnoreCase))
+						{
+							Task task = (PreviewLoad = PreviewSelectedAsync(autoPlay: false));
+							await task;
+						}
+						editor.SettleSection();
+						UpdateClipActions();
+						_editorPage.PerformLayout();
+						_editorPage.Invalidate(invalidateChildren: true);
+						_editorPage.Update();
+					}
+				}
+			}
+			catch (Exception ex) when (ex is InvalidOperationException || ex is ExternalException)
+			{
+				_context.ReportUiError("clip_compression_recovery_failed", ex);
+			}
+		}
+	}
 
 	internal async Task CompressSelectedAsync(bool quick = false, Control? from = null)
 	{

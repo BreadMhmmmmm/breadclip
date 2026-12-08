@@ -596,7 +596,17 @@ internal sealed class RoundedButton : Button
         var color = Enabled ? WindowTheme.Blend(WindowTheme.Secondary, WindowTheme.Text, .35 + .65 * _hover) : WindowTheme.Blend(rest, WindowTheme.Muted, .6);
         var size = (int)(20 * scale); var labelled = CapsuleLabel.Length > 0 && Width > 46 * scale;
         var box = new Rectangle(labelled ? (int)(10 * scale) : (Width - size) / 2, (Height - size) / 2, size, size);
+        var iconState = g.Save();
+        if (_iconAngle != 0)
+        {
+            var cx = box.Left + box.Width / 2f;
+            var cy = box.Top + box.Height / 2f;
+            g.TranslateTransform(cx, cy);
+            g.RotateTransform((float)_iconAngle);
+            g.TranslateTransform(-cx, -cy);
+        }
         if (IconPainter is { } paint) paint(g, box, color); else AppIcons.Draw(g, _glyph, Rectangle.Inflate(box, (int)(3 * scale), (int)(3 * scale)), color);
+        g.Restore(iconState);
         if (labelled) WindowTheme.DrawText(g, CapsuleLabel, Font, new Rectangle(box.Right + (int)(5 * scale), 0, Math.Max(1, Width - box.Right - (int)(8 * scale)), Height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, transparentSurface: true);
         if (Focused && ShowFocusCues) { using var focus = new Pen(WindowTheme.Text, 1.6f * scale); g.DrawPath(focus, spot); }
     }
@@ -1428,11 +1438,21 @@ internal sealed class RoundedButton : Button
 
                 else if (TrailingIconPainter is { } paintTrailing)
                 {
-                    var side = 18 * DeviceDpi / 96;
-                    var textArea = new Rectangle(6, 0, Math.Max(1, Width - side - 22), Height);
+                    var textWidth = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+                    if (WindowTheme.Light)
+                    {
+                        using var fmt = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.NoWrap };
+                        var gdiPlusW = (int)Math.Ceiling(e.Graphics.MeasureString(Text, UiFonts.Present(Font), PointF.Empty, fmt).Width) + 2;
+                        textWidth = Math.Max(textWidth, gdiPlusW);
+                    }
+                    var gap = 6 * DeviceDpi / 96;
+                    var side = 16 * DeviceDpi / 96;
+                    var total = Math.Min(Width - 10, textWidth + gap + side);
+                    var left = Math.Max(4, (Width - total) / 2);
+                    var textArea = new Rectangle(left, 0, Math.Max(1, total - gap - side), Height);
                     WindowTheme.DrawText(e.Graphics, Text, Font, textArea, color,
-                        TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis);
-                    paintTrailing(e.Graphics, new Rectangle(Width - side - 10, (Height - side) / 2, side, side), color);
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                    paintTrailing(e.Graphics, new Rectangle(left + total - side, (Height - side) / 2, side, side), color);
                 }
                 else WindowTheme.DrawText(e.Graphics, Text, Font, ClientRectangle, color, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis);
 

@@ -82,11 +82,14 @@ internal sealed partial class RecorderWindow
             var b = r.Bounds;
             if (r.Key is "caption" or "dock-slab") b.Width += across;
             else if (r.Key == "status") b = new(b.X, b.Y + down, b.Width + across, b.Height);
-            else if (r.Key is "sidebar-bg" or "editor-inspector" or "home-clips-card" or "custom-nav" or "custom-aside") b.Height = Math.Max(1, b.Height + down);
+            else if (r.Key == "dock-save") b.X += across;
+            else if (r.Key is "dock-record" or "dock-title" or "dock-estimate" or "dock-focus" or "dock-shortcut" or "dock-apply") { }
+            else if (r.Key == "editor-inspector") { if (_inspectorRight) b.X += across; b.Height = Math.Max(1, b.Height + down); }
+            else if (r.Key is "sidebar-bg" or "home-clips-card" or "custom-nav" or "custom-aside") b.Height = Math.Max(1, b.Height + down);
             else if (r.Key is "custom-foot" || (r.Key.StartsWith("nav-", StringComparison.Ordinal) && b.Y > from.Height / 2)) b.Y += down;
             else if (r.Key == "editor-preview") b = new(b.X, b.Y, Math.Max(1, b.Width + across), Math.Max(1, b.Height + down));
             else if (r.Key == "editor-deck") b = new(b.X, b.Y + down, Math.Max(1, b.Width + across), b.Height);
-            else if (r.Key.StartsWith("header-", StringComparison.Ordinal) && b.X > from.Width / 2) b.X += across;
+            else if (r.Key is "header-arrange" or "header-popout" || r.Key.StartsWith("header-ed-", StringComparison.Ordinal) || (r.Key.StartsWith("header-", StringComparison.Ordinal) && b.X > from.Width / 2)) b.X += across;
             else if (b.X >= side && !r.Key.StartsWith("header-", StringComparison.Ordinal)) b = Rectangle.FromLTRB((int)(side + (b.Left - side) * scale), b.Top, (int)(side + (b.Right - side) * scale), b.Bottom);
             return r with { Bounds = b };
         })];

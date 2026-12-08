@@ -28,6 +28,8 @@ internal sealed class TimelineWorkspace:GlassPanel
     [DllImport("user32.dll")] private static extern nint BeginDeferWindowPos(int count);
     [DllImport("user32.dll")] private static extern nint DeferWindowPos(nint batch,nint window,nint after,int x,int y,int width,int height,uint flags);
     [DllImport("user32.dll")] private static extern bool EndDeferWindowPos(nint batch);
+    [DllImport("dwmapi.dll")] private static extern int DwmFlush();
+    private TimelineSplitStage? _splitStage;
     private readonly Control _preview,_deck;
     private Control? _inspector;
     private bool _inspectorExpanded=true,_inspectorRight;
@@ -314,7 +316,7 @@ internal sealed class TimelineWorkspace:GlassPanel
         }
         for(var i=0;i<3;i++)controls[i].Bounds=bounds[i];
     }
-    protected override void Dispose(bool disposing){if(disposing){_stage?.Dispose();_pane.Dispose();_paneDone?.TrySetResult();}base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){_splitStage?.Dispose();_stage?.Dispose();_pane.Dispose();_paneDone?.TrySetResult();}base.Dispose(disposing);}
 
     // Pull the pane's edge, flick it, or click it.
     private sealed class PaneGrip:Control
@@ -402,17 +404,76 @@ internal sealed class TimelineWorkspace:GlassPanel
             AccessibleDescription = "Drag to resize timeline";
         }
         protected override void OnMouseDown(MouseEventArgs e)
-        {base.OnMouseDown(e);if(e.Button!=MouseButtons.Left)return;Focus();_resizePending=false;_lastY=PointToScreen(e.Location).Y;_targetHeight=_startHeight=_owner.TimelineHeight;_startWasManual=_owner.ManuallySized;_dragging=true;Capture=true;Invalidate();}
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            Focus();
+            _resizePending = false;
+            _lastY = PointToScreen(e.Location).Y;
+            _targetHeight = _startHeight = _owner.TimelineHeight;
+            _startWasManual = _owner.ManuallySized;
+            _dragging = true;
+            Capture = true;
+            Invalidate();
+        }
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            base.OnMouseMove(e);if(!_dragging)return;
-            var y=PointToScreen(e.Location).Y;_targetHeight=_owner.ClampHeight(_targetHeight+_lastY-y);_lastY=y;_resizePending=true;
-            if(_frames is null){_frames=UiFrameClock.Current;_frames.Subscribe(ApplyResize);}
+            base.OnMouseMove(e);
+            if (!_dragging) return;
+            var y = PointToScreen(e.Location).Y;
+            if (y == _lastY && _owner._splitStage is not { Up: true }) return;
+            if (_owner._splitStage is not { Up: true } && UiMotion.Enabled && _owner.Visible && _owner.IsHandleCreated && _owner.FindForm() is { Visible: true } form)
+            {
+                _owner._splitStage ??= new TimelineSplitStage();
+                _owner._splitStage.Raise(form, _owner.RectangleToScreen(_owner.ClientRectangle), _owner.Preview, _owner._inspector, _owner._deck,
+                    _owner._inspectorRight, _owner.RestingPaneWidth, _owner.PaneGap, _owner.GripHeight, _owner._paneGrip.Bar, _targetHeight);
+                if (!Capture) Capture = true;
+            }
+            _targetHeight = _owner.ClampHeight(_targetHeight + _lastY - y);
+            _lastY = y;
+            _resizePending = true;
+            if (_frames is null) { _frames = UiFrameClock.Current; _frames.Subscribe(ApplyResize, interactive: true, highRefresh: true); }
         }
-        private void ApplyResize(){if(!_dragging||!_resizePending)return;_resizePending=false;_owner.ResizeTimeline(_targetHeight);}
+        private void ApplyResize()
+        {
+            if (!_dragging || !_resizePending) return;
+            _resizePending = false;
+            if (_owner._splitStage is { Up: true } stage) stage.Move(_targetHeight);
+            else _owner.ResizeTimeline(_targetHeight);
+        }
         private void StopFrames(){var frames=_frames;_frames=null;frames?.Unsubscribe(ApplyResize);}
-        protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);if(e.Button==MouseButtons.Left){ApplyResize();StopFrames();_dragging=false;Capture=false;Invalidate();_owner.SizeCommitted?.Invoke();}}
-        protected override void OnMouseCaptureChanged(EventArgs e){if(!Capture){StopFrames();_dragging=false;}base.OnMouseCaptureChanged(e);Invalidate();}
+        private void FinishStage(int height, bool restoreAuto = false)
+        {
+            if (restoreAuto) _owner.ResetSize();
+            else _owner.ResizeTimeline(height);
+            if (_owner._splitStage is { Up: true } stage)
+            {
+                if (_owner.IsHandleCreated) RedrawWindow(_owner.Handle, 0, 0, 0x0185);
+                DwmFlush();
+                stage.Lower();
+            }
+        }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            StopFrames();
+            _dragging = false;
+            Capture = false;
+            FinishStage(_targetHeight);
+            Invalidate();
+            _owner.SizeCommitted?.Invoke();
+        }
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            if (!Capture)
+            {
+                StopFrames();
+                if (_dragging) { _dragging = false; FinishStage(_targetHeight); }
+            }
+            base.OnMouseCaptureChanged(e);
+            Invalidate();
+        }
         protected override void OnDoubleClick(EventArgs e){base.OnDoubleClick(e);_owner.ResetSize();}
         protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);_hover=true;Invalidate();}
         protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);_hover=false;Invalidate();}
@@ -421,7 +482,7 @@ internal sealed class TimelineWorkspace:GlassPanel
         {
             if(e.KeyCode is Keys.Up or Keys.Down){_owner.ResizeTimeline(_owner.TimelineHeight+(e.KeyCode==Keys.Up?1:-1)*(e.Shift?48:16)*DeviceDpi/96);e.Handled=true;}
             else if(e.KeyCode==Keys.Home){_owner.ResetSize();e.Handled=true;}
-            else if(e.KeyCode==Keys.Escape&&_dragging){StopFrames();if(_startWasManual)_owner.ResizeTimeline(_startHeight);else _owner.ResetSize();_dragging=false;Capture=false;e.Handled=true;}
+            else if(e.KeyCode==Keys.Escape&&_dragging){StopFrames();_dragging=false;Capture=false;FinishStage(_startHeight,restoreAuto:!_startWasManual);e.Handled=true;}
             base.OnKeyDown(e);
         }
         protected override void OnPaintBackground(PaintEventArgs e)=>WindowTheme.ClearCanvas(e.Graphics,WindowTheme.TimelineBackground);

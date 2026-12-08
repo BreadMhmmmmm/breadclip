@@ -188,14 +188,9 @@ internal static class SelectionResizeChecks
             Check((double)ruler.Invoke(shortTimeline,[1000])! == .5,"Sub-second clips do not use half-second labels.");
         }
         var quickShare=w.Controls.Find("QuickShareClip",true).Single();
-        Check(quickShare.Visible&&w.Controls.Find("PreviousClip",true).Single().Width==28,"Quick Share or compact navigation is missing.");
-        Check(quickShare is RoundedButton { AnimatedBorder:true, HoverShimmer:true },"Quick Share lost its animated border or hover shimmer.");
-        var quickShareButton=(RoundedButton)quickShare;
-        typeof(Control).GetMethod("OnMouseEnter",F)!.Invoke(quickShareButton,[EventArgs.Empty]);
-        await Task.Delay(50);
-        Check(!UiMotion.Enabled||WindowTheme.Light||quickShareButton.ShimmerRunning,"Quick Share hover shimmer did not start.");
-        typeof(Control).GetMethod("OnMouseLeave",F)!.Invoke(quickShareButton,[EventArgs.Empty]);
-        Check(!quickShareButton.ShimmerRunning,"Quick Share shimmer did not stop after pointer exit.");
+        var compressClip=w.Controls.Find("CompressClip",true).Single();
+        Check(quickShare.Visible&&compressClip.Visible&&w.Controls.Find("PreviousClip",true).Single().Width==28,"Share original, Compress, or compact navigation is missing.");
+        Check(quickShare is RoundedButton { Capsule:2 }&&compressClip is RoundedButton { Capsule:3, SolidAction:true },"Share original / Compress header buttons do not match expected roles.");
         var report=new List<string>();
         foreach(var name in new[]{"ShowZoomTracks","ShowSpeedTracks","ShowFiltersTracks"})
         {

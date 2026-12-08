@@ -47,7 +47,8 @@ internal static class EditorCardMotionChecks
             Require(((RoundedButton)window.Controls.Find("ShareQuality3",true).Single()).Glyph=="\uE72E","Unavailable resolution lacks its lock icon.");
         }
         var quick=(RoundedButton)window.Controls.Find("QuickShareClip",true).Single();
-        Require(quick.Text=="Share to Discord"&&quick.AccentTint==DiscordBrand.Blurple&&quick.IconPainter is not null,"Discord action lacks its distinct branding.");
+        var compress=(RoundedButton)window.Controls.Find("CompressClip",true).Single();
+        Require(quick.Text=="Share original"&&compress.Text=="Compress"&&compress.SolidAction&&compress.Capsule==3&&quick.Capsule==2,"Edit Clip Share original / Compress layout does not match.");
         using(var shorter=new Bitmap(300,100))
         using(var taller=new Bitmap(300,200))
         {

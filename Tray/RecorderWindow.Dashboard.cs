@@ -745,13 +745,13 @@ internal sealed partial class RecorderWindow
         var room = _headerLayout.ClientSize.Width - _headerLayout.Padding.Horizontal - UiScale.Px(16, 10); if (room < 100) return;
         var title = Across(_back) + Across(_pageTitle) + _clipNavigation.Width + _clipNavigation.Margin.Horizontal;
         var details = _editor?.CompactVideoDetails; var about = details is null ? 0 : Across(details);
-        RoundedButton[] quiet = [_saveEditedHeader, _compressHeader]; int Width(bool shortQuiet, bool shortShare) => quiet.Sum(b => b.FinalActionWidth(shortQuiet)) + _quickShare.FinalActionWidth(shortShare) + _quickShare.Margin.Horizontal;
+        RoundedButton[] quiet = [_saveEditedHeader, _quickShare]; int Width(bool shortQuiet, bool shortPrimary) => quiet.Sum(b => b.FinalActionWidth(shortQuiet)) + _compressHeader.FinalActionWidth(shortPrimary) + _compressHeader.Margin.Horizontal;
         var fit = title + about + Width(false, false) <= room ? 0 : title + Width(false, false) <= room ? 1 : title + Width(true, false) <= room ? 2 : 3;
         if (details is not null && details.Visible != (fit == 0)) details.Visible = fit == 0;
         if (_headerFit == fit) return; _headerFit = fit;
         _editorActionRow.SuspendLayout();
         foreach (var button in quiet) { button.Short = fit >= 2; button.Width = button.FinalActionWidth(fit >= 2); }
-        _quickShare.Short = fit >= 3; _quickShare.Width = _quickShare.FinalActionWidth(fit >= 3);
+        _compressHeader.Short = fit >= 3; _compressHeader.Width = _compressHeader.FinalActionWidth(fit >= 3);
         _editorActionRow.ResumeLayout(true);
     }
     private Rectangle[] PreferenceSidebarStrips(Control page, int sidebarWidth)
@@ -1382,15 +1382,24 @@ internal sealed partial class RecorderWindow
                 new("DockTimeline",timelineBounds,timelineBounds,0,0,TranslateSnapshot:true),
                 new("DockVideo",videoBefore,videoAfter,videoAfter.Height,0,TranslateSnapshot:true)
             };
-            // The rail changes edge, so it crosses the pane instead of jumping at the end.
-            var railWidth=Math.Min(width,editor.Rail.Width+1);var bodyWidth=width-railWidth;
-            Rectangle Part(Rectangle pane,bool right,bool rail)=>new(pane.X+(rail?right?bodyWidth:0:right?0:railWidth),pane.Y,rail?railWidth:bodyWidth,pane.Height);
-            if(!_inspectorExpanded)items.Add(new("DockTools",paneBefore,paneAfter,paneAfter.Height,12,TranslateSnapshot:true));
+            if (!_inspectorExpanded)
+            {
+                items.Add(new("DockTools", paneBefore, paneAfter, paneAfter.Height, WindowTheme.PanelRadius, TranslateSnapshot: true));
+            }
             else
             {
-            items.Add(new("DockTools",Part(paneBefore,_inspectorRight,false),Part(paneAfter,targetRight,false),paneAfter.Height,12,TranslateSnapshot:true,
-                IconTurn:new(move,iconBounds,0,180),SecondaryIconTurn:new(_inspectorToggle,_editorBody.RectangleToClient(_inspectorToggle.RectangleToScreen(_inspectorToggle.ClientRectangle)),0,180)));
-            items.Add(new("DockRail",Part(paneBefore,_inspectorRight,true),Part(paneAfter,targetRight,true),paneAfter.Height,12,TranslateSnapshot:true));
+                static Rectangle OffsetRect(Rectangle local, Rectangle parent) => new(parent.X + local.X, parent.Y + local.Y, local.Width, local.Height);
+                var beforeParts = editor.PanePartBounds(_inspectorRight);
+                var afterParts = editor.PanePartBounds(targetRight);
+                var swap = new DockPaneSwap(
+                    OffsetRect(beforeParts.Rail, paneBefore),
+                    OffsetRect(afterParts.Rail, paneAfter),
+                    OffsetRect(beforeParts.Body, paneBefore),
+                    OffsetRect(afterParts.Body, paneAfter));
+                items.Add(new("DockTools", paneBefore, paneAfter, paneAfter.Height, WindowTheme.PanelRadius, TranslateSnapshot: true,
+                    IconTurn: new(move, iconBounds, 0, 180),
+                    SecondaryIconTurn: new(_inspectorToggle, _editorBody.RectangleToClient(_inspectorToggle.RectangleToScreen(_inspectorToggle.ClientRectangle)), 0, 180),
+                    DockSwap: swap));
             }
             await _transition.RevealAsync(_editorBody,version,tools:items,
                 settleNativeVideo:true,commitAfterMotion:()=>{_inspectorRight=targetRight;SettleInspector();_editorBody.PerformLayout();});

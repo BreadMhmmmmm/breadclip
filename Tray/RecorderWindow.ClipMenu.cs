@@ -7,16 +7,25 @@ internal sealed partial class RecorderWindow
 {
     private static RoundedButton Final(string title, string description, int capsule) => new(title)
         { FinalAction = true, Capsule = capsule, AccessibleDescription = description, AutoSize = false, MinimumSize = Size.Empty, Size = new(130, 34), Margin = Padding.Empty, Visible = false };
-    private readonly RoundedButton _quickShare = Share();
-    private static RoundedButton Share()
+    private readonly RoundedButton _quickShare = ShareOriginalButton();
+    private static RoundedButton ShareOriginalButton()
     {
-        var button = Final("Share to Discord", "Share a copy under 20 MB", 3); button.Margin = new(10, 0, 0, 0); button.Name = "QuickShareClip"; button.SolidAction = true; button.AccentTint = DiscordBrand.Blurple;
-        button.IconPainter = (graphics, bounds, _) => DiscordBrand.DrawTrackIcon(graphics, bounds); return button.WithIcon("\uE72D");
+        var button = Final("Share original", "Share this clip as-is", 2);
+        button.Name = "QuickShareClip";
+        return button.WithIcon("\uE72D");
     }
     private const string SaveTip = "Save a full-quality copy to Clips", SaveEditsTip = "Save a copy with your edits to Clips";
     private readonly ToolTip _finalTips = new();
     private readonly RoundedButton _saveEditedHeader = Final("Save copy", SaveTip, 1).WithIcon("\uE74E");
-    private readonly RoundedButton _compressHeader = Final("Compress", "Make a smaller file", 2).WithIcon(AppIcons.ShareBox);
+    private readonly RoundedButton _compressHeader = CompressPrimaryButton();
+    private static RoundedButton CompressPrimaryButton()
+    {
+        var button = Final("Compress", "Choose a file size limit", 3);
+        button.Margin = new(10, 0, 0, 0);
+        button.Name = "CompressClip";
+        button.SolidAction = true;
+        return button.WithIcon(AppIcons.ShareBox);
+    }
     private readonly UiMotion _saveEditedFeedback = new();
     private double _saveEditedTick;
 

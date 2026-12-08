@@ -35,6 +35,41 @@ internal static class AppIcons
         graphics.Restore(state);
     }
 
+    // Crisp four-point star / source sparkle for Original quality.
+    internal static void DrawOriginalIcon(Graphics graphics,Rectangle bounds,Color color)
+    {
+        var state=graphics.Save();graphics.SmoothingMode=SmoothingMode.AntiAlias;
+        var s=Math.Min(bounds.Width,bounds.Height)/24f;graphics.TranslateTransform(bounds.X+(bounds.Width-24*s)/2,bounds.Y+(bounds.Height-24*s)/2);graphics.ScaleTransform(s,s);
+        using var path=new GraphicsPath();
+        path.AddBezier(12,2.5f,13.2f,9.2f,14.8f,10.8f,21.5f,12);
+        path.AddBezier(21.5f,12,14.8f,13.2f,13.2f,14.8f,12,21.5f);
+        path.AddBezier(12,21.5f,10.8f,14.8f,9.2f,13.2f,2.5f,12);
+        path.AddBezier(2.5f,12,9.2f,10.8f,10.8f,9.2f,12,2.5f);
+        path.CloseFigure();
+        using var fill=new SolidBrush(color);
+        graphics.FillPath(fill,path);
+        graphics.Restore(state);
+    }
+
+    // Three-row slider controls for Custom file size.
+    internal static void DrawCustomIcon(Graphics graphics,Rectangle bounds,Color color)
+    {
+        var state=graphics.Save();graphics.SmoothingMode=SmoothingMode.AntiAlias;
+        var s=Math.Min(bounds.Width,bounds.Height)/24f;graphics.TranslateTransform(bounds.X+(bounds.Width-24*s)/2,bounds.Y+(bounds.Height-24*s)/2);graphics.ScaleTransform(s,s);
+        using var pen=new Pen(color,1.8f){StartCap=LineCap.Round,EndCap=LineCap.Round};
+        using var fill=new SolidBrush(color);
+        void Slider(float y,float knobX)
+        {
+            graphics.DrawLine(pen,3.5f,y,Math.Max(3.5f,knobX-3.2f),y);
+            graphics.DrawLine(pen,Math.Min(20.5f,knobX+3.2f),y,20.5f,y);
+            graphics.FillEllipse(fill,knobX-2.3f,y-2.3f,4.6f,4.6f);
+        }
+        Slider(6f,15f);
+        Slider(12f,8.5f);
+        Slider(18f,14f);
+        graphics.Restore(state);
+    }
+
     internal const string RecordingFilm="\uF105",RecordingHistory="\uF106",SaveReplay="\uF107";
     internal const string Typeface = "\uF109";
     internal const string BreadSlice = "\uF108";

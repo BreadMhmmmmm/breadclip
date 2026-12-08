@@ -130,8 +130,8 @@ internal sealed class WindowMorph : IDisposable
                 }
                 if (!moving) continue;
                 var now = Stopwatch.GetTimestamp(); var gap = Stopwatch.GetElapsedTime(last, now).TotalSeconds; last = now; _gaps.Add(gap * 1000);
-                var before = _final; Render(Math.Clamp(gap, .0005, .034)); Watched?.Invoke(Stopwatch.GetElapsedTime(began).TotalMilliseconds, _frame.Now);
-                if (before < 1 && _final >= 1)
+                var before = _final; var beforeLeft = _frame.Left; Render(Math.Clamp(gap, .0005, .034)); Watched?.Invoke(Stopwatch.GetElapsedTime(began).TotalMilliseconds, _frame.Now);
+                if ((before < 1 || beforeLeft >= .5) && _final >= 1 && _frame.Left < .5)
                 {
                     var order = _gaps.Order().ToArray(); LastMetrics = $"Morph: {order.Length}f med={order[order.Length / 2]:0.0}ms p95={order[(int)(order.Length * .95)]:0.0}ms max={order[^1]:0.0}ms tot={Stopwatch.GetElapsedTime(began).TotalMilliseconds:0}ms";
                     _landed(_run);
@@ -199,21 +199,35 @@ internal sealed class WindowMorph : IDisposable
         else
         {
             _frame.Aim(to); _frame.Step(seconds); _corner.Step(seconds);
-            var left = _frame.Left; foreach (var piece in _pieces) { piece.Box.Step(seconds); piece.Shown = Math.Clamp(piece.Shown + (piece.New is null && _arrived ? -seconds / .09 : piece.Old is null ? seconds / .16 : 0), 0, 1); if (piece.New is not null) left = Math.Max(left, piece.Box.Left); }
-            if (_arrived) _mix = Math.Min(1, _mix + seconds / .09);
-            // The finished window comes up over the last pixel or two, so nothing is left to jump.
-            if (_arrived && _mix >= 1 && left < 2) _final = Math.Min(1, _final + seconds / .05);
+            var left = _frame.Left;
+            double fadeLeft = 0;
+            foreach (var piece in _pieces)
+            {
+                piece.Box.Step(seconds);
+                piece.Shown = Math.Clamp(piece.Shown + (piece.New is null && _arrived ? -seconds / .09 : piece.Old is null ? seconds / .16 : 0), 0, 1);
+                if (piece.New is not null) left = Math.Max(left, piece.Box.Left);
+                if (piece.New is null && _arrived) fadeLeft = Math.Max(fadeLeft, piece.Shown);
+                else if (piece.Old is null) fadeLeft = Math.Max(fadeLeft, 1 - piece.Shown);
+            }
+            if (_arrived) _mix = Math.Min(1, _mix + seconds / .16);
+            if (_arrived && _mix >= 1 && left < .75 && fadeLeft < .05) _final = Math.Min(1, _final + seconds / .10);
         }
 
         var d = _draw!; d.Target = _back; d.BeginDraw(); d.Clear(new Color4(0, 0, 0, 0)); d.Transform = Matrix3x2.CreateTranslation(-_stage.X, -_stage.Y);
-        var frame = _frame.Now; if (_final >= 1) frame = to; var corner = (float)Math.Max(0, _corner.At); var depth = Math.Min(1, corner / 8);
+        var frame = _frame.Now; if (_final >= 1 && _frame.Left < .5) frame = to; var corner = (float)Math.Max(0, _corner.At); var depth = Math.Min(1, corner / 8);
         if (depth > .02f) for (var i = 14; i > 0; i--) { _brush!.Color = new Color4(0, 0, 0, .016f * depth); var halo = RectangleF.Inflate(frame, i * 1.6f, i * 1.6f); halo.Offset(0, 6); d.FillRoundedRectangle(new RoundedRectangle(halo, corner + i * 1.6f, corner + i * 1.6f), _brush); }
         using (var shape = _factory!.CreateRoundedRectangleGeometry(new RoundedRectangle(frame, corner, corner)))
         {
             d.PushLayer(new LayerParameters { ContentBounds = Raw(frame), GeometricMask = corner > .3f ? shape : null, MaskAntialiasMode = AntialiasMode.PerPrimitive, MaskTransform = Matrix3x2.Identity, Opacity = 1 }, null!);
             _brush!.Color = _ground; d.FillRectangle(frame, _brush); d.Transform = Matrix3x2.CreateTranslation(frame.X - _stage.X, frame.Y - _stage.Y);
             if (_final < 1) foreach (var piece in _pieces) if (piece.Shown > .01) Paint(d, piece);
-            if (_final > 0 && _newPicture is not null) d.DrawBitmap(_newPicture, (float)_final, InterpolationMode.NearestNeighbor);
+            if (_final > 0 && _newPicture is not null)
+            {
+                var finalAlpha = (float)(_final * _final * (3 - 2 * _final));
+                var dstRect = Raw(new RectangleF(0, 0, frame.Width, frame.Height));
+                var srcRect = Raw(new RectangleF(0, 0, _newPicture.PixelSize.Width, _newPicture.PixelSize.Height));
+                d.DrawBitmap(_newPicture, dstRect, finalAlpha, InterpolationMode.Linear, srcRect, null);
+            }
             d.PopLayer();
         }
         d.EndDraw().CheckError(); _chain!.Present(1, PresentFlags.None).CheckError();
@@ -227,21 +241,55 @@ internal sealed class WindowMorph : IDisposable
         if (round || piece.Shown < 1) d.PushLayer(new LayerParameters { ContentBounds = Raw(now), GeometricMask = shape, MaskAntialiasMode = AntialiasMode.PerPrimitive, MaskTransform = Matrix3x2.Identity, Opacity = (float)piece.Shown }, null!);
         else d.PushAxisAlignedClip(Raw(now), AntialiasMode.PerPrimitive);
         var fill = piece.Old is null ? piece.NewFill : piece.New is null ? piece.OldFill : Blend(piece.OldFill, piece.NewFill, mix); _brush!.Color = fill; d.FillRectangle(now, _brush);
-        if (look.Mode != RegionContentMode.Stretch)
+        if (look.Mode != RegionContentMode.Stretch || look.DrawBorder)
         {
             if (piece.Old is { } old && mix < 1 && _oldPicture is not null) Lay(d, _oldPicture, old, now, 1, piece.OldFill);
             if (piece.New is { } fresh && mix > 0 && _newPicture is not null) Lay(d, _newPicture, fresh, now, mix, piece.NewFill);
         }
         if (round || piece.Shown < 1) d.PopLayer(); else d.PopAxisAlignedClip();
-        if (look.DrawBorder && round) { _brush.Color = Shade(WindowTheme.Border, (float)piece.Shown); d.DrawRoundedRectangle(new RoundedRectangle(RectangleF.Inflate(now, -.5f, -.5f), look.Radius, look.Radius), _brush, 1); }
+    }
+    private static void DrawNineSlice(ID2D1DeviceContext d, ID2D1Bitmap1 picture, RectangleF source, RectangleF now, float border, float alpha)
+    {
+        float b = Math.Min(border, Math.Min(Math.Min(source.Width, source.Height), Math.Min(now.Width, now.Height)) / 2f);
+        if (b < 1f) { d.DrawBitmap(picture, Raw(now), alpha, InterpolationMode.Linear, Raw(source), null); return; }
+        float[] sx = [source.X, source.X + b, source.Right - b, source.Right];
+        float[] sy = [source.Y, source.Y + b, source.Bottom - b, source.Bottom];
+        float[] dx = [now.X, now.X + b, now.Right - b, now.Right];
+        float[] dy = [now.Y, now.Y + b, now.Bottom - b, now.Bottom];
+        for (var r = 0; r < 3; r++)
+            for (var c = 0; c < 3; c++)
+            {
+                if (sx[c + 1] <= sx[c] || sy[r + 1] <= sy[r] || dx[c + 1] <= dx[c] || dy[r + 1] <= dy[r]) continue;
+                d.DrawBitmap(picture, new RawRectF(dx[c], dy[r], dx[c + 1], dy[r + 1]), alpha, InterpolationMode.Linear,
+                    new RawRectF(sx[c], sy[r], sx[c + 1], sy[r + 1]), null);
+            }
     }
     // One layout's picture of a panel, put where the panel is now.
     private void Lay(ID2D1DeviceContext d, ID2D1Bitmap1 picture, ResizeRegion region, RectangleF now, float alpha, Color4 fill)
     {
         var source = (RectangleF)region.Bounds; source.Intersect(new(0, 0, picture.PixelSize.Width, picture.PixelSize.Height)); if (source.Width < 1 || source.Height < 1) return;
-        if (alpha < 1 && Math.Abs(now.Width - source.Width) + Math.Abs(now.Height - source.Height) > 2) { _brush!.Color = new Color4(fill.R, fill.G, fill.B, alpha); d.FillRectangle(now, _brush); }
         void Put(RectangleF at, RectangleF from) { if (at.Width > 0 && at.Height > 0 && from.Width > 0 && from.Height > 0) d.DrawBitmap(picture, Raw(at), alpha, InterpolationMode.Linear, Raw(from), null); }
-        var edge = region.DrawBorder ? 3 : 0; source.Inflate(-edge, -edge); now.Inflate(-edge, -edge); if (source.Width < 1 || now.Width < 1) return;
+        if (region.Mode == RegionContentMode.Stretch)
+        {
+            DrawNineSlice(d, picture, source, now, Math.Clamp(region.Radius, 8f, 26f), alpha);
+            return;
+        }
+        if (region.DrawBorder && Math.Abs(now.Width - source.Width) <= 2 && Math.Abs(now.Height - source.Height) <= 2)
+        {
+            Put(now, source);
+            return;
+        }
+        if (region.DrawBorder)
+        {
+            DrawNineSlice(d, picture, source, now, Math.Clamp(region.Radius, 6f, 22f), alpha);
+        }
+        else if (alpha < 1 && Math.Abs(now.Width - source.Width) + Math.Abs(now.Height - source.Height) > 2)
+        {
+            _brush!.Color = new Color4(fill.R, fill.G, fill.B, alpha);
+            d.FillRectangle(now, _brush);
+        }
+        var edge = region.DrawBorder ? Math.Min(4f, Math.Min(Math.Min(source.Width, source.Height), Math.Min(now.Width, now.Height)) / 4f) : 0f;
+        source.Inflate(-edge, -edge); now.Inflate(-edge, -edge); if (source.Width < 1 || now.Width < 1) return;
         switch (region.Mode)
         {
             case RegionContentMode.Split:

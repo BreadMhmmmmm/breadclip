@@ -128,7 +128,8 @@ internal sealed record TimelineCursor(CursorGeometry Before,CursorGeometry After
 internal sealed record TimelinePreview(Rectangle Picture,Rectangle BeforeVideo,Rectangle AfterVideo,Rectangle BeforeControls,Rectangle AfterControls,Rectangle Grip,IReadOnlyList<TransportMotion>? Transport=null,Color? Canvas=null,Rectangle? BeforeFrame=null,Rectangle? AfterFrame=null);
 internal sealed record TransportMotion(Control Target,Rectangle Before,Rectangle After);
 
-internal sealed record ToolDisclosureItem(string Key,Rectangle Before,Rectangle After,int HeaderHeight,int Radius=12,bool BackgroundOnly=false,bool TranslateSnapshot=false, SnapshotIconTurn? IconTurn=null, SnapshotIconTurn? SecondaryIconTurn=null,bool Fade=false,EditorToolGroup? Card=null,string? ParentKey=null,NavigationSidebar? Navigation=null);
+internal sealed record ToolDisclosureItem(string Key,Rectangle Before,Rectangle After,int HeaderHeight,int Radius=12,bool BackgroundOnly=false,bool TranslateSnapshot=false, SnapshotIconTurn? IconTurn=null, SnapshotIconTurn? SecondaryIconTurn=null,bool Fade=false,EditorToolGroup? Card=null,string? ParentKey=null,NavigationSidebar? Navigation=null,DockPaneSwap? DockSwap=null);
+internal sealed record DockPaneSwap(Rectangle RailBefore,Rectangle RailAfter,Rectangle BodyBefore,Rectangle BodyAfter);
 internal sealed record SnapshotIconTurn(RoundedButton Button,Rectangle Bounds,double From,double To);
 
 internal static class MotionTokens

@@ -102,17 +102,30 @@ internal sealed partial class PreviewEditor
         }
         LayoutPane();
     }
+    internal (Rectangle Rail, Rectangle Body) PanePartBounds(bool right)
+    {
+        var scale = DeviceDpi / 96d;
+        int Px(double value) => (int)Math.Round(value * scale);
+        var open = Math.Max(OpenWidth, 1);
+        var rail = Math.Min(ClientSize.Width, Px(EditorToolRail.WidthFor((int)Math.Round(open / scale))));
+        var railRect = new Rectangle(right ? ClientSize.Width - rail + 1 : 1, 1, Math.Max(1, rail - 3), Math.Max(1, ClientSize.Height - 3));
+        var left = right ? Px(14) : rail + Px(14);
+        var rightPad = right ? rail + Px(4) : Px(4);
+        var bodyRect = new Rectangle(left, Px(2), Math.Max(1, open - left - rightPad), Math.Max(1, ClientSize.Height - Px(10)));
+        return (railRect, bodyRect);
+    }
+
     // The rail keeps the outer edge, so it does not move when the pane opens.
     private void LayoutPane()
     {
         var scale=DeviceDpi/96d;int Px(double value)=>(int)Math.Round(value*scale);
         // The settings always keep their open size, so showing them lays nothing out again.
         var open=Math.Max(OpenWidth,1);var rail=Math.Min(ClientSize.Width,Px(EditorToolRail.WidthFor((int)Math.Round(open/scale))));
-        _rail.SetBounds(_paneRight?ClientSize.Width-rail+1:1,1,Math.Max(1,rail-3),Math.Max(1,ClientSize.Height-3));
+        var parts = PanePartBounds(_paneRight);
+        _rail.SetBounds(parts.Rail.X, parts.Rail.Y, parts.Rail.Width, parts.Rail.Height);
         LayoutHeader(open-rail,Px);
         // The tool column already reserves a scroll gutter on its right.
-        var left=_paneRight?Px(14):rail+Px(14);var right=_paneRight?rail+Px(2):Px(4);
-        _inspectorLayout.SetBounds(left,Px(2),Math.Max(1,open-left-right),Math.Max(1,ClientSize.Height-Px(10)));
+        _inspectorLayout.SetBounds(parts.Body.X, parts.Body.Y, parts.Body.Width, parts.Body.Height);
     }
     // Reset keeps its word while there is room for it beside the tool's name.
     private void LayoutHeader(int width,Func<double,int> px)

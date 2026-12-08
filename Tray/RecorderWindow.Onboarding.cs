@@ -94,8 +94,8 @@ internal sealed partial class RecorderWindow
                 ToolStop(EditorTool.Audio, "Audio tools", "Adjust the overall volume and balance or mute individual tracks when the clip has them."),
                 ToolStop(EditorTool.Captions, "Caption tools", "Add text to the clip, then set when it should appear and disappear."),
                 Stop(_saveEditedHeader, "Save edited clip", "Save your edits as a new clip you can find in Clips."),
-                Stop(_compressHeader, "Compress Clip", "Choose a target file size, resolution and frame rate to make a smaller copy of your clip."),
-                Stop(_quickShare, "Share to Discord", "Quickly compress for Discord, then drag the finished file into your Discord chat."));
+                Stop(_quickShare, "Share Original", "Open the original or edited clip ready to drag and drop anywhere."),
+                Stop(_compressHeader, "Compress Clip", "Choose a target file size, resolution and frame rate to make a smaller copy of your clip."));
         });
     }
 

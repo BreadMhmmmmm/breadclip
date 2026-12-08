@@ -16,6 +16,7 @@ internal sealed class CompressionDialog : Form
     private string _source;
     private readonly long _sourceBytes;
     private readonly bool _automatic;
+    private readonly bool _shareOriginal;
     private bool _temporarySource;
     // Edits are rendered when the copy is made, inside the sheet, with their own progress.
     private readonly ShareEdits? _edits;
@@ -47,24 +48,25 @@ internal sealed class CompressionDialog : Form
     internal VideoExportResult? Result => _result;
     internal CompressionPreview Preview => _preview;
     internal bool Busy => !_operation.IsCompleted;
-    private bool Native => !_automatic && _destination.SelectedIndex == 2;
+    private bool Native => _shareOriginal || (!_automatic && _destination.SelectedIndex == 2);
     private long MaximumBytes => Native?long.MaxValue: _destination.SelectedIndex == 0 ? ShareUploadLimit.DiscordFreeBytes : (_automatic || _destination.SelectedIndex == 1) ? 100_000_000 : checked((long)_limit.Value * 1_000_000);
     private CompressionQuality SelectedQuality => (CompressionQuality)_quality.SelectedIndex;
     internal SharingPreset Options => new SharingPreset("Current",_quality.SelectedIndex,_destination.SelectedIndex==1?100:_limit.Value,_destination.SelectedIndex==0,Native:Native,FrameRate:SelectedFrameRate);
 
     // A picture of the sheet opens first, so it must match the sheet that replaces it.
     internal void Settle() => _sizeEstimate.Settle();
-    internal CompressionDialog(TrayApplicationContext context, SavedClip clip,SharingPreset? initialOptions=null, bool automatic = false, bool temporarySource = false, ShareEdits? edits = null)
+    internal CompressionDialog(TrayApplicationContext context, SavedClip clip,SharingPreset? initialOptions=null, bool automatic = false, bool temporarySource = false, ShareEdits? edits = null, bool shareOriginal = false)
     {
         _edits = edits;
         _automatic = automatic;
+        _shareOriginal = shareOriginal;
         _temporarySource = temporarySource;
         _context = context; _source = clip.Path; _sourceBytes = edits is null ? clip.Bytes : (long)(clip.Bytes * edits.Share); Icon = _brandIcon;
-        Text = automatic ? "Share to Discord" : "Compress clip"; FormBorderStyle = FormBorderStyle.None; ClientSize = new Size(600, 664); MinimumSize = new Size(460, 480);
+        Text = shareOriginal ? "Share original" : automatic ? "Share to Discord" : "Compress clip"; FormBorderStyle = FormBorderStyle.None; ClientSize = shareOriginal ? new Size(560, 480) : new Size(600, 664); MinimumSize = shareOriginal ? new Size(440, 380) : new Size(460, 480);
         StartPosition = FormStartPosition.CenterParent; ShowInTaskbar = false;
         MinimizeBox = MaximizeBox = false; AutoScaleMode = AutoScaleMode.Dpi;
         var layout = _layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 8 };
-        var heights=new[]{46,146,50,0,20,44,0,52};
+        var heights = shareOriginal ? new[] { 46, 0, 0, 0, 20, 44, 0, 52 } : new[] { 46, 146, 50, 0, 20, 44, 0, 52 };
         for(var row=0;row<heights.Length;row++)
             layout.RowStyles.Add(new RowStyle(row==3?SizeType.Percent:SizeType.Absolute,row==3?100:heights[row]));
         layout.Controls.Add(new GlassLabel{Text=Text,Font=new Font(UiFonts.Family,18,FontStyle.Bold),Dock=DockStyle.Fill,Margin=Padding.Empty},0,0);
@@ -78,6 +80,16 @@ internal sealed class CompressionDialog : Form
                 ? (graphics, bounds, color) => DiscordBrand.Draw(graphics, bounds, color)
                 : DiscordBrand.DrawNitroBadge;
         }
+        else
+        {
+            _destination.TrailingIcon = index => index switch
+            {
+                0 => (graphics, bounds, color) => DiscordBrand.Draw(graphics, bounds, color),
+                1 => DiscordBrand.DrawNitroBadge,
+                2 => AppIcons.DrawOriginalIcon,
+                _ => AppIcons.DrawCustomIcon
+            };
+        }
         _destination.SetOptions(automatic ? ["20 MB · Discord Free", "100 MB · Boosted server"] : ["20 MB", "100 MB", "Original", "Custom"]);
         _quality.SetOptions(["480p", "720p", "1080p", "1440p", "2160p"]);
         _destination.SelectedIndex = automatic ? 0 : 2; _quality.SelectedIndex = 4;
@@ -85,7 +97,7 @@ internal sealed class CompressionDialog : Form
         var customLimit = new GlassPanel { Dock = DockStyle.Right, Width = 132, Visible = false, Margin = Padding.Empty };
         _limit.Dock = DockStyle.Fill; _limit.Visible = false; customLimit.Controls.Add(_limit);
         customLimit.Controls.Add(new GlassLabel { Text = "MB", Dock = DockStyle.Right, Width = 32, TextAlign = ContentAlignment.MiddleRight });
-        var settings = new GlassLayout { Dock = DockStyle.Fill, RowCount = 4, ColumnCount = 2, Margin = Padding.Empty };
+        var settings = new GlassLayout { Dock = DockStyle.Fill, RowCount = 4, ColumnCount = 2, Margin = Padding.Empty, Visible = !shareOriginal };
         settings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60)); settings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
         foreach (var height in new[] { 26, 46, 26, 42 }) settings.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         _destination.Dock = _quality.Dock = _frameRate.Dock = DockStyle.Fill; _destination.Margin = new Padding(0, 0, 0, 6); _quality.Margin = new Padding(0, 0, 6, 0); _frameRate.Margin = new Padding(6, 0, 0, 0);
@@ -93,7 +105,7 @@ internal sealed class CompressionDialog : Form
         settings.Controls.Add(_destination, 0, 1); settings.SetColumnSpan(_destination, 2);
         settings.Controls.Add(new GlassLabel { Text = "Resolution", Dock = DockStyle.Fill, Margin = Padding.Empty }, 0, 2); settings.Controls.Add(new GlassLabel { Text = "Frame rate", Dock = DockStyle.Fill, Margin = new Padding(6, 0, 0, 0) }, 1, 2);
         settings.Controls.Add(_quality, 0, 3); settings.Controls.Add(_frameRate, 1, 3); layout.Controls.Add(settings, 0, 1);
-        var estimate=new GlassPanel{Dock=DockStyle.Fill,Margin=new Padding(0,6,0,4)};
+        var estimate = new GlassPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 6, 0, 4), Visible = !shareOriginal };
         estimate.Controls.Add(_hint);estimate.Controls.Add(_sizeEstimate);
         layout.Controls.Add(estimate, 0, 2);
         layout.Controls.Add(_preview, 0, 3); layout.Controls.Add(_progress, 0, 4); layout.Controls.Add(_status, 0, 5);
@@ -142,13 +154,30 @@ internal sealed class CompressionDialog : Form
         };
         Resize += (_, _) => _preview.RefreshAnimationState();
         VisibleChanged += (_, _) => _preview.RefreshAnimationState();
-        Shown += (_, _) => WindowDpiLayout.Fit(this, Screen.FromControl(this).WorkingArea, new Size(460, 480));
+        Shown += (_, _) => WindowDpiLayout.Fit(this, Screen.FromControl(this).WorkingArea, MinimumSize);
         if(initialOptions is{} options)
         {
             options.Validate();
             _quality.SelectedIndex=options.Quality;if (!automatic) _limit.Value=options.LimitMb;_destination.SelectedIndex=automatic ? 0 : options.Native?2:options.Discord?0:options.LimitMb==100?1:3;
         }
-        SettingsChanged(); InvalidateResult(); UpdateHint();
+        if (shareOriginal && _edits is null)
+        {
+            _result = new VideoExportResult(_source, _sourceBytes, Reencoded: false, Encoder: "Original");
+            _resultMaximum = long.MaxValue;
+            _preview.ShowResult(_sourceBytes, "Original quality");
+            _start.Text = "Copy file";
+            _start.WithIcon("\uE8C8");
+            _start.Emphasized = true;
+            _start.Enabled = true;
+            _status.Text = $"Ready · {_sourceBytes / 1_000_000d:F2} MB · original quality. Drag the preview or copy the file.";
+            _layout.RowStyles[4].Height = 0;
+            _progress.Visible = false;
+            AcceptButton = _start;
+        }
+        else
+        {
+            SettingsChanged(); InvalidateResult(); UpdateHint();
+        }
         _optionsReady=PrepareOptionsAsync(initialOptions?.FrameRate??240);
     }
 
@@ -206,12 +235,27 @@ internal sealed class CompressionDialog : Form
             _frameRate.SetOptions(choices);
             _frameRate.SelectedItem=choices.Cast<int>().Where(rate=>rate<=preferredRate).DefaultIfEmpty(sourceRate).Max();
             if (UsesUploadPreset || Native) SelectSourceMaximum();
+            if (_shareOriginal)
+            {
+                _start.Enabled = true;
+                if (_edits is null)
+                {
+                    _preview.SetDetails(_sourceBytes, $"{metadata.Width} × {metadata.Height} · {metadata.FrameRate:0.##} FPS");
+                    await LoadThumbnailAsync(_source, CancellationToken.None);
+                }
+                else
+                {
+                    _ = StartCompressionAsync();
+                }
+                return true;
+            }
             _start.Enabled=true;UpdateHint();return true;
         }
         catch(Exception error){if(!IsDisposed){_context.ReportUiError("share_metadata_failed",error);_status.Text="Could not read this clip.";}return false;}
     }
     private void InvalidateResult()
     {
+        if (_shareOriginal && _edits is null) return;
         _result = null; _start.Emphasized = true;
         _start.Text = StartText;_start.WithIcon(AppIcons.ShareBox); _close.Text = "Done"; _preview.Reset(); _progress.Value = 0;
         _layout.RowStyles[4].Height=18*DeviceDpi/96f;_progress.Visible=true;
@@ -323,7 +367,7 @@ internal sealed class CompressionDialog : Form
     }
     private void CopyResult()
     {
-        try { Clipboard.SetDataObject(CreateFileDropData(), copy: true); _status.Text = "File copied. Paste in Discord with Ctrl+V, then choose when to send."; }
+        try { Clipboard.SetDataObject(CreateFileDropData(), copy: true); _status.Text = _shareOriginal ? "File copied. Paste anywhere with Ctrl+V." : "File copied. Paste in Discord with Ctrl+V, then choose when to send."; }
         catch (Exception error) { TransferError(error); }
     }
     private void TransferError(Exception error)

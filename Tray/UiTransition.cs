@@ -890,6 +890,50 @@ internal sealed class UiTransition : Control
                 }
                 if (item.TranslateSnapshot)
                 {
+                    if (item.DockSwap is { } swap)
+                    {
+                        using (var fill = new SolidBrush(WindowTheme.Surface)) graphics.FillRectangle(fill, destination);
+                        WindowTheme.DrawPanel(graphics, new Rectangle(destination.X, destination.Y, Math.Max(1, destination.Width - 1), Math.Max(1, destination.Height - 1)));
+                        var bodyDestX = (int)Math.Round(swap.BodyBefore.X + (swap.BodyAfter.X - swap.BodyBefore.X) * Eased);
+                        var bodySlice = new Rectangle(swap.BodyBefore.X, item.Before.Y + 2, swap.BodyBefore.Width, Math.Max(1, item.Before.Height - 4));
+                        Draw(_before!, bodySlice, new(bodyDestX, destination.Y + 2));
+                        var buttonShiftX = bodyDestX - swap.BodyBefore.X;
+                        var buttonShiftY = destination.Y - item.Before.Y;
+                        foreach (var turn in new[] { item.IconTurn, item.SecondaryIconTurn }.OfType<SnapshotIconTurn>())
+                        {
+                            var target = turn.Bounds;
+                            target.Offset(buttonShiftX, buttonShiftY);
+                            var iconState = graphics.Save();
+                            graphics.SetClip(target, CombineMode.Intersect);
+                            graphics.TranslateTransform(target.X, target.Y);
+                            turn.Button.PaintRotatingIcon(graphics, turn.From + (turn.To - turn.From) * Eased);
+                            graphics.Restore(iconState);
+                        }
+                        var scale = DeviceDpi / 96d;
+                        var oldRelX = swap.RailBefore.X - item.Before.X;
+                        var newRelX = swap.RailAfter.X - item.After.X;
+                        var dir = Math.Sign(newRelX - oldRelX);
+                        var railSlice = new Rectangle(swap.RailBefore.X, swap.RailBefore.Y + 2, swap.RailBefore.Width, Math.Max(1, swap.RailBefore.Height - 4));
+                        var outT = Math.Clamp(1 - Eased / .45, 0, 1);
+                        var outAlpha = (float)(outT * outT * (3 - 2 * outT));
+                        if (outAlpha > .01f)
+                        {
+                            var slideOut = (int)Math.Round((1 - outT) * 14 * scale * dir);
+                            Draw(_before!, railSlice, new(destination.X + oldRelX + slideOut, destination.Y + (swap.RailBefore.Y - item.Before.Y) + 2), outAlpha);
+                        }
+                        var inT = Math.Clamp((Eased - .35) / .65, 0, 1);
+                        var inAlpha = (float)(inT * inT * (3 - 2 * inT));
+                        if (inAlpha > .01f)
+                        {
+                            var slideIn = (int)Math.Round(-(1 - inT) * 14 * scale * dir);
+                            Draw(_before!, railSlice, new(destination.X + newRelX + slideIn, destination.Y + (swap.RailAfter.Y - item.After.Y) + 2), inAlpha);
+                        }
+                        using var outer = WindowTheme.Round(new RectangleF(destination.X + .5f, destination.Y + .5f, Math.Max(1, destination.Width - 1.5f), Math.Max(1, destination.Height - 1.5f)), item.Radius);
+                        using var pen = new Pen(WindowTheme.Border, 1);
+                        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                        graphics.DrawPath(pen, outer);
+                        graphics.Restore(state); continue;
+                    }
                     // Docking moves intact live pixels; an accordion's temporary
                     // Surface fill/header reconstruction adds a false video frame.
                     Draw(_before!, item.Before, destination.Location);
