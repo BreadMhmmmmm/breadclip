@@ -12,7 +12,7 @@ namespace InstantReplay.Tray;
 
 internal enum ResizeMotionKind { Spring, Snap }
 
-internal enum RegionContentMode { TopLeft, Centered, AspectFit, Stretch }
+internal enum RegionContentMode { TopLeft, Centered, AspectFit, Stretch, Split, Tile, Timeline }
 
 internal readonly record struct ResizeRegion(
     string Key,

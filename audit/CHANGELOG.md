@@ -1,6 +1,9 @@
-# Audit changes (0.345.0-preview to 0.350.0-preview)
+# Audit changes (0.345.0-preview to 0.354.0-preview)
 
 Branch `audit/2026-12-comprehensive`, local only. IDs refer to `BUG_REGISTER.md`.
+
+**0.354**
+- Maximise, restore, snapping and pulling a snapped window free are one smooth movement (BC-064).
 
 **0.350**
 - New Text tool: four styles, six colours, size, times and a fade. Words are placed and sized on the video.

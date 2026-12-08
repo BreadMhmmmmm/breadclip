@@ -53,12 +53,12 @@ internal sealed class TransitionSurface : IDisposable
     // of asking every child HWND to repaint synchronously. Occlusion/offscreen
     // cases use the normal native control snapshot, never another app's pixels.
     [DllImport("user32.dll")] private static extern bool GetWindowDisplayAffinity(nint window,out uint affinity);
-    internal static TransitionSurface? CaptureVisible(Control control, nint ownedCover = default)
+    internal static TransitionSurface? CaptureVisible(Control control, nint ownedCover = default) => CaptureVisible(control, control.RectangleToScreen(control.ClientRectangle), ownedCover);
+    internal static TransitionSurface? CaptureVisible(Control control, Rectangle bounds, nint ownedCover = default)
     {
         if (!control.Visible || !control.IsHandleCreated || control.ClientSize.Width<1 || control.ClientSize.Height<1 ||
             (long)control.Width*control.Height>16_777_216) return null;
         if (control.FindForm() is not { Visible:true, WindowState:not FormWindowState.Minimized } owner) return null;
-        var bounds=control.RectangleToScreen(control.ClientRectangle);
         if (!SystemInformation.VirtualScreen.Contains(bounds)) return null;
         for(var above=GetWindow(owner.Handle,3);above!=0;above=GetWindow(above,3))
         {

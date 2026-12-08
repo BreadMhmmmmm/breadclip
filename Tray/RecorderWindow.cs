@@ -2288,7 +2288,7 @@ internal sealed partial class RecorderWindow : Form
     // must not push the window past its edge. The position stays the user's.
     private void UpdateMinimumForScreen()
     {
-        if (!IsHandleCreated || _isDragResizing || WindowState == FormWindowState.Minimized) return;
+        if (!IsHandleCreated || _inMoveLoop || WindowState == FormWindowState.Minimized) return;
         var area = Screen.FromControl(this).WorkingArea.Size;
         var minimum = WindowDpiLayout.MinimumForArea(MinimumWindowSize, DeviceDpi, area);
         if (MinimumSize != minimum) MinimumSize = minimum;
@@ -2300,7 +2300,7 @@ internal sealed partial class RecorderWindow : Form
     {
         base.OnLocationChanged(args);
         // Wait for the move to finish; WinForms adjusts sizes set during it.
-        if (!IsHandleCreated || _isDragResizing || _minimumUpdateQueued) return;
+        if (!IsHandleCreated || _inMoveLoop || _morphing || _minimumUpdateQueued) return;
         _minimumUpdateQueued = true;
         BeginInvoke(() => { _minimumUpdateQueued = false; if (!IsDisposed) UpdateMinimumForScreen(); });
     }
@@ -2316,7 +2316,6 @@ internal sealed partial class RecorderWindow : Form
             FitDisplayWorkArea();
             LayoutShell();
             _settledClientSize = ClientSize;
-            _settledRegions = CaptureResizeRegions();
         });
 	}
 
@@ -2324,6 +2323,7 @@ internal sealed partial class RecorderWindow : Form
 	protected override void OnVisibleChanged(EventArgs args)
 	{
 		var trimGen = ++_trayTrimGeneration;
+		if (!Visible && _morphing) EndMorph();
 		if (!Visible && !_preview.IsDisposed)
 		{
 			_resizeAnimator.Cancel();
@@ -2374,30 +2374,12 @@ internal sealed partial class RecorderWindow : Form
 		if (WindowState == FormWindowState.Minimized && !_preview.IsDisposed)
 		{
 			_resizeAnimator.Cancel();
-			_pendingSnapBeforeSurface?.Dispose();
-			_pendingSnapBeforeSurface = null;
-			_pendingSnapBeforeRegions = null;
+			if (_morphing) EndMorph();
 			_hoverPreview?.Stop();
 			ExitVideoFullscreen();
 			CancelAnalysis();
 			_preview.Release();
 		}
-		var shouldSnap = !_inSystemResize && !_isDragResizing && IsHandleCreated && Visible &&
-			WindowState == FormWindowState.Normal && !_transition.CoversNativeVideo && _activePage is not null &&
-			!_settledClientSize.IsEmpty &&
-			(Math.Abs(ClientSize.Width - _settledClientSize.Width) >= 40 || Math.Abs(ClientSize.Height - _settledClientSize.Height) >= 40);
-
-		var snapBeforeRegions = _pendingSnapBeforeRegions;
-		var snapBeforeSurface = _pendingSnapBeforeSurface;
-		_pendingSnapBeforeRegions = null;
-		_pendingSnapBeforeSurface = null;
-
-		if (shouldSnap && UiMotion.Enabled && snapBeforeRegions is null)
-		{
-			snapBeforeRegions = _resizeAnimator.Running ? _resizeAnimator.CurrentRegions() : (_settledRegions ?? CaptureResizeRegions());
-			if (_resizeAnimator.Running) snapBeforeSurface = CaptureBeforeSnapshot(_resizeAnimator);
-		}
-
 		base.OnResize(args);
 		if (WindowState != FormWindowState.Minimized) SyncCaptureBarHeight();
 		UpdateMetricsTimer();
@@ -2419,36 +2401,8 @@ internal sealed partial class RecorderWindow : Form
 			}
 			_dragPrevRegions = currentDragRegions;
 		}
-		else if (shouldSnap && snapBeforeRegions is not null && UiMotion.Enabled)
-		{
-			LayoutShell(defer: false);
-			_shell?.PerformLayout();
-			_root?.PerformLayout();
-			SyncCaptureBarHeight();
-			_preview.RefreshRegion();
-			var afterRegions = CaptureResizeRegions();
-			var started = false;
-			if (HasMeaningfulResize(snapBeforeRegions, afterRegions))
-			{
-				var snapshot = CaptureLiveAfterSnapshot();
-				if (snapshot is not null && _resizeAnimator.Start(ResizeMotionKind.Snap, snapBeforeRegions, afterRegions, snapBeforeSurface, snapshot))
-				{
-					_resizeAnimator.ShowNow();
-					started = true;
-				}
-			}
-			if (!started) snapBeforeSurface?.Dispose();
-		}
-		else
-		{
-			snapBeforeSurface?.Dispose();
-		}
-
-		if (!_inSystemResize && !_isDragResizing && WindowState != FormWindowState.Minimized && IsHandleCreated && Visible)
-		{
+		if (!_isDragResizing && !_morphing && WindowState != FormWindowState.Minimized && IsHandleCreated && Visible)
 			_settledClientSize = ClientSize;
-			_settledRegions = CaptureResizeRegions();
-		}
 	}
 
 
@@ -2483,80 +2437,16 @@ internal sealed partial class RecorderWindow : Form
 			message.Result = _brandIcon.Handle;
 			return;
 		}
-		if (message.Msg == WmWindowPosChanging && !_capturingBeforeSnapshot && !_inSystemResize && !_isDragResizing &&
-			IsHandleCreated && Visible && WindowState == FormWindowState.Normal && !_transition.CoversNativeVideo &&
-			_activePage is not null && UiMotion.Enabled && message.LParam != 0)
+		if (message.Msg == WmSysCommand) _titleMove = ((int)message.WParam & 0xFFF0) == 0xF010; // SC_MOVE
+		if (message.Msg == WmWindowPosChanging && IsHandleCreated && message.LParam != 0)
 		{
-			var wp = Marshal.PtrToStructure<WindowPos>(message.LParam);
-			if ((wp.flags & 0x0001) == 0 && (Math.Abs(wp.cx - Width) >= 40 || Math.Abs(wp.cy - Height) >= 40) &&
-				_pendingSnapBeforeSurface is null)
-			{
-				_pendingSnapBeforeRegions = _resizeAnimator.Running ? _resizeAnimator.CurrentRegions() : (_settledRegions ?? CaptureResizeRegions());
-				_pendingSnapBeforeSurface = CaptureBeforeSnapshot(_resizeAnimator.Running ? _resizeAnimator : this);
-			}
-		}
-		var sysCmd = message.Msg == WmSysCommand ? (int)message.WParam & 0xFFF0 : 0;
-		if (IsHandleCreated && Visible && (sysCmd is ScMaximize or ScRestore || message.Msg == WmNcLButtonDblClk))
-		{
-			_pendingSnapBeforeSurface?.Dispose();
-			_pendingSnapBeforeSurface = null;
-			_pendingSnapBeforeRegions = null;
-			var beforeRegions = _resizeAnimator.Running ? _resizeAnimator.CurrentRegions() : (_settledRegions ?? CaptureResizeRegions());
-			var beforeSurface = UiMotion.Enabled && !_transition.CoversNativeVideo
-				? CaptureBeforeSnapshot(_resizeAnimator.Running ? _resizeAnimator : this)
-				: null;
-			_inSystemResize = true;
-			SendMessage(Handle, WmSetRedraw, 0, 0);
-			SuspendLayout();
-			try
-			{
-				base.WndProc(ref message);
-			}
-			finally
-			{
-				_inSystemResize = false;
-				ResumeLayout(true);
-				if (IsHandleCreated)
-				{
-					LayoutShell(defer: false);
-					_shell?.PerformLayout();
-					_root?.PerformLayout();
-					if (WindowState != FormWindowState.Minimized) SyncCaptureBarHeight();
-					_preview.RefreshRegion();
-					SendMessage(Handle, WmSetRedraw, 1, 0);
-					var started = false;
-					if (UiMotion.Enabled && WindowState != FormWindowState.Minimized && !_transition.CoversNativeVideo)
-					{
-						var afterRegions = CaptureResizeRegions();
-						if (HasMeaningfulResize(beforeRegions, afterRegions))
-						{
-							var snapshot = CaptureLiveAfterSnapshot();
-							if (snapshot is not null && _resizeAnimator.Start(ResizeMotionKind.Spring, beforeRegions, afterRegions, beforeSurface, snapshot))
-							{
-								_resizeAnimator.ShowNow();
-								started = true;
-							}
-						}
-					}
-					if (!started)
-					{
-						beforeSurface?.Dispose();
-						RedrawWindow(Handle, 0, 0, RdwInvalidate | RdwErase | RdwAllChildren | RdwUpdateNow | RdwFrame);
-					}
-				}
-				else
-				{
-					beforeSurface?.Dispose();
-				}
-				if (WindowState != FormWindowState.Minimized)
-				{
-					_settledClientSize = ClientSize;
-					_settledRegions = CaptureResizeRegions();
-				}
-			}
+			base.WndProc(ref message);
+			var going = Marshal.PtrToStructure<WindowPos>(message.LParam);
+			if (WillJump(going)) BeginMorph(going);
 			return;
 		}
 		base.WndProc(ref message);
+		if (message.Msg == 0x47 && _morphing && !_morphHeld && IsHandleCreated) _morph?.Settle(Seen(Bounds)); // WM_WINDOWPOSCHANGED
 	}
 
 
@@ -2597,9 +2487,8 @@ internal sealed partial class RecorderWindow : Form
 			_metricsTimer.Dispose();
 
 			_transition.Cancel("Dispose");
-			_pendingSnapBeforeSurface?.Dispose();
-			_pendingSnapBeforeSurface = null;
 			_resizeAnimator.Cancel();
+			_morph?.Dispose();
 		}
 		base.Dispose(disposing);
 		if (disposing)

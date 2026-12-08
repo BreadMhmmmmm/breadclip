@@ -19,6 +19,15 @@ Final code: `0ddc442`, version 0.349.0-preview. Tests used private profiles, sam
   - Note: synchronous `Drag` microbenchmark (`Application.DoEvents(); window.Update()` in `WindowResizeChecks`) measures ~50–98 ms on GDI pages and ~333 ms on Edit Clip (`ElementHost` WPF `MediaElement` + `SmoothPanel` `WS_EX_COMPOSITED` sync repaint).
 - Package: 508 files verified (`artifacts/portable-20261208-v0.352.0-preview/BreadClip-win-x64.zip`). Screen-filmed checks (`track-motion`, `menu-motion`) were blocked from the isolated terminal desktop (`exebox`).
 
+## 0.354
+
+- Suite 100/100. `window-drag` (new), `window-resize`, `dock-layout` and `monitor-move` pass.
+- `window-drag` uses real mouse input. With `RESIZE_FILM` set to ffmpeg it films the real screen at 120 fps. Frames were inspected on Home, Clips, Edit Clip, Settings and Customisation.
+- The motion drew a frame every 4.2 ms (median, 240 Hz); the longest gap was 17 ms. It starts about 40-125 ms after the size change, the time needed to picture the window.
+- `pane-motion` (10-open-1280) and `resize-polish` fail in the same way on 0.353.
+- Dragging a window edge is not changed and is slow: about 85-130 ms a step, 320 ms in the editor, on 0.353 and 0.354 alike.
+- Not tested: 125-200% scaling, the packaged build by hand, a game running.
+
 ## 0.350
 
 - Suite 100/100. `text-blur`, `track-motion`, `editor-gestures`, `share-sheet`, `sidebar`, `editor-rail` and the three audio checks pass.

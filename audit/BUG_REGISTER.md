@@ -70,6 +70,7 @@ Severity: P0 data loss/crash, P1 major, P2 moderate, P3 minor, P4 polish.
 | BC-061 | P2 | Lines and colours flashed when a track appeared or left (reported by the user) | One smooth movement | See commit `7c2c75a` | Track transition | `track-motion` passed on its last run; the run before reported three jumps while other programs were busy |
 | BC-062 | P1 | Edited and compressed clips had one mixed audio track (reported by the user) | Every source kept | Compression wrote only the mix | `Mp4Transcoder` | `audio-tracks-smoke`, `shared-audio-check`, `sound-effects-checks` |
 | BC-063 | P1 | Browsers and Discord could play game sound only, or silence, from a clip with several tracks | They play the full mix | They play only the first audio track, and the mix was last | `Mp4Remuxer`, `Mp4Transcoder.Native` | Tones measured in Chromium. Not tried in Discord itself |
+| BC-064 | P2 | Dragging the window to the top edge or back down showed two layouts at once, half-painted controls, then a second animation (reported by the user on 0.353) | One smooth movement | Windows changes the size inside its own move loop, where the 0.353 animation did not run until after 100-150 ms of visible layout | `WindowMorph`, `RecorderWindow.Morph` | `window-drag` drags the real title bar and films the screen |
 
 ## Open
 

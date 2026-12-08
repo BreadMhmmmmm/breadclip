@@ -72,11 +72,8 @@ internal sealed partial class RecorderWindow
     private readonly WindowResizeAnimator _resizeAnimator = new();
     internal WindowResizeAnimator ResizeAnimator => _resizeAnimator;
     private Size _settledClientSize;
-    private ResizeRegion[]? _settledRegions;
-    private ResizeRegion[]? _pendingSnapBeforeRegions;
-    private TransitionSurface? _pendingSnapBeforeSurface;
     private ResizeRegion[]? _dragPrevRegions;
-    private bool _inSystemResize, _capturingBeforeSnapshot;
+    private bool _capturingBeforeSnapshot;
 
     private readonly GlassPanel _mainSurface = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
 
@@ -124,7 +121,11 @@ internal sealed partial class RecorderWindow
         void Add(string key, Control? control, float radius, Color surface, RegionContentMode mode = RegionContentMode.TopLeft, int zOrder = 1, bool drawBorder = false, Rectangle? mediaSubRect = null, bool sampleInterior = false)
         {
             if (control is null || control.IsDisposed || !control.Visible || !control.IsHandleCreated || control.Width < 2 || control.Height < 2) return;
-            list.Add(new ResizeRegion(key, RectangleToClient(control.RectangleToScreen(control.ClientRectangle)), radius, surface, mode, zOrder, drawBorder, mediaSubRect, sampleInterior));
+            // Only what can be seen of it: the rest may be scrolled out of view.
+            var shown = RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
+            for (var around = control.Parent; around is not null && around != this; around = around.Parent) shown.Intersect(RectangleToClient(around.RectangleToScreen(around.ClientRectangle)));
+            if (shown.Width < 2 || shown.Height < 2) return;
+            list.Add(new ResizeRegion(key, shown, radius, surface, mode, zOrder, drawBorder, mediaSubRect, sampleInterior));
         }
         void AddBounds(string key, Control owner, Rectangle localRect, float radius, Color surface, RegionContentMode mode, int zOrder)
         {
@@ -228,19 +229,6 @@ internal sealed partial class RecorderWindow
         return false;
     }
 
-    private TransitionSurface? CaptureBeforeSnapshot(Control source)
-    {
-        _capturingBeforeSnapshot = true;
-        try
-        {
-            return TransitionSurface.CaptureVisible(source) ?? UiTransition.Snapshot(source, includeVideo: true) ?? UiTransition.NativeSnapshot(source);
-        }
-        finally
-        {
-            _capturingBeforeSnapshot = false;
-        }
-    }
-
     private TransitionSurface? CaptureLiveAfterSnapshot()
     {
         var wasVisible = _resizeAnimator.Visible;
@@ -256,19 +244,6 @@ internal sealed partial class RecorderWindow
         }
     }
 
-    private static bool HasMeaningfulResize(IReadOnlyList<ResizeRegion> before, IReadOnlyList<ResizeRegion> after)
-    {
-        var map = new Dictionary<string, Rectangle>(before.Count, StringComparer.Ordinal);
-        foreach (var r in before) map[r.Key] = r.Bounds;
-        foreach (var r in after)
-        {
-            if (!map.TryGetValue(r.Key, out var b)) continue;
-            if (Math.Abs(b.X - r.Bounds.X) >= 12 || Math.Abs(b.Y - r.Bounds.Y) >= 12 ||
-                Math.Abs(b.Width - r.Bounds.Width) >= 12 || Math.Abs(b.Height - r.Bounds.Height) >= 12)
-                return true;
-        }
-        return false;
-    }
     internal bool DashboardVisible => _dashboard.Visible;
 
     internal bool VideoIsFullscreen => _fullscreenWindow is not null;
@@ -438,9 +413,9 @@ internal sealed partial class RecorderWindow
     protected override void OnResizeBegin(EventArgs e)
     {
         _resizeAnimator.Cancel();
-        _pendingSnapBeforeSurface?.Dispose();
-        _pendingSnapBeforeSurface = null;
-        _pendingSnapBeforeRegions = null;
+        _inMoveLoop = true;
+        // Carried by its title bar: any change of size is a jump, not a drag of the edge.
+        if (_titleMove) { _hoverPreview.Stop(); base.OnResizeBegin(e); return; }
         _isDragResizing = true;
         _dragPrevRegions = CaptureResizeRegions();
         _sizingSidebarCompact = _sidebar.Width < 100;
@@ -450,9 +425,16 @@ internal sealed partial class RecorderWindow
 
     protected override void OnResizeEnd(EventArgs e)
     {
+        _inMoveLoop = false;
+        UpdateMinimumForScreen();
+        if (!_isDragResizing)
+        {
+            if (_morphing) { _morphHeld = false; _morph?.Settle(Seen(Bounds)); }
+            base.OnResizeEnd(e);
+            return;
+        }
         _isDragResizing = false;
         _dragPrevRegions = null;
-        UpdateMinimumForScreen();
         var automatic = _shell is not null && _activePage != _editorPage && _sidebarCollapsed is null;
         var compact = automatic && _shell!.ClientSize.Width < LogicalToDeviceUnits(1180);
         if (automatic && _sizingSidebarCompact != compact)
@@ -465,8 +447,6 @@ internal sealed partial class RecorderWindow
         _preview.RefreshRegion();
         if (_activePage == _editorPage) _editor?.Timeline?.Invalidate();
         _settledClientSize = ClientSize;
-        if (!_resizeAnimator.Running)
-            _settledRegions = CaptureResizeRegions();
         base.OnResizeEnd(e);
     }
 
@@ -1077,7 +1057,6 @@ internal sealed partial class RecorderWindow
 
         UpdateMetricsTimer();
         _settledClientSize = ClientSize;
-        _settledRegions = CaptureResizeRegions();
 
         // Responsive layout may resize the snapshot's host during this commit.
         // Losing that visual cover must not cancel the user's clip-open request.
