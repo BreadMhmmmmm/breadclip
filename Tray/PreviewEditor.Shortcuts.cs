@@ -28,6 +28,7 @@ internal sealed partial class PreviewEditor
                 }
                 catch (Exception error) { _context.ReportUiError("copy_clip_failed",error); _status.Text = "Could not copy this clip. Try again."; }
                 return true;
+            case Keys.Space: if (_preview.IsPlaying) _preview.Pause(); else _preview.Play(); return true;
             case Keys.I: _start.Value = Math.Clamp((decimal)_preview.Position.TotalSeconds,0,_start.Maximum); return true;
             case Keys.O: _end.Value = Math.Clamp((decimal)_preview.Position.TotalSeconds,0,_end.Maximum); return true;
             case Keys.Control | Keys.Tab:

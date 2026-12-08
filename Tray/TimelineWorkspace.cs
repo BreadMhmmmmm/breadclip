@@ -66,6 +66,7 @@ internal sealed class TimelineWorkspace:GlassPanel
     private (EditorToolRail Rail,Control Tools)? _paneParts;
     private Rectangle PaneRow=>RectangleToScreen(new Rectangle(0,0,Width,Math.Max(1,_preview.Height)));
     internal PaneStage? Stage=>_stage;
+    internal Control DeckHost => _deck;
     internal void SetPaneParts(EditorToolRail rail,Control tools)=>_paneParts=(rail,tools);
     internal void PrepareStage()
     {
@@ -163,7 +164,7 @@ internal sealed class TimelineWorkspace:GlassPanel
     {
         Name="TimelineWorkspace";Dock=DockStyle.Fill;Margin=Padding.Empty;BackColor=WindowTheme.TimelineBackground;
         _preview=preview;_deck=deck;_timeline=timeline;preview.Dock=deck.Dock=DockStyle.None;
-        _pane=new(0,MovePane,PaneSettled,.9);
+        _pane=new(0,MovePane,PaneSettled,.5);
         _grip=new TimelineResizeGrip(this);_paneGrip=new PaneGrip(this);Controls.AddRange([preview,deck,_grip,_paneGrip,_trackTransition]);_grip.BringToFront();
     }
     protected override void OnPaintBackground(PaintEventArgs args)=>WindowTheme.ClearCanvas(args.Graphics,WindowTheme.TimelineBackground);
@@ -276,7 +277,7 @@ internal sealed class TimelineWorkspace:GlassPanel
         // Moving child HWNDs can copy their previous pixels into the new deck.
         // Repaint the whole split on this frame, including the vacated grip.
         if(IsHandleCreated&&!_trackTransition.CoversNativeVideo&&FindForm() is not RecorderWindow{EditorLayoutCovered:true}&&!(beforeGrip==_grip.Bounds&&beforeDeck==_deck.Bounds)&&(beforePreview!=_preview.Bounds||beforeGrip!=_grip.Bounds||beforeDeck!=_deck.Bounds))
-            RedrawWindow(Handle,0,0,0x0185); // Invalidate/erase/update every child HWND now.
+            RedrawWindow(Handle,0,0,FindForm() is RecorderWindow { IsDragResizing: true } ? 0x0081u : 0x0185u); // Invalidate/erase/update every child HWND now.
     }
     private void SetSplitBounds(Rectangle preview,Rectangle grip,Rectangle deck)
     {
@@ -352,7 +353,7 @@ internal sealed class TimelineWorkspace:GlassPanel
         {
             base.OnKeyDown(e);
             var open=e.KeyCode==(_owner._inspectorRight?Keys.Left:Keys.Right);var close=e.KeyCode==(_owner._inspectorRight?Keys.Right:Keys.Left);
-            if(e.KeyCode is Keys.Enter or Keys.Space||open&&!_owner._inspectorExpanded||close&&_owner._inspectorExpanded){e.Handled=true;_owner.PaneToggled?.Invoke();}
+            if(e.KeyCode==Keys.Enter||open&&!_owner._inspectorExpanded||close&&_owner._inspectorExpanded){e.Handled=true;_owner.PaneToggled?.Invoke();}
         }
         protected override void OnPaintBackground(PaintEventArgs e)=>WindowTheme.ClearCanvas(e.Graphics,WindowTheme.TimelineBackground);
         protected override void OnPaint(PaintEventArgs e)

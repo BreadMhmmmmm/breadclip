@@ -128,15 +128,21 @@ internal sealed class AudioDevicesCard : GlassPanel
     }
     internal void SetDensity(float density)
     {
-        if (Math.Abs(_density - density) < 0.001f && _fontFamily == UiFonts.StyleFamily) return;
+        if (Math.Abs(_density - density) < 0.004f && _fontFamily == UiFonts.StyleFamily) return;
         _density = density;
         _fontFamily = UiFonts.StyleFamily;
         _heading = DensityFont(12f, density, FontStyle.Bold, minPt: 8f);
         _meta = DensityFont(10f, density, FontStyle.Regular, minPt: 6.75f);
-        foreach(var control in new Control[]{_outputCaption,_output,_inputCaption,_input,_note,_includeCaption,_gainCaption,_gainValue})control.Font=_meta;
-        _apply.Font = DensityFont(9.5f, density, FontStyle.Bold, minPt: 6.75f);
-        _apply.CornerRadius = Math.Max(6, P(10));
-        _title.Font=_heading;PerformLayout();Invalidate();
+        SuspendLayout();
+        try
+        {
+            foreach (var control in new Control[] { _outputCaption, _output, _inputCaption, _input, _note, _includeCaption, _gainCaption, _gainValue }) control.Font = _meta;
+            _apply.Font = DensityFont(9.5f, density, FontStyle.Bold, minPt: 6.75f);
+            _apply.CornerRadius = Math.Max(6, P(10));
+            _title.Font = _heading;
+        }
+        finally { ResumeLayout(false); }
+        PerformLayout(); Invalidate();
     }
     internal AudioDevicesCard(Action<string, Exception> log)
     {

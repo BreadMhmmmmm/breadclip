@@ -161,6 +161,7 @@ internal sealed class SettingsBoard : GlassPanel
     private bool _arranging;
     private int _columns;
     internal int Columns => _columns;
+    internal IReadOnlyList<FormSection> Cards => _cards;
     internal SettingsBoard(FormSection[] cards, int[][] two, int[][] three)
     { Name = "SettingsBoard"; Margin = Padding.Empty; _cards = cards; _two = two; _three = three; Controls.AddRange(cards); }
     internal void ApplyUiScale() { foreach (var card in _cards) card.ApplyUiScale(); PerformLayout(); }

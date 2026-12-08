@@ -49,7 +49,8 @@ internal sealed partial class WaveformTimeline
     {
         if(_filmstrip.Length==0)return;
         var height=Math.Max(1,VideoHeight-6);var tileWidth=Math.Max(62,(int)Math.Round(height*16d/9));
-        EnsureFilmTiles(tileWidth,height);
+        var dragging = FindForm() is RecorderWindow { IsDragResizing: true };
+        if (!(dragging && _filmTiles.Length > 0)) EnsureFilmTiles(tileWidth,height);
         var state=graphics.Save();
         graphics.SetClip(new Rectangle(area.Left,RulerHeight+3,area.Width,height),System.Drawing.Drawing2D.CombineMode.Intersect);
         using var trackEdge = WindowTheme.Round(new RectangleF(area.Left, RulerHeight + 3, area.Width, height), 5);
@@ -59,7 +60,8 @@ internal sealed partial class WaveformTimeline
         for(var x=area.Left;x<area.Right;x+=tileWidth)
         {
             var seconds=TimeAt(x);var image=_filmTiles[Math.Clamp((int)(seconds/Math.Max(.001,_duration)*_filmTiles.Length),0,_filmTiles.Length-1)];
-            if(_filmOpacity>=1)graphics.DrawImageUnscaled(image,x,RulerHeight+3);
+            if(_filmOpacity>=1 && image.Width==tileWidth && image.Height==height)graphics.DrawImageUnscaled(image,x,RulerHeight+3);
+            else if(_filmOpacity>=1)graphics.DrawImage(image,new Rectangle(x,RulerHeight+3,tileWidth,height),0,0,image.Width,image.Height,GraphicsUnit.Pixel);
             else graphics.DrawImage(image,new Rectangle(x,RulerHeight+3-offset,tileWidth,height),0,0,image.Width,image.Height,GraphicsUnit.Pixel,attributes);
         }
         graphics.Restore(state);

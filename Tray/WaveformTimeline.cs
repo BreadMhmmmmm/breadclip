@@ -58,7 +58,7 @@ internal sealed partial class WaveformTimeline : Control
     private int? _stableRowExtra;
     private int _stableVideoRemainder;
     internal void FreezeRowHeights(){if(_stableRowExtra is not null)return;_stableRowExtra=ExtraHeight/VisibleRows;_stableVideoRemainder=ExtraHeight%VisibleRows;}
-    internal void ReleaseRowHeights(){_stableRowExtra=null;Invalidate();}
+    internal void ReleaseRowHeights(){_stableRowExtra=null;LayoutLevels();Invalidate();}
     private int ExtraPerRow=>_stableRowExtra??ExtraHeight/VisibleRows;
     private int VideoHeight=>MinimumVideoHeight+ExtraPerRow+(_stableRowExtra is null?ExtraHeight%VisibleRows:_stableVideoRemainder);
     private int MotionHeight=>MinimumMotionHeight+ExtraPerRow;

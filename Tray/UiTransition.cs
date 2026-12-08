@@ -86,6 +86,7 @@ internal sealed class UiTransition : Control
     {
         if (!target.IsHandleCreated || !target.Visible || target.Width < 1 || target.Height < 1 || (long)target.Width * target.Height > 16_777_216) return null;
         var surface = new TransitionSurface(target.Width,target.Height);
+        surface.Image.SetResolution(target.DeviceDpi, target.DeviceDpi);
         try
         {
             FinishText(target);
@@ -108,6 +109,7 @@ internal sealed class UiTransition : Control
     {
         if(!target.Visible||target.Width<1||target.Height<1||(long)target.Width*target.Height>16_777_216)return null;
         var surface=new TransitionSurface(target.Width,target.Height);
+        surface.Image.SetResolution(target.DeviceDpi, target.DeviceDpi);
         try
         {
             FinishText(target);

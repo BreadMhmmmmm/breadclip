@@ -9,7 +9,7 @@
     <ApplicationIcon>Assets\bread-clip.ico</ApplicationIcon>
     <AssemblyTitle>Bread Clip</AssemblyTitle>
     <Product>Bread Clip</Product>
-    <Version>0.350.0-preview</Version>
+    <Version>0.353.0-preview</Version>
     <Description>Lightweight local instant replay recorder</Description>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

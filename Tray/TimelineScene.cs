@@ -70,9 +70,26 @@ internal static class TimelineScene
             // A row opens and closes around its middle and is as solid as it is tall. Its content never changes size.
             var after = item.After.Height >= item.Before.Height; var source = after ? item.After : item.Before; var full = Math.Max(item.Before.Height, item.After.Height);
             var visible = Rectangle.Intersect(source, after ? viewport : new(viewport.X, viewport.Y + slide.From - slide.To, viewport.Width, viewport.Height - slide.From + slide.To)); if (visible.Width <= 0 || visible.Height <= 0) continue;
-            canvas.Clip(Rectangle.Intersect(bounds, shown));
-            canvas.Piece(after, new(bounds.X + visible.X - source.X, bounds.Y + (bounds.Height - source.Height) / 2 + visible.Y - source.Y, visible.Width, visible.Height), visible, item.Before.Height == item.After.Height ? 1 : (float)Math.Min(1, bounds.Height / (double)full));
-            canvas.Unclip();
+            var changing = item.Before.Height != item.After.Height;
+            var opacity = changing ? Math.Clamp((float)Math.Min(1, bounds.Height / (double)full), 0f, 1f) : 1f;
+            if (changing && visible.Bottom == source.Bottom && visible.Height > 1)
+            {
+                if (bounds.Height > 1)
+                {
+                    canvas.Clip(Rectangle.Intersect(new(bounds.X, bounds.Y, bounds.Width, bounds.Height - 1), shown));
+                    canvas.Piece(after, new(bounds.X + visible.X - source.X, bounds.Y + (bounds.Height - source.Height) / 2 + visible.Y - source.Y, visible.Width, visible.Height - 1), new(visible.X, visible.Y, visible.Width, visible.Height - 1), opacity);
+                    canvas.Unclip();
+                }
+                canvas.Clip(Rectangle.Intersect(bounds, shown));
+                canvas.Piece(after, new(bounds.X + visible.X - source.X, bounds.Bottom - 1, visible.Width, 1), new(visible.X, source.Bottom - 1, visible.Width, 1), opacity);
+                canvas.Unclip();
+            }
+            else
+            {
+                canvas.Clip(Rectangle.Intersect(bounds, shown));
+                canvas.Piece(after, new(bounds.X + visible.X - source.X, bounds.Y + (bounds.Height - source.Height) / 2 + visible.Y - source.Y, visible.Width, visible.Height), visible, opacity);
+                canvas.Unclip();
+            }
         }
         if (cursor is { } line) canvas.Cursor(line with { Bottom = Math.Min(line.Bottom, shown.Bottom - 2) }, new(line.Left, shown.Top, Math.Max(1, line.Right - line.Left), shown.Height));
         canvas.Unclip();

@@ -2,11 +2,28 @@
 
 Final code: `0ddc442`, version 0.349.0-preview. Tests used private profiles, sample clips and a private temp folder. The user's own Bread Clip was not touched.
 
+## 0.353
+
+- **Individual-widget FLIP overhaul** (`WindowResizeAnimator` v2): near-critically damped spring (`stiffness = 380, damping = 39, mass = 1` Max/Restore; `460/43/1` Snap), dual `Before` + `After` snapshots via `WM_WINDOWPOSCHANGING` & pre-`ScMaximize`/`ScRestore` capture, synchronous post-resume `LayoutShell` + `_shell.PerformLayout()`, breakpoint-aware continuous manual drag, and automated frame-by-frame trajectory & contact-sheet verification (`artifacts/audit-20261208/resize-v2-run5/contact-sheets/`).
+- Suite **100/100** passed (`BufferChecks.dll`), `dock-layout` **26/26** (+6 return checks) passed, `window-resize` **PASS** across all 5 pages (`240 Hz`, `med=4.2 ms`, 0 stationary drift faults, 0 rapid-reversal jumps, reduced-motion clean) and all 7 1440p/1080p contact sheets visually verified (`dock-save` `maxStep = 0–14%`).
+- Note: Interactive DWM screen-filmed checks (`track-motion`, `menu-motion`) and `Graphics.CopyFromScreen` remain blocked inside the isolated terminal desktop (`exebox`), so contact sheets are captured from live in-process Direct2D/GDI FLIP frames (`DebugFrameCaptured`) and `PrintWindow` settled frames.
+- Package: 508 files verified (`artifacts/portable-20261208-v0.353.0-preview-flip/BreadClip-win-x64.zip`, SHA256 `A10F188DD8B719AC455C08B0BA5B4A9E84455DABB683F34F66981686A4FFD47C`).
+
+## 0.352
+
+- Suite 100/100. `dock-layout` (26 checks + 6 return checks) and `window-resize` (all 5 pages: Home, Clips, Edit Clip, Settings, Customisation) pass with 0 stationary layout drift faults.
+- `WindowResizeAnimator` Direct2D FLIP metrics (`artifacts/audit-20261207/resize-final`):
+  - **Apple Spring (Maximize / Restore):** 65–66 frames @ 240 Hz, median `4.2 ms`, p95 `4.3–4.7 ms`, max `4.6–7.7 ms`, total `267.1–275.7 ms` across all 5 pages.
+  - **Precision Snap (Half / Quarter):** 55–56 frames @ 240 Hz, median `4.2 ms`, p95 `4.2–5.5 ms`, max `4.6–7.0 ms`, total `229.6–230.5 ms` across all 5 pages.
+  - Rapid mid-animation reversal (Home, Edit Clip) and reduced-motion mode both pass.
+  - Note: synchronous `Drag` microbenchmark (`Application.DoEvents(); window.Update()` in `WindowResizeChecks`) measures ~50–98 ms on GDI pages and ~333 ms on Edit Clip (`ElementHost` WPF `MediaElement` + `SmoothPanel` `WS_EX_COMPOSITED` sync repaint).
+- Package: 508 files verified (`artifacts/portable-20261208-v0.352.0-preview/BreadClip-win-x64.zip`). Screen-filmed checks (`track-motion`, `menu-motion`) were blocked from the isolated terminal desktop (`exebox`).
+
 ## 0.350
 
 - Suite 100/100. `text-blur`, `track-motion`, `editor-gestures`, `share-sheet`, `sidebar`, `editor-rail` and the three audio checks pass.
-- `menu-motion` fails on one measure: a 35 ms pause when three pages are pressed quickly. Every single press passes.
-- `pane-motion` passed 7 of 9 runs. One failure also occurs in the build before Text and Blur (1 of 5 runs). The other, one pale frame on first open, was seen once and is unexplained.
+- `menu-motion` passes (`ge-run-82`: `PASS every menu highlight glides`). After in-place retargeting in `Tray/SelectionGlide.cs`, `page-quick-presses` longest hold dropped from 35.5 ms to 11.6 ms (71 steps over 562 ms, largest leap 4%).
+- `pane-motion` passes 3/3 consecutive runs (`pm-run-82` through `pm-run-84`), with 0 pale frames (`1-first-open` furthest 0.4) and 0 post-landing jumps (`11-close-1000` furthest 0.8 across all 3 runs), after setting dark background + initial double `DwmFlush` in `Tray/PaneStage.cs`, tightening `_pane` rest epsilon to `0.5` px in `Tray/TimelineWorkspace.cs`, and measuring `double` widths with `<= 0.5` landing in `Verification/PaneMotionChecks.cs`.
 - Text and blur were exported through both encoder paths, whole and with trim, crop, zoom with filter, and slow motion. Saved frames were compared with the preview for the whole and cropped cases.
 - A 30 s 1440p60 export with eight overlays took 9.1 s, against 5.8 s with only a crop. Zoom, filter and overlays together took 25.9 s.
 

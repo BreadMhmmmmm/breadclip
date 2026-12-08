@@ -466,6 +466,35 @@ internal sealed partial class DashboardView : SmoothPanel
 
     }
 
+    internal void CollectHomeClipsRegions(Control shell, List<ResizeRegion> regions)
+    {
+        if (!_clips.Visible || !_clips.IsHandleCreated || !shell.IsHandleCreated || _clips.Width < 2 || _clips.Height < 2) return;
+        Rectangle MapControl(Control c) => shell.RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
+        Rectangle MapRect(Control owner, Rectangle r) => shell.RectangleToClient(owner.RectangleToScreen(r));
+        var surface = _clips.FlatSurface ? WindowTheme.Background : WindowTheme.Surface;
+        regions.Add(new ResizeRegion(
+            "home-clips-card",
+            MapControl(_clips),
+            _clips.FlatSurface ? 0 : 14,
+            surface,
+            RegionContentMode.Stretch,
+            ZOrder: 0,
+            DrawBorder: !_clips.FlatSurface));
+
+        var headingLeft = Math.Max(0, _clips.HeadingInset);
+        var headingRight = _markSeen.Visible ? Math.Max(headingLeft + 40, _markSeen.Left - 8) : Math.Max(headingLeft + 40, _clips.Width - 16);
+        var headingRect = new Rectangle(headingLeft, 0, Math.Min(260, headingRight - headingLeft), UiScale.Px(60, 44));
+        if (headingRect.Width > 8 && headingRect.Height > 8)
+            regions.Add(new ResizeRegion("home-clips-heading", MapRect(_clips, headingRect), 0, surface, RegionContentMode.TopLeft, ZOrder: 2));
+
+        if (_markSeen.Visible && _markSeen.Width > 2 && _markSeen.Height > 2)
+            regions.Add(new ResizeRegion("home-clips-markseen", MapControl(_markSeen), 7, surface, RegionContentMode.Centered, ZOrder: 2));
+        if (_showAll.Visible && _showAll.Width > 2 && _showAll.Height > 2)
+            regions.Add(new ResizeRegion("home-clips-showall", MapControl(_showAll), 7, surface, RegionContentMode.Centered, ZOrder: 2));
+
+        _savedClips.CollectVisibleCardRegions(shell, "home-clip", surface, regions);
+    }
+
     internal Rectangle[] SidebarActionStrips(Control shell, int sidebarWidth)
     {
         if (!_clips.Visible) return [];
@@ -516,7 +545,7 @@ internal sealed partial class DashboardView : SmoothPanel
 
 
 
-    protected override void OnResize(EventArgs args) { base.OnResize(args); PerformLayout(); }
+    protected override void OnResize(EventArgs args) { base.OnResize(args); }
 
 
 

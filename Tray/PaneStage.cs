@@ -20,7 +20,8 @@ internal sealed class PaneStage : Form
     private readonly Media.RectangleGeometry _paneShape = new() { RadiusX = WindowTheme.PanelRadius, RadiusY = WindowTheme.PanelRadius }, _contentShape = new();
     private readonly Media.TranslateTransform _drift = new();
     private readonly Media.VisualBrush _live = new() { ViewboxUnits = Media.BrushMappingMode.Absolute, Stretch = Media.Stretch.Fill };
-    private bool _right; private int _open, _closed, _gap; private double _aspect = 16 / 9d;
+    private readonly ElementHost _host;
+    private bool _right, _presented; private int _open, _closed, _gap; private double _aspect = 16 / 9d;
     internal bool Up { get; private set; }
     internal double Shown { get; private set; }
     // The handle keeps the look it has on the real pane.
@@ -31,11 +32,13 @@ internal sealed class PaneStage : Form
     internal PaneStage()
     {
         Name = "EditorPaneStage"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
+        BackColor = WindowTheme.TimelineBackground; _stage.Background = Paint(WindowTheme.TimelineBackground);
         Media.RenderOptions.SetBitmapScalingMode(_tools, Media.BitmapScalingMode.NearestNeighbor); Media.RenderOptions.SetBitmapScalingMode(_rail, Media.BitmapScalingMode.NearestNeighbor);
         _video.Fill = _live; _card.RadiusX = _card.RadiusY = _edge.RadiusX = _edge.RadiusY = WindowTheme.PanelRadius; _card.StrokeThickness = _edge.StrokeThickness = 1; _bar.RadiusX = _bar.RadiusY = 2;
         _tools.RenderTransform = _drift; _content.Children.Add(_tools); _content.Clip = _contentShape; _pane.Children.Add(_face); _pane.Children.Add(_content); _pane.Children.Add(_rail); _pane.Clip = _paneShape;
         foreach (var part in new Wpf.UIElement[] { _card, _video, _bar, _pane, _edge }) _stage.Children.Add(part);
-        Controls.Add(new ElementHost { Dock = DockStyle.Fill, Child = _stage, TabStop = false });
+        _host = new ElementHost { Dock = DockStyle.Fill, Child = _stage, TabStop = false, BackColor = WindowTheme.TimelineBackground };
+        Controls.Add(_host);
     }
     // Presses go to the real controls underneath, so a moving pane can still be used.
     protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x00080000 | 0x20 | 0x80; return p; } }
@@ -54,12 +57,12 @@ internal sealed class PaneStage : Form
     { WpfControls.Canvas.SetLeft(part, x); WpfControls.Canvas.SetTop(part, y); part.Width = Math.Max(0, width); part.Height = Math.Max(0, height); }
 
     // Built ahead of the first use, so the first opening is as quick as the rest.
-    internal void Prepare(Form owner, Rectangle bounds) { if (Visible || owner.WindowState == FormWindowState.Minimized) return; Bounds = bounds; Show(owner); Draw(); }
+    internal void Prepare(Form owner, Rectangle bounds) { if (Visible || owner.WindowState == FormWindowState.Minimized) return; BackColor = _host.BackColor = WindowTheme.TimelineBackground; _stage.Background = Paint(WindowTheme.TimelineBackground); Bounds = bounds; Show(owner); Draw(); }
 
     internal void Raise(Form owner, Rectangle bounds, ClipPreview? preview, Control tools, EditorToolRail rail, bool right, int open, int closed, int gap, double width)
     {
         _right = right; _open = open; _closed = closed; _gap = gap; var scale = 96d / DeviceDpi; _stage.LayoutTransform = scale == 1 ? null : new Media.ScaleTransform(scale, scale);
-        _stage.Background = Paint(WindowTheme.TimelineBackground); _card.Fill = Paint(WindowTheme.Surface); _card.Stroke = _edge.Stroke = Paint(WindowTheme.Border);
+        BackColor = _host.BackColor = WindowTheme.TimelineBackground; _stage.Background = Paint(WindowTheme.TimelineBackground); _card.Fill = Paint(WindowTheme.Surface); _card.Stroke = _edge.Stroke = Paint(WindowTheme.Border);
         // The empty pane, for the settings to fade in over.
         using (var face = new Bitmap(Math.Max(1, open), Math.Max(1, bounds.Height), System.Drawing.Imaging.PixelFormat.Format32bppRgb))
         {
@@ -70,7 +73,7 @@ internal sealed class PaneStage : Form
             if (still is not null) _tools.Source = UiTransition.Raster(still.Image);
         WpfControls.Canvas.SetLeft(_tools, right ? bounds.Width - open : 0); PictureRail(rail, tools); Watch(preview);
         if (Bounds != bounds) Bounds = bounds; if (!Visible) Show(owner); Level(owner.TopMost);
-        Move(width); Draw(); DwmFlush(); Conceal(false); Up = true;
+        Move(width); Draw(); DwmFlush(); if (!_presented) { DwmFlush(); _presented = true; } Conceal(false); Up = true;
     }
     // Another tool was chosen while the pane moves.
     internal void PictureTools(Control tools) { using var still = UiTransition.NativeSnapshot(tools); if (still is not null) _tools.Source = UiTransition.Raster(still.Image); }

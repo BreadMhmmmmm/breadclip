@@ -15,6 +15,19 @@ internal sealed class PreferencePages : GlassPanel
     private bool _arranging;
     internal int Selected => _selected;
     internal bool AsideAbove { get; private set; }
+    internal void CollectResizeRegions(Control shell, List<ResizeRegion> regions)
+    {
+        if (!Visible || !IsHandleCreated || !shell.IsHandleCreated) return;
+        Rectangle MapControl(Control c) => shell.RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
+        if (_navigation.Visible && _navigation.Width > 2 && _navigation.Height > 2)
+            regions.Add(new ResizeRegion("custom-nav", MapControl(_navigation), 0, WindowTheme.Background, RegionContentMode.TopLeft, ZOrder: 1));
+        if (_foot.Visible && _foot.Width > 2 && _foot.Height > 2)
+            regions.Add(new ResizeRegion("custom-foot", MapControl(_foot), 8, WindowTheme.Surface, RegionContentMode.Centered, ZOrder: 1, DrawBorder: true));
+        if (_aside.Visible && _aside.Width > 2 && _aside.Height > 2)
+            regions.Add(new ResizeRegion("custom-aside", MapControl(_aside), UiScale.Radius(12), WindowTheme.Background, RegionContentMode.TopLeft, ZOrder: 1));
+        if ((uint)_selected < (uint)_pages.Count)
+            _pages[_selected].CollectCardRegions(shell, "custom-card", regions);
+    }
     internal Task Transition => _motion.Completion;
     internal event Action<int>? SelectionChanged;
     internal void ResetPalette() => _motion.ResetPalette();
@@ -102,6 +115,28 @@ internal sealed class PreferenceViewport : SmoothPanel, IMessageFilter
     {
         _useScrollFrame = useScrollFrame;
         Controls.Add(_stack);
+    }
+
+    internal void CollectCardRegions(Control shell, string keyPrefix, List<ResizeRegion> regions)
+    {
+        if (!Visible || !IsHandleCreated || !shell.IsHandleCreated || ClientSize.Width < 2 || ClientSize.Height < 2) return;
+        var viewportInShell = shell.RectangleToClient(RectangleToScreen(ClientRectangle));
+        var idx = 0;
+        void AddCard(Control c)
+        {
+            if (!c.Visible || !c.IsHandleCreated || c.Width < 2 || c.Height < 2) return;
+            var mapped = shell.RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
+            var clipped = Rectangle.Intersect(viewportInShell, mapped);
+            if (clipped.Width < 4 || clipped.Height < 4) return;
+            regions.Add(new ResizeRegion($"{keyPrefix}-{idx++}", mapped, 14, WindowTheme.Surface, RegionContentMode.TopLeft, ZOrder: 1, DrawBorder: true));
+        }
+        foreach (Control child in _stack.Controls)
+        {
+            if (child is SettingsBoard board)
+                foreach (var card in board.Cards) AddCard(card);
+            else
+                AddCard(child);
+        }
     }
 
     protected override void ApplyWheelOffset(int position)
@@ -215,7 +250,8 @@ internal sealed class PreferenceViewport : SmoothPanel, IMessageFilter
         WheelSettled();
         DropWarmRaster();
         base.OnResize(e);
-        WarmRasterAfterLayout(650);
+        if (FindForm() is not RecorderWindow { IsDragResizing: true })
+            WarmRasterAfterLayout(650);
     }
 
     protected override void OnVisibleChanged(EventArgs e)

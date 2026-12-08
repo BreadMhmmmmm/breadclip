@@ -424,7 +424,7 @@ internal sealed partial class ClipPreview : GlassUserControl
     }
 
     private bool _editorHoverTransport;
-    private System.Windows.Controls.Border? _dynamicIsland;
+    private System.Windows.FrameworkElement? _dynamicIsland;
     private System.Windows.Media.TranslateTransform? _islandShift;
     private System.Windows.Controls.TextBlock? _islandPlayGlyph, _islandTimeText, _islandMuteGlyph, _islandSpeedText;
     private System.Windows.Controls.Slider? _islandVolume, _islandScrub;
@@ -808,26 +808,37 @@ internal sealed partial class ClipPreview : GlassUserControl
             WpfMedia.Color.FromArgb(115, 255, 255, 255),
             WpfMedia.Color.FromArgb(34, 255, 255, 255), 90);
 
-        _dynamicIsland = new System.Windows.Controls.Border
+        var glassBorder = new System.Windows.Controls.Border
         {
-            Width = 670,
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-            VerticalAlignment = System.Windows.VerticalAlignment.Bottom,
-            Margin = new System.Windows.Thickness(0, 0, 0, 20),
             Padding = new System.Windows.Thickness(14, 12, 14, 12),
             CornerRadius = new System.Windows.CornerRadius(18),
             Background = glassGrad,
             BorderBrush = rimGrad,
             BorderThickness = new System.Windows.Thickness(1),
-            Opacity = 0,
-            IsHitTestVisible = false,
-            RenderTransform = _islandShift,
-            Effect = new System.Windows.Media.Effects.DropShadowEffect
-            {
-                Color = WpfMedia.Colors.Black, BlurRadius = 28, ShadowDepth = 8, Opacity = 0.52
-            },
             Child = stack
         };
+        var islandHost = new System.Windows.Controls.Grid
+        {
+            Width = 670,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = System.Windows.VerticalAlignment.Bottom,
+            Margin = new System.Windows.Thickness(0, 0, 0, 20),
+            Opacity = 0,
+            IsHitTestVisible = false,
+            RenderTransform = _islandShift
+        };
+        foreach (var (pad, radius, alpha) in new[] { (new System.Windows.Thickness(-8, -2, -8, -12), 24d, (byte)16), (new System.Windows.Thickness(-4, 0, -4, -7), 21d, (byte)28), (new System.Windows.Thickness(-1, 1, -1, -3), 19d, (byte)42) })
+        {
+            islandHost.Children.Add(new System.Windows.Controls.Border
+            {
+                Margin = pad,
+                CornerRadius = new System.Windows.CornerRadius(radius),
+                Background = new WpfMedia.SolidColorBrush(WpfMedia.Color.FromArgb(alpha, 0, 0, 0)),
+                IsHitTestVisible = false
+            });
+        }
+        islandHost.Children.Add(glassBorder);
+        _dynamicIsland = islandHost;
         _dynamicIsland.MouseEnter += (_, _) => SetEditorTransportVisible(true);
         _dynamicIsland.MouseLeave += (_, _) => ScheduleEditorTransportHide();
         _videoLayers?.Children.Add(_dynamicIsland);
@@ -920,14 +931,22 @@ internal sealed partial class ClipPreview : GlassUserControl
             return (layers, area is { IsEmpty: false, Width: > 1, Height: > 1 } ? area : new(0, 0, layers.ActualWidth, layers.ActualHeight));
         }
     }
-    protected override void OnSizeChanged(EventArgs e)
+    private Size _lastRegionSize;
+    internal void RefreshRegion()
     {
-        base.OnSizeChanged(e);
-        if (Width < 1 || Height < 1) return;
+        if (IsDisposed || Width < 1 || Height < 1 || _lastRegionSize == ClientSize) return;
+        _lastRegionSize = ClientSize;
         using var outline = WindowTheme.Round(ClientRectangle, WindowTheme.PanelRadius);
         var previous = Region;
         Region = new Region(outline);
         previous?.Dispose();
+    }
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (Width < 1 || Height < 1) return;
+        if (FindForm() is RecorderWindow { IsDragResizing: true }) return;
+        RefreshRegion();
     }
 
     private bool _compactMinimal;

@@ -802,6 +802,81 @@ internal sealed class RecordingToolbar : GlassPanel
     private double _estDisplayWidth;
     private int _estTargetWidth;
     private bool _arranging;
+    private int _lastArrangeMode = -1;
+
+    internal Rectangle SlabBounds
+    {
+        get
+        {
+            if (_saveActions is null || _saveActions.Right <= 40) return Rectangle.Empty;
+            var pad = UiScale.Pxf(5f, 4f);
+            var slabBottom = _estimatePill.Bottom > 40 ? Math.Min(Height - pad * 2f, _estimatePill.Bottom + UiScale.Pxf(14f, 9f)) : Math.Max(10f, Height - UiScale.Pxf(10f, 6f));
+            var slab = new RectangleF(pad, pad, Math.Min(Width - pad * 2f, _saveActions.Right + UiScale.Pxf(16f, 10f)), Math.Max(10f, slabBottom - pad));
+            if (_compact) slab = new RectangleF(pad, pad, Width - pad * 2, Height - pad * 2);
+            return Rectangle.Round(slab);
+        }
+    }
+
+    internal void CollectResizeRegions(Control shell, List<ResizeRegion> regions)
+    {
+        if (!Visible || !IsHandleCreated || !shell.IsHandleCreated || Width < 2 || Height < 2) return;
+        Rectangle MapRect(Control owner, Rectangle local)
+        {
+            var r = shell.RectangleToClient(owner.RectangleToScreen(local));
+            return new Rectangle(r.X, r.Y, Math.Max(1, r.Width), Math.Max(1, r.Height));
+        }
+        Rectangle MapControl(Control c) => MapRect(c, c.ClientRectangle);
+
+        var slab = SlabBounds;
+        if (slab.Width > 2 && slab.Height > 2)
+        {
+            regions.Add(new ResizeRegion(
+                "dock-slab",
+                MapRect(this, slab),
+                UiScale.Radius(24),
+                DashboardWidgetSurface.Toaster ? WindowTheme.DeckTop : WindowTheme.Surface,
+                RegionContentMode.Stretch,
+                ZOrder: 0,
+                DrawBorder: true));
+        }
+
+        if (_record.Visible && _record.Width > 1 && _record.Height > 1)
+        {
+            var recBounds = MapControl(_record);
+            regions.Add(new ResizeRegion("dock-record", recBounds, UiScale.Radius(14), WindowTheme.DeckTop, RegionContentMode.Centered, ZOrder: 2));
+
+            var titleLeft = _record.Right + UiScale.Px(10, 6);
+            var titleRight = Compact ? _saveActions.Left - UiScale.Px(8, 5) : Width - Padding.Right - UiScale.Px(12, 8);
+            var titleW = Math.Max(1, titleRight - titleLeft);
+            if (titleW > 4)
+            {
+                var titleLocal = new Rectangle(titleLeft, _record.Top, Math.Min(titleW, UiScale.Px(180, 130)), _record.Height);
+                regions.Add(new ResizeRegion("dock-title", MapRect(this, titleLocal), 0, WindowTheme.DeckTop, RegionContentMode.TopLeft, ZOrder: 2));
+            }
+        }
+
+        var tileRadius = UiScale.Radius(22);
+        for (var i = 0; i < 4; i++)
+        {
+            var tile = _settings[i];
+            if (!tile.Visible || tile.Width < 2 || tile.Height < 2) continue;
+            regions.Add(new ResizeRegion($"dock-tile-{i}", MapControl(tile), tileRadius, WindowTheme.Surface, RegionContentMode.TopLeft, ZOrder: 2, DrawBorder: true));
+        }
+
+        var stackRadius = UiScale.Radius(16);
+        if (_focusIsland.Width > 2 && _focusIsland.Height > 2 && _gameFocus.Visible)
+            regions.Add(new ResizeRegion("dock-focus", MapRect(this, _focusIsland), stackRadius, WindowTheme.Surface, RegionContentMode.Centered, ZOrder: 2, DrawBorder: true));
+        if (_shortcutIsland.Width > 2 && _shortcutIsland.Height > 2 && _shortcut.Visible)
+            regions.Add(new ResizeRegion("dock-shortcut", MapRect(this, _shortcutIsland), stackRadius, WindowTheme.Surface, RegionContentMode.Centered, ZOrder: 2, DrawBorder: true));
+        if (_apply.Visible && _applyIsland.Width > 2 && _applyIsland.Height > 2)
+            regions.Add(new ResizeRegion("dock-apply", MapRect(this, _applyIsland), UiScale.Radius(15), WindowTheme.Surface, RegionContentMode.Centered, ZOrder: 2, DrawBorder: true, SampleInteriorColor: true));
+
+        if (_saveActions.Visible && _saveActions.Width > 2 && _saveActions.Height > 2)
+            regions.Add(new ResizeRegion("dock-save", MapControl(_saveActions), tileRadius, WindowTheme.Accent, RegionContentMode.Centered, ZOrder: 3, DrawBorder: true, SampleInteriorColor: true));
+
+        if (_estimatePill.Width > 2 && _estimatePill.Height > 2 && _settings[4].Visible)
+            regions.Add(new ResizeRegion("dock-estimate", MapRect(this, _estimatePill), UiScale.Radius(9), WindowTheme.Surface, RegionContentMode.TopLeft, ZOrder: 2, DrawBorder: true));
+    }
 
     private static int EstimateWidth(RecordingEstimate estimate, int fullWidth) =>
         Math.Clamp(estimate.PreferredPillWidth(false), UiScale.Px(220, 160), fullWidth);
@@ -1021,7 +1096,17 @@ internal sealed class RecordingToolbar : GlassPanel
         base.OnLayout(args);
         if (_saveActions is null || _arranging) return;
         _arranging = true;
-        try { Arrange(ClientSize.Width, true); Invalidate(true); } finally { _arranging = false; }
+        try
+        {
+            var mode = StackSave(ClientSize.Width) ? 2 : TwoRows(ClientSize.Width) ? 1 : 0;
+            Arrange(ClientSize.Width, true);
+            if (FindForm() is RecorderWindow { IsDragResizing: true } && mode == _lastArrangeMode)
+                Invalidate();
+            else
+                Invalidate(true);
+            _lastArrangeMode = mode;
+        }
+        finally { _arranging = false; }
     }
     private int ComputeDeckCacheKey()
     {

@@ -1255,6 +1255,83 @@ internal sealed partial class ClipGallery : ScrollableControl
     }
     // Only nearby cards enter a bounded queue. Workers choose the closest card
     // after every decode so a fast scroll cannot leave visible cards behind it.
+    internal void CollectVisibleCardRegions(Control shell, string keyPrefix, System.Drawing.Color surface, List<ResizeRegion> regions)
+    {
+        if (!Visible || !IsHandleCreated || !shell.IsHandleCreated || ClientSize.Width < 2 || ClientSize.Height < 2) return;
+        var viewport = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height);
+        if (_clips.Count == 0)
+        {
+            regions.Add(new ResizeRegion(
+                $"{keyPrefix}-empty",
+                shell.RectangleToClient(RectangleToScreen(viewport)),
+                0,
+                surface,
+                RegionContentMode.Centered,
+                ZOrder: 1));
+            return;
+        }
+        var scrollY = AutoScrollPosition.Y;
+        for (var hIdx = 0; hIdx < _dateHeadings.Count; hIdx++)
+        {
+            var hdr = _dateHeadings[hIdx].Bounds;
+            hdr.Offset(0, scrollY);
+            var clippedHdr = Rectangle.Intersect(viewport, hdr);
+            if (clippedHdr.Width < 4 || clippedHdr.Height < 4) continue;
+            regions.Add(new ResizeRegion(
+                $"{keyPrefix}-hdr-{hIdx}",
+                shell.RectangleToClient(RectangleToScreen(hdr)),
+                0,
+                surface,
+                RegionContentMode.TopLeft,
+                ZOrder: 2));
+        }
+        var (first, last) = VisibleRange(viewport);
+        var cardRadius = (float)CardRadius;
+        for (var i = first; i < last; i++)
+        {
+            var card = CardBounds(i);
+            card.Offset(0, scrollY);
+            var clipped = Rectangle.Intersect(viewport, card);
+            if (clipped.Width < 4 || clipped.Height < 4) continue;
+            var cardInShell = shell.RectangleToClient(RectangleToScreen(card));
+            var poster = PosterBounds(card);
+            var posterInShell = shell.RectangleToClient(RectangleToScreen(poster));
+            var asList = RenderAsList(card);
+            var mode = (!asList && posterInShell.Width > 2 && posterInShell.Height > 2) ? RegionContentMode.AspectFit : RegionContentMode.TopLeft;
+            regions.Add(new ResizeRegion(
+                $"{keyPrefix}:{_clips[i].Path}",
+                cardInShell,
+                cardRadius,
+                surface,
+                mode,
+                ZOrder: 2,
+                DrawBorder: false,
+                MediaSubRect: posterInShell));
+        }
+        if (_compact)
+        {
+            var cols = Columns;
+            var cw = CardWidth;
+            var ch = CardHeight;
+            for (var slot = _clips.Count; slot < DashboardCapacity; slot++)
+            {
+                var slotCard = new Rectangle(Inset + slot % cols * (cw + Gap), Inset + slot / cols * (ch + Gap), cw, ch);
+                slotCard.Offset(0, scrollY);
+                var placeholder = PosterBounds(slotCard);
+                var clipped = Rectangle.Intersect(viewport, placeholder);
+                if (clipped.Width < 4 || clipped.Height < 4) continue;
+                regions.Add(new ResizeRegion(
+                    $"{keyPrefix}-slot-{slot}",
+                    shell.RectangleToClient(RectangleToScreen(placeholder)),
+                    MediaRadius,
+                    surface,
+                    RegionContentMode.Stretch,
+                    ZOrder: 1,
+                    DrawBorder: true));
+            }
+        }
+    }
+
     private (int First, int Last) VisibleRange(Rectangle viewport)
     {
         var top = Math.Max(0, viewport.Top - AutoScrollPosition.Y);

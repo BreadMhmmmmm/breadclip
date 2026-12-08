@@ -69,6 +69,14 @@ internal sealed partial class RecorderWindow
     internal bool InspectorOnRight => _inspectorRight;
 
     private readonly UiTransition _transition = new();
+    private readonly WindowResizeAnimator _resizeAnimator = new();
+    internal WindowResizeAnimator ResizeAnimator => _resizeAnimator;
+    private Size _settledClientSize;
+    private ResizeRegion[]? _settledRegions;
+    private ResizeRegion[]? _pendingSnapBeforeRegions;
+    private TransitionSurface? _pendingSnapBeforeSurface;
+    private ResizeRegion[]? _dragPrevRegions;
+    private bool _inSystemResize, _capturingBeforeSnapshot;
 
     private readonly GlassPanel _mainSurface = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
 
@@ -109,6 +117,158 @@ internal sealed partial class RecorderWindow
     private DateTime _audioReadAt = DateTime.MinValue;
 
     internal bool IsTransitioning => _transition.CoversNativeVideo;
+    private ResizeRegion[] CaptureResizeRegions()
+    {
+        if (!IsHandleCreated || ClientSize.Width < 2 || ClientSize.Height < 2) return [];
+        var list = new List<ResizeRegion>(36);
+        void Add(string key, Control? control, float radius, Color surface, RegionContentMode mode = RegionContentMode.TopLeft, int zOrder = 1, bool drawBorder = false, Rectangle? mediaSubRect = null, bool sampleInterior = false)
+        {
+            if (control is null || control.IsDisposed || !control.Visible || !control.IsHandleCreated || control.Width < 2 || control.Height < 2) return;
+            list.Add(new ResizeRegion(key, RectangleToClient(control.RectangleToScreen(control.ClientRectangle)), radius, surface, mode, zOrder, drawBorder, mediaSubRect, sampleInterior));
+        }
+        void AddBounds(string key, Control owner, Rectangle localRect, float radius, Color surface, RegionContentMode mode, int zOrder)
+        {
+            if (owner.IsDisposed || !owner.Visible || !owner.IsHandleCreated || localRect.Width < 2 || localRect.Height < 2) return;
+            list.Add(new ResizeRegion(key, RectangleToClient(owner.RectangleToScreen(localRect)), radius, surface, mode, zOrder));
+        }
+
+        Add("sidebar-bg", _sidebar, 0, WindowTheme.Shell, RegionContentMode.Stretch, zOrder: 0);
+        if (_sidebar.Visible && _sidebar.IsHandleCreated)
+        {
+            var brandH = Math.Min(_sidebar.Height, UiScale.Px(50, 38));
+            if (brandH > 4)
+                AddBounds("sidebar-brand", _sidebar, new Rectangle(0, 0, _sidebar.Width, brandH), 0, WindowTheme.Shell, RegionContentMode.TopLeft, zOrder: 2);
+            var navIdx = 0;
+            foreach (Control item in _sidebar.Controls)
+            {
+                if (!item.Visible || !item.IsHandleCreated || item.Width < 2 || item.Height < 2) continue;
+                var itemKey = !string.IsNullOrEmpty(item.Name) ? $"nav-{item.Name}" : !string.IsNullOrEmpty(item.Text) ? $"nav-{item.Text}" : $"nav-{navIdx}";
+                navIdx++;
+                Add(itemKey, item, 8, WindowTheme.Shell, RegionContentMode.TopLeft, zOrder: 2);
+            }
+        }
+        Add("status", _shellStatus, 0, WindowTheme.Shell, RegionContentMode.TopLeft, zOrder: 2);
+        Add("header-title", _titleRow, 0, WindowTheme.Background, RegionContentMode.TopLeft, zOrder: 2);
+        Add("header-arrange", _arrangeHome, 8, WindowTheme.Background, RegionContentMode.Centered, zOrder: 2);
+        Add("header-popout", _capturePopoutButton, 8, WindowTheme.Background, RegionContentMode.Centered, zOrder: 2);
+        if (_editorActionRow is { Visible: true })
+        {
+            foreach (Control btn in _editorActionRow.Controls)
+                Add($"header-ed-{btn.Name}", btn, 8, WindowTheme.Background, RegionContentMode.Centered, zOrder: 2);
+        }
+
+        _recordingToolbar?.CollectResizeRegions(this, list);
+
+        if (_activePage == _dashboard)
+        {
+            _dashboard.CollectHomeClipsRegions(this, list);
+            foreach (var widget in new[] { HomeWidget.System, HomeWidget.Specs, HomeWidget.Audio })
+                Add("home-" + widget, _dashboard.HomeWidgetControl(widget), 14, WindowTheme.Surface, RegionContentMode.TopLeft, zOrder: 1, drawBorder: true);
+        }
+        else if (_activePage == _libraryPage)
+        {
+            Add("clips-toolbar", _libraryToolbar, 0, WindowTheme.Background, RegionContentMode.Stretch, zOrder: 0);
+            if (_libraryToolbar is { Visible: true })
+            {
+                var tIdx = 0;
+                foreach (Control tool in _libraryToolbar.Controls)
+                    Add($"clips-tool-{tIdx++}", tool, 8, WindowTheme.Background, RegionContentMode.TopLeft, zOrder: 2);
+            }
+            _gallery.CollectVisibleCardRegions(this, "lib-clip", WindowTheme.Background, list);
+        }
+        else if (_activePage == _editorPage)
+        {
+            Add("editor-preview", _preview, WindowTheme.PanelRadius, WindowTheme.Surface, RegionContentMode.AspectFit, zOrder: 1, drawBorder: true, mediaSubRect: CaptureEditorVideoRect());
+            Add("editor-inspector", _inspectorHost, WindowTheme.PanelRadius, WindowTheme.Surface, RegionContentMode.TopLeft, zOrder: 1, drawBorder: true);
+            Add("editor-deck", _editorWorkspace?.DeckHost, 0, WindowTheme.TimelineBackground, RegionContentMode.TopLeft, zOrder: 1);
+        }
+        else if (_activePage == _settingsPage)
+        {
+            _settingsView?.CollectCardRegions(this, "settings-card", list);
+            Add("settings-apply", _settingsApplyBar, 0, WindowTheme.Background, RegionContentMode.TopLeft, zOrder: 2);
+        }
+        else if (_activePage == _customisationPage)
+        {
+            _customisationPage?.CollectResizeRegions(this, list);
+        }
+        else
+        {
+            Add("pages", _pages, 0, WindowTheme.Background, RegionContentMode.TopLeft, zOrder: 1);
+        }
+        return list.ToArray();
+    }
+
+    private Rectangle? CaptureEditorVideoRect()
+    {
+        if (_activePage != _editorPage || !IsHandleCreated) return null;
+        var surface = _preview.Controls.Find("VideoSurface", true).FirstOrDefault();
+        if (surface is null || !surface.Visible || surface.Width < 2 || surface.Height < 2) return null;
+        var rect = RectangleToClient(surface.RectangleToScreen(surface.ClientRectangle));
+        var pic = _preview.DisplayedPictureBounds;
+        if (pic.Width > 1 && pic.Height > 1)
+        {
+            pic.Offset(rect.Location);
+            var intersected = Rectangle.Intersect(rect, pic);
+            if (intersected.Width > 1 && intersected.Height > 1) return intersected;
+        }
+        return rect;
+    }
+
+    private static bool HasBreakpointJump(IReadOnlyList<ResizeRegion> before, IReadOnlyList<ResizeRegion> after)
+    {
+        var map = new Dictionary<string, Rectangle>(before.Count, StringComparer.Ordinal);
+        foreach (var r in before) map[r.Key] = r.Bounds;
+        foreach (var r in after)
+        {
+            if (r.Key is "sidebar-bg" or "dock-slab" or "home-clips-card" or "status") continue;
+            if (!map.TryGetValue(r.Key, out var b)) continue;
+            if (Math.Abs(b.X - r.Bounds.X) > 55 || Math.Abs(b.Y - r.Bounds.Y) > 40)
+                return true;
+        }
+        return false;
+    }
+
+    private TransitionSurface? CaptureBeforeSnapshot(Control source)
+    {
+        _capturingBeforeSnapshot = true;
+        try
+        {
+            return TransitionSurface.CaptureVisible(source) ?? UiTransition.Snapshot(source, includeVideo: true) ?? UiTransition.NativeSnapshot(source);
+        }
+        finally
+        {
+            _capturingBeforeSnapshot = false;
+        }
+    }
+
+    private TransitionSurface? CaptureLiveAfterSnapshot()
+    {
+        var wasVisible = _resizeAnimator.Visible;
+        if (wasVisible) _resizeAnimator.Visible = false;
+        _capturingBeforeSnapshot = true;
+        try
+        {
+            return UiTransition.Snapshot(this, includeVideo: true) ?? UiTransition.NativeSnapshot(this);
+        }
+        finally
+        {
+            _capturingBeforeSnapshot = false;
+        }
+    }
+
+    private static bool HasMeaningfulResize(IReadOnlyList<ResizeRegion> before, IReadOnlyList<ResizeRegion> after)
+    {
+        var map = new Dictionary<string, Rectangle>(before.Count, StringComparer.Ordinal);
+        foreach (var r in before) map[r.Key] = r.Bounds;
+        foreach (var r in after)
+        {
+            if (!map.TryGetValue(r.Key, out var b)) continue;
+            if (Math.Abs(b.X - r.Bounds.X) >= 12 || Math.Abs(b.Y - r.Bounds.Y) >= 12 ||
+                Math.Abs(b.Width - r.Bounds.Width) >= 12 || Math.Abs(b.Height - r.Bounds.Height) >= 12)
+                return true;
+        }
+        return false;
+    }
     internal bool DashboardVisible => _dashboard.Visible;
 
     internal bool VideoIsFullscreen => _fullscreenWindow is not null;
@@ -273,9 +433,16 @@ internal sealed partial class RecorderWindow
 
     private bool? _sizingSidebarCompact;
     private bool _isDragResizing;
+    internal bool IsDragResizing => _isDragResizing;
+    private string? _clipsScaleKey, _settingsScaleKey, _customisationScaleKey, _helpScaleKey, _storageScaleKey, _editorScaleKey;
     protected override void OnResizeBegin(EventArgs e)
     {
+        _resizeAnimator.Cancel();
+        _pendingSnapBeforeSurface?.Dispose();
+        _pendingSnapBeforeSurface = null;
+        _pendingSnapBeforeRegions = null;
         _isDragResizing = true;
+        _dragPrevRegions = CaptureResizeRegions();
         _sizingSidebarCompact = _sidebar.Width < 100;
         _hoverPreview.Stop();
         base.OnResizeBegin(e);
@@ -284,6 +451,7 @@ internal sealed partial class RecorderWindow
     protected override void OnResizeEnd(EventArgs e)
     {
         _isDragResizing = false;
+        _dragPrevRegions = null;
         UpdateMinimumForScreen();
         var automatic = _shell is not null && _activePage != _editorPage && _sidebarCollapsed is null;
         var compact = automatic && _shell!.ClientSize.Width < LogicalToDeviceUnits(1180);
@@ -294,6 +462,11 @@ internal sealed partial class RecorderWindow
             _sizingSidebarCompact = null;
             LayoutShell(defer: false);
         }
+        _preview.RefreshRegion();
+        if (_activePage == _editorPage) _editor?.Timeline?.Invalidate();
+        _settledClientSize = ClientSize;
+        if (!_resizeAnimator.Running)
+            _settledRegions = CaptureResizeRegions();
         base.OnResizeEnd(e);
     }
 
@@ -307,42 +480,43 @@ internal sealed partial class RecorderWindow
     {
 
         if (_shell is null) return;
-        var workSize = IsHandleCreated ? Screen.FromControl(this).WorkingArea.Size : ClientSize;
-        var scaleSize = ClientSize.Width >= 1020 && ClientSize.Height >= 680 ? workSize : ClientSize;
         if (!_isDragResizing)
         {
+            var workSize = IsHandleCreated ? Screen.FromControl(this).WorkingArea.Size : ClientSize;
+            var scaleSize = ClientSize.Width >= 1020 && ClientSize.Height >= 680 ? workSize : ClientSize;
             UiScale.Update(scaleSize, DeviceDpi);
             UpdateResponsiveEditorHeader();
+
+            var scaleKey = $"{UiScale.LayoutScale:F3}|{UiScale.FontScale:F3}|{UiScale.DpiScale:F3}|{UiFonts.StyleFamily}|{WindowTheme.Light}";
+            if (_appliedUiScaleKey != scaleKey)
+            {
+                _appliedUiScaleKey = scaleKey;
+                _shell.SuspendLayout();
+                _root?.SuspendLayout();
+                try
+                {
+                    var statusH = UiScale.Px(46, 36);
+                    if (_shell.RowStyles.Count > 1 && Math.Abs(_shell.RowStyles[1].Height - statusH) > 0.5f)
+                        _shell.RowStyles[1].Height = statusH;
+                    _shellStatus.Font = UiScale.Font(10f, minPt: 7.5f);
+                    _shellStatus.Invalidate();
+                    _root?.Padding = RootPadding;
+                    _headerLayout?.Padding = new Padding(0, 0, 0, UiScale.Px(6, 3));
+                    _titleRow?.MinimumSize = TitleRowSize;
+                    _pageTitle.Font = UiScale.Font(24f, FontStyle.Bold, minPt: 17f);
+                    ApplyActivePageUiScale(scaleKey);
+                    _recordingToolbar?.PerformLayout();
+                }
+                finally
+                {
+                    _root?.ResumeLayout(true);
+                    _shell.ResumeLayout(true);
+                }
+            }
         }
 
-        var scaleChanged = false;
-        var scaleKey = $"{UiScale.LayoutScale:F3}|{UiScale.FontScale:F3}|{UiScale.DpiScale:F3}|{UiFonts.StyleFamily}|{WindowTheme.Light}";
-        if (!_isDragResizing && _appliedUiScaleKey != scaleKey)
-        {
-            scaleChanged = true;
-            _appliedUiScaleKey = scaleKey;
-            _shell.SuspendLayout();
-            _root?.SuspendLayout();
-            try
-            {
-                var statusH = UiScale.Px(46, 36);
-                if (_shell.RowStyles.Count > 1 && Math.Abs(_shell.RowStyles[1].Height - statusH) > 0.5f)
-                    _shell.RowStyles[1].Height = statusH;
-                _shellStatus.Font = UiScale.Font(10f, minPt: 7.5f);
-                _shellStatus.Invalidate();
-                _root?.Padding = RootPadding;
-                _headerLayout?.Padding = new Padding(0, 0, 0, UiScale.Px(6, 3));
-                _titleRow?.MinimumSize = TitleRowSize;
-                _pageTitle.Font = UiScale.Font(24f, FontStyle.Bold, minPt: 17f);
-                ApplyPageUiScale();
-                _recordingToolbar?.PerformLayout();
-            }
-            finally
-            {
-                _root?.ResumeLayout(true);
-                _shell.ResumeLayout(true);
-            }
-        }
+        if (!defer && IsHandleCreated)
+            _shell.PerformLayout();
 
         var compact = _activePage==_editorPage ? !_editorSidebarExpanded : _sidebarCollapsed ?? _sizingSidebarCompact ?? _shell.ClientSize.Width < UiScale.DevPx(1180);
 
@@ -358,7 +532,8 @@ internal sealed partial class RecorderWindow
 
             // after that pass, otherwise its old column bounds can win.
 
-            if (defer && IsHandleCreated) BeginInvoke(() => { if (!IsDisposed) _shell.PerformLayout(); });
+            if (!defer && IsHandleCreated) _shell.PerformLayout();
+            else if (defer && IsHandleCreated) BeginInvoke(() => { if (!IsDisposed) _shell.PerformLayout(); });
 
         }
 
@@ -406,11 +581,33 @@ internal sealed partial class RecorderWindow
 
     }
 
+    private void ApplyActivePageUiScale(string scaleKey)
+    {
+        if (_activePage == _libraryPage) ApplyClipsUiScale(scaleKey);
+        else if (_activePage == _settingsPage) ApplySettingsUiScale(scaleKey);
+        else if (_activePage == _customisationPage) ApplyCustomisationUiScale(scaleKey);
+        else if (_activePage == _helpPage) ApplyHelpUiScale(scaleKey);
+        else if (_activePage == _storagePage) ApplyStorageUiScale(scaleKey);
+        else if (_activePage == _editorPage) ApplyEditorUiScale(scaleKey);
+    }
+
     private void ApplyPageUiScale()
     {
-        var bodyFont = UiScale.Font(10f, minPt: 7.75f);
-        var boldBodyFont = UiScale.Font(10f, FontStyle.Bold, minPt: 7.75f);
+        var key = _appliedUiScaleKey;
+        _clipsScaleKey = _settingsScaleKey = _customisationScaleKey = _helpScaleKey = _storageScaleKey = _editorScaleKey = null;
+        ApplyClipsUiScale(key);
+        ApplySettingsUiScale(key);
+        ApplyCustomisationUiScale(key);
+        ApplyHelpUiScale(key);
+        ApplyStorageUiScale(key);
+        ApplyEditorUiScale(key);
+    }
 
+    private void ApplyClipsUiScale(string? scaleKey)
+    {
+        if (scaleKey is not null && _clipsScaleKey == scaleKey) return;
+        _clipsScaleKey = scaleKey;
+        var bodyFont = UiScale.Font(10f, minPt: 7.75f);
         if (_libraryToolbar is not null)
         {
             var colSort = UiScale.Px(190, 144);
@@ -465,7 +662,13 @@ internal sealed partial class RecorderWindow
 
             _libraryToolbar.PerformLayout();
         }
+    }
 
+    private void ApplySettingsUiScale(string? scaleKey)
+    {
+        if (scaleKey is not null && _settingsScaleKey == scaleKey) return;
+        _settingsScaleKey = scaleKey;
+        var bodyFont = UiScale.Font(10f, minPt: 7.75f);
         if (_settingsView is not null) { _settingsView.Padding = new(0, UiScale.Px(14, 8), 0, 0); _settingsView.ApplyUiScale(); }
         if (_settingsApplyBar is not null)
         {
@@ -479,10 +682,27 @@ internal sealed partial class RecorderWindow
         }
         _apply.Width = UiScale.Px(184, 142);
         _apply.Font = _discard.Font = bodyFont; _discard.Width = UiScale.Px(120, 96);
+    }
 
+    private void ApplyCustomisationUiScale(string? scaleKey)
+    {
+        if (scaleKey is not null && _customisationScaleKey == scaleKey) return;
+        _customisationScaleKey = scaleKey;
         _customisationPage?.ApplyUiScale();
-        _helpStack?.ApplyUiScale();
+    }
 
+    private void ApplyHelpUiScale(string? scaleKey)
+    {
+        if (scaleKey is not null && _helpScaleKey == scaleKey) return;
+        _helpScaleKey = scaleKey;
+        _helpStack?.ApplyUiScale();
+    }
+
+    private void ApplyStorageUiScale(string? scaleKey)
+    {
+        if (scaleKey is not null && _storageScaleKey == scaleKey) return;
+        _storageScaleKey = scaleKey;
+        var bodyFont = UiScale.Font(10f, minPt: 7.75f);
         if (_storagePage.Controls.Count > 0 && _storagePage.Controls[0] is FlowLayoutPanel storageFlow)
         {
             storageFlow.Padding = new Padding(UiScale.Px(28, 18));
@@ -496,7 +716,14 @@ internal sealed partial class RecorderWindow
             }
             storageFlow.PerformLayout();
         }
+    }
 
+    private void ApplyEditorUiScale(string? scaleKey)
+    {
+        if (scaleKey is not null && _editorScaleKey == scaleKey) return;
+        _editorScaleKey = scaleKey;
+        var bodyFont = UiScale.Font(10f, minPt: 7.75f);
+        var boldBodyFont = UiScale.Font(10f, FontStyle.Bold, minPt: 7.75f);
         _back.Font = bodyFont;
         _clipPosition.Font = bodyFont;
         _clipPosition.Size = new Size(UiScale.Px(86, 64), UiScale.Px(22, 18));
@@ -776,6 +1003,7 @@ internal sealed partial class RecorderWindow
 
             if(page==_editorPage&&_activePage!=page)_editorSidebarExpanded=false;
             _activePage = page;
+            if (!string.IsNullOrEmpty(_appliedUiScaleKey)) ApplyActivePageUiScale(_appliedUiScaleKey);
 
             foreach (Control candidate in _pages.Controls) candidate.Visible = candidate == page;
 
@@ -848,6 +1076,8 @@ internal sealed partial class RecorderWindow
         }
 
         UpdateMetricsTimer();
+        _settledClientSize = ClientSize;
+        _settledRegions = CaptureResizeRegions();
 
         // Responsive layout may resize the snapshot's host during this commit.
         // Losing that visual cover must not cancel the user's clip-open request.

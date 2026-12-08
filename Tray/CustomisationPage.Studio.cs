@@ -22,6 +22,7 @@ internal sealed class CustomisationPage : GlassPanel
     internal event Action? ArrangeRequested;
     internal int SelectedSection => _preferences.Selected;
     internal Task SectionTransition => _preferences.Transition;
+    internal void CollectResizeRegions(Control shell, List<ResizeRegion> regions) => _preferences.CollectResizeRegions(shell, regions);
     internal CustomisationPage(TrayApplicationContext context)
     {
         _context = context; Name = "CustomisationPage"; Dock = DockStyle.Fill; Visible = false;

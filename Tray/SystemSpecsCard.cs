@@ -24,6 +24,7 @@ internal sealed class SystemSpecsCard : GlassPanel
     private float _density=1;
     private string _fontFamily = UiFonts.StyleFamily;
     private int _measurementWidth;
+    private readonly Dictionary<(int Width, int DensityKey, int MeasureWidth, string Family, bool Machined), int> _heightCache = [];
     internal void SetMeasurementWidth(int width){if(_measurementWidth==width)return;_measurementWidth=width;PerformLayout();}
     private int P(int value)=>(int)Math.Round(value*_density);
     private int DisplayPillHeight(int capH, int valH)
@@ -48,27 +49,28 @@ internal sealed class SystemSpecsCard : GlassPanel
     internal void SetDensity(float density)
     {
         var machined = DashboardWidgetSurface.Toaster;
-        if (Math.Abs(_density - density) < 0.001f && _fontFamily == UiFonts.StyleFamily && _machinedTypography == machined &&
+        if (Math.Abs(_density - density) < 0.004f && _fontFamily == UiFonts.StyleFamily && _machinedTypography == machined &&
             UiScale.IsFontRenderable(_body)) return;
         _density = density;
         _fontFamily = UiFonts.StyleFamily;
         _machinedTypography = machined;
         _heading = ResolveFont(() => UiScale.DensityFont(12f, density, FontStyle.Bold, minPt: 8f), () => UiScale.DensityFont(12f, density, FontStyle.Bold, minPt: 8f, familyOverride: "Segoe UI"));
         _caption = ResolveFont(() => UiScale.DensityFont(8f, density, minPt: 6.25f), () => UiScale.DensityFont(8f, density, minPt: 6.25f, familyOverride: "Segoe UI"));
-        _body = ResolveFont(() => UiScale.DensityFont(10.25f, density, FontStyle.Bold, minPt: 7.25f), () => UiScale.DensityFont(10.25f, density, FontStyle.Bold, minPt: 7.25f, familyOverride: "Segoe UI"));
-        if (machined)
-        {
-            // Keep the approved 25% Toaster reduction at the 1440p reference size,
-            // but don't compound it with the 1080p layout density until values are
-            // too small to read inside the already reduced cards.
-            var reducedPixels = _body.Size * .75f;
-            var readableFloor = UiFonts.PixelsAt100Percent(7.25f);
-            _body = ResolveFont(() => UiScale.PixelFont(Math.Max(reducedPixels, readableFloor), FontStyle.Bold), () => UiScale.PixelFont(Math.Max(reducedPixels, readableFloor), FontStyle.Bold, "Segoe UI"));
-        }
+        _body = ResolveBodyFont(density, machined);
         _chipLabel = ResolveFont(() => UiScale.DensityFont(7.5f, density, FontStyle.Bold, minPt: 6.0f), () => UiScale.DensityFont(7.5f, density, FontStyle.Bold, minPt: 6.0f, familyOverride: "Segoe UI"));
         _chipValue = ResolveFont(() => UiScale.DensityFont(9.25f, density, FontStyle.Bold, minPt: 6.75f), () => UiScale.DensityFont(9.25f, density, FontStyle.Bold, minPt: 6.75f, familyOverride: "Segoe UI"));
-        foreach(var row in _rows)row.Value.Font=_body;
-        PerformLayout();Invalidate();
+        SuspendLayout();
+        try { foreach (var row in _rows) row.Value.Font = _body; }
+        finally { ResumeLayout(false); }
+        PerformLayout(); Invalidate();
+    }
+    private Font ResolveBodyFont(float density, bool machined)
+    {
+        var body = ResolveFont(() => UiScale.DensityFont(10.25f, density, FontStyle.Bold, minPt: 7.25f), () => UiScale.DensityFont(10.25f, density, FontStyle.Bold, minPt: 7.25f, familyOverride: "Segoe UI"));
+        if (!machined) return body;
+        var reducedPixels = body.Size * .75f;
+        var readableFloor = UiFonts.PixelsAt100Percent(7.25f);
+        return ResolveFont(() => UiScale.PixelFont(Math.Max(reducedPixels, readableFloor), FontStyle.Bold), () => UiScale.PixelFont(Math.Max(reducedPixels, readableFloor), FontStyle.Bold, "Segoe UI"));
     }
     internal SystemSpecsCard()
     {
@@ -266,29 +268,39 @@ internal sealed class SystemSpecsCard : GlassPanel
 
     private readonly List<Rectangle> _pillBounds = [];
 
+    private static int ScalePx(int value, float density) => (int)Math.Round(value * density);
+    private int DisplayPillHeightAt(int capH, int valH, float density)
+    {
+        var chipRows = (_displayChips.Count + 1) / 2;
+        var chipsTop = ScalePx(8, density) + capH + ScalePx(3, density);
+        var chipH = Math.Max(ScalePx(40, density), capH + valH + ScalePx(4, density));
+        return chipsTop + chipRows * chipH + Math.Max(0, chipRows - 1) * ScalePx(6, density) + ScalePx(14, density);
+    }
     private List<(int First, int Second, Rectangle RectA, Rectangle RectB)> ComputePillGrid(int totalWidth)
+        => ComputePillGridAt(totalWidth, _density, _caption, _body);
+    private List<(int First, int Second, Rectangle RectA, Rectangle RectB)> ComputePillGridAt(int totalWidth, float density, Font captionFont, Font bodyFont)
     {
         var result = new List<(int, int, Rectangle, Rectangle)>();
-        var pad = P(13);
-        var gap = P(10);
-        var innerW = Math.Max(P(60), totalWidth - pad * 2);
-        var colW = Math.Max(P(40), (innerW - gap) / 2);
-        var capH = Math.Max(P(14), _caption.Height + 1);
-        var valH = Math.Max(P(20), _body.Height + 2);
-        var headerH = Math.Max(P(23), capH + P(7));
-        var vPad = P(9);
-        var iconReserve = P(26);
-        var top = P(56) + pad;
+        var pad = ScalePx(13, density);
+        var gap = ScalePx(10, density);
+        var innerW = Math.Max(ScalePx(60, density), totalWidth - pad * 2);
+        var colW = Math.Max(ScalePx(40, density), (innerW - gap) / 2);
+        var capH = Math.Max(ScalePx(14, density), captionFont.Height + 1);
+        var valH = Math.Max(ScalePx(20, density), bodyFont.Height + 2);
+        var headerH = Math.Max(ScalePx(23, density), capH + ScalePx(7, density));
+        var vPad = ScalePx(9, density);
+        var iconReserve = ScalePx(26, density);
+        var top = ScalePx(56, density) + pad;
         for (var i = 0; i < _rows.Count; i += 2)
         {
             var hasPair = i + 1 < _rows.Count;
             if (hasPair)
             {
                 var h1 = _rows[i].Label == "Displays" && _displayChips.Count > 0
-                    ? DisplayPillHeight(capH, Math.Max(P(20), _body.Height + 2))
-                    : headerH + ValueHeight(_rows[i], Math.Max(P(20), colW - iconReserve)) + vPad;
-                var h2 = headerH + ValueHeight(_rows[i + 1], Math.Max(P(20), innerW - gap - colW - iconReserve)) + vPad;
-                var rowH = Math.Max(P(56), Math.Max(h1, h2));
+                    ? DisplayPillHeightAt(capH, Math.Max(ScalePx(20, density), bodyFont.Height + 2), density)
+                    : headerH + ValueHeightAt(_rows[i], Math.Max(ScalePx(20, density), colW - iconReserve), bodyFont, density) + vPad;
+                var h2 = headerH + ValueHeightAt(_rows[i + 1], Math.Max(ScalePx(20, density), innerW - gap - colW - iconReserve), bodyFont, density) + vPad;
+                var rowH = Math.Max(ScalePx(56, density), Math.Max(h1, h2));
                 var rA = new Rectangle(pad, top, colW, rowH);
                 var rB = new Rectangle(pad + colW + gap, top, innerW - gap - colW, rowH);
                 result.Add((i, i + 1, rA, rB));
@@ -298,13 +310,9 @@ internal sealed class SystemSpecsCard : GlassPanel
             {
                 int rowH;
                 if (_rows[i].Label == "Displays" && _displayChips.Count > 0)
-                {
-                    rowH = DisplayPillHeight(capH, valH);
-                }
+                    rowH = DisplayPillHeightAt(capH, valH, density);
                 else
-                {
-                    rowH = Math.Max(P(54), headerH + ValueHeight(_rows[i], Math.Max(P(20), innerW - iconReserve)) + vPad);
-                }
+                    rowH = Math.Max(ScalePx(54, density), headerH + ValueHeightAt(_rows[i], Math.Max(ScalePx(20, density), innerW - iconReserve), bodyFont, density) + vPad);
                 var rA = new Rectangle(pad, top, innerW, rowH);
                 result.Add((i, -1, rA, Rectangle.Empty));
                 top += rowH + gap;
@@ -336,16 +344,25 @@ internal sealed class SystemSpecsCard : GlassPanel
         _copy.SetBounds(Width - copyS - P(8), P(16), copyS, copyS);
     }
 
-    private int ValueHeight(SpecRow row, int width) => Math.Max(P(16),
-        TextRenderer.MeasureText(row.Value.Text, _body, new Size(_measurementWidth>0?Math.Min(width,_measurementWidth):width, int.MaxValue),
-            TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height + P(3));
+    private int ValueHeightAt(SpecRow row, int width, Font bodyFont, float density) => Math.Max(ScalePx(16, density),
+        TextRenderer.MeasureText(row.Value.Text, bodyFont, new Size(_measurementWidth > 0 ? Math.Min(width, _measurementWidth) : width, int.MaxValue),
+            TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height + ScalePx(3, density));
 
-    internal int HeightForWidth(int width)
+    internal int HeightForWidth(int width) => HeightForWidth(width, _density);
+    internal int HeightForWidth(int width, float density)
     {
-        var grid = ComputePillGrid(width);
-        if (grid.Count == 0) return P(80);
-        var last = grid[^1];
-        return Math.Max(P(CardHeight), Math.Max(last.RectA.Bottom, last.RectB.Bottom) + P(16));
+        var machined = DashboardWidgetSurface.Toaster;
+        var key = (width, (int)Math.Round(density * 1000f), _measurementWidth, UiFonts.StyleFamily, machined);
+        if (_heightCache.TryGetValue(key, out var cached)) return cached;
+        var capFont = Math.Abs(_density - density) < 0.004f ? _caption : ResolveFont(() => UiScale.DensityFont(8f, density, minPt: 6.25f), () => UiScale.DensityFont(8f, density, minPt: 6.25f, familyOverride: "Segoe UI"));
+        var bodyFont = Math.Abs(_density - density) < 0.004f ? _body : ResolveBodyFont(density, machined);
+        var grid = ComputePillGridAt(width, density, capFont, bodyFont);
+        var height = grid.Count == 0
+            ? ScalePx(80, density)
+            : Math.Max(ScalePx(CardHeight, density), Math.Max(grid[^1].RectA.Bottom, grid[^1].RectB.Bottom) + ScalePx(16, density));
+        if (_heightCache.Count >= 64) _heightCache.Clear();
+        _heightCache[key] = height;
+        return height;
     }
 
     protected override void OnPaintBackground(PaintEventArgs e) => WindowTheme.ClearCanvas(e.Graphics, WindowTheme.Background);

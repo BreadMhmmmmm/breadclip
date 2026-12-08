@@ -325,9 +325,7 @@ internal static partial class WindowTheme
 
         if (!Light && !transparentSurface && color.A == 255 && Math.Abs(matrix[0] - 1) < .0001 && Math.Abs(matrix[3] - 1) < .0001 &&
 
-            Math.Abs(matrix[1]) < .0001 && Math.Abs(matrix[2]) < .0001 &&
-
-            Math.Abs(matrix[4]) < .0001 && Math.Abs(matrix[5]) < .0001)
+            Math.Abs(matrix[1]) < .0001 && Math.Abs(matrix[2]) < .0001)
 
         {
 
@@ -1952,20 +1950,16 @@ internal sealed class GlassLabel : Label
         if (EntranceTextTransition && _textProgress < 1)
         {
             bounds.Offset(0, (int)Math.Round(3 * (1 - _textProgress)));
-            using var path = new System.Drawing.Drawing2D.GraphicsPath();
-            using var format = new StringFormat(StringFormat.GenericTypographic);
-            format.FormatFlags |= StringFormatFlags.NoWrap;
-            var drawFont = UiFonts.Present(Font) ?? Font;
-            path.AddString(Text, drawFont.FontFamily, (int)drawFont.Style, drawFont.Unit == GraphicsUnit.Pixel ? drawFont.Size : drawFont.SizeInPoints * args.Graphics.DpiY / 72f, bounds.Location, format);
-            var smoothing = args.Graphics.SmoothingMode;
-            args.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var ink = new SolidBrush(Color.FromArgb((int)(255 * _textProgress), ForeColor));
-            args.Graphics.FillPath(ink, path);
-            args.Graphics.SmoothingMode = smoothing;
+            WindowTheme.DrawText(args.Graphics, Text, Font, bounds, WindowTheme.Blend(BackColor, ForeColor, _textProgress), flags);
             return;
         }
-        if (_textProgress < 1) WindowTheme.DrawText(args.Graphics, _previousText, Font, bounds, Color.FromArgb((int)(255 * (1 - _textProgress)), ForeColor), flags);
-        WindowTheme.DrawText(args.Graphics, Text, Font, bounds, Color.FromArgb((int)(255 * _textProgress), ForeColor), flags);
+        if (_textProgress < 1)
+        {
+            if (_textProgress < .5) WindowTheme.DrawText(args.Graphics, _previousText, Font, bounds, WindowTheme.Blend(BackColor, ForeColor, 1 - _textProgress * 2), flags);
+            else WindowTheme.DrawText(args.Graphics, Text, Font, bounds, WindowTheme.Blend(BackColor, ForeColor, (_textProgress - .5) * 2), flags);
+            return;
+        }
+        WindowTheme.DrawText(args.Graphics, Text, Font, bounds, ForeColor, flags);
 
     }
 

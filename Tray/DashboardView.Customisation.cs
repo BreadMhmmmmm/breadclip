@@ -122,16 +122,17 @@ internal sealed partial class DashboardView
         HomeLayoutPlan plan;
         while (true)
         {
-            _specs.SetDensity(WidgetDensity(HomeWidget.Specs,density));
-            plan = HomeLayoutPlan.Screen(_appearance.Home, ClientSize.Width, ClientSize.Height, (int)Math.Ceiling(SystemSpecsCard.CardHeight*density), density, stableWidth, _appearance.HomeScreen);
+            var specsDensity = WidgetDensity(HomeWidget.Specs, density);
+            plan = HomeLayoutPlan.Screen(_appearance.Home, ClientSize.Width, ClientSize.Height, (int)Math.Ceiling(SystemSpecsCard.CardHeight * density), density, stableWidth, _appearance.HomeScreen);
             if (plan.Cards.TryGetValue(HomeWidget.Specs, out var specsBox))
-                plan = HomeLayoutPlan.Screen(_appearance.Home, ClientSize.Width, ClientSize.Height, _specs.HeightForWidth(specsBox.Width), density, stableWidth, _appearance.HomeScreen);
+                plan = HomeLayoutPlan.Screen(_appearance.Home, ClientSize.Width, ClientSize.Height, _specs.HeightForWidth(specsBox.Width, specsDensity), density, stableWidth, _appearance.HomeScreen);
             var bottom = fitWidgets ? plan.Cards.Where(pair => HomeWidgetRegistry.IsWidget(pair.Key)).Min(pair => pair.Value.Top)
                 + plan.Cards[HomeWidget.System].Height + plan.Cards[HomeWidget.Audio].Height
                 + Math.Max(8, (int)Math.Round(8 * density)) : 0;
             if (!fitWidgets || bottom <= ClientSize.Height - HomeLayoutPlan.SpecsPreviewHeight - 8 || density <= minDensity) break;
             density = Math.Max(minDensity, density - 0.03f);
         }
+        _specs.SetDensity(WidgetDensity(HomeWidget.Specs, density));
         _cpu.SummaryDensity=WidgetDensity(HomeWidget.System,density);
         _devices.SetDensity(WidgetDensity(HomeWidget.Audio,density));
         if (plan.Cards.TryGetValue(HomeWidget.Clips, out var clips))
