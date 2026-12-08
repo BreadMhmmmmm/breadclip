@@ -73,17 +73,19 @@ internal sealed partial class RecorderWindow
     }
     // Where everything will probably be, until the real layout is known: as it was the last
     // time the window had this size, or else in proportion.
-    private ResizeRegion[] ExpectedRegions(ResizeRegion[] now, Size from, Size to)
+    private ResizeRegion[] ExpectedRegions(ResizeRegion[] now, Size from, Size to, bool allowKnown = true)
     {
-        if (_activePage is not null && _knownLayouts.TryGetValue((_activePage, to), out var known)) return known;
+        if (allowKnown && _activePage is not null && _knownLayouts.TryGetValue((_activePage, to), out var known)) return known;
         var side = now.FirstOrDefault(r => r.Key == "sidebar-bg").Bounds.Right; var scale = (to.Width - side) / (double)Math.Max(1, from.Width - side); var down = to.Height - from.Height; var across = to.Width - from.Width;
+        var slab = now.FirstOrDefault(r => r.Key == "dock-slab").Bounds;
+        var dockScale = slab.Width > 0 ? Math.Max(1, slab.Width + across) / (double)slab.Width : scale;
         return [.. now.Select(r =>
         {
             var b = r.Bounds;
             if (r.Key is "caption" or "dock-slab") b.Width += across;
             else if (r.Key == "status") b = new(b.X, b.Y + down, b.Width + across, b.Height);
-            else if (r.Key == "dock-save") b.X += across;
-            else if (r.Key is "dock-record" or "dock-title" or "dock-estimate" or "dock-focus" or "dock-shortcut" or "dock-apply") { }
+            else if (r.Key is "dock-record" or "dock-title") { }
+            else if (r.Key.StartsWith("dock-", StringComparison.Ordinal)) b = Rectangle.FromLTRB((int)Math.Round(slab.Left + (b.Left - slab.Left) * dockScale), b.Top, (int)Math.Round(slab.Left + (b.Right - slab.Left) * dockScale), b.Bottom);
             else if (r.Key == "editor-inspector") { if (_inspectorRight) b.X += across; b.Height = Math.Max(1, b.Height + down); }
             else if (r.Key is "sidebar-bg" or "home-clips-card" or "custom-nav" or "custom-aside") b.Height = Math.Max(1, b.Height + down);
             else if (r.Key is "custom-foot" || (r.Key.StartsWith("nav-", StringComparison.Ordinal) && b.Y > from.Height / 2)) b.Y += down;
@@ -129,7 +131,7 @@ internal sealed partial class RecorderWindow
         if (before is null) return false;
         _morph ??= new WindowMorph(run => { if (IsHandleCreated && !IsDisposed) try { BeginInvoke(() => LandMorph(run)); } catch (InvalidOperationException) { } });
         var was = Seen(from);
-        var stage = Screen.FromRectangle(from).Bounds;
+        var stage = Screen.AllScreens.Select(s => s.Bounds).Aggregate(from, Rectangle.Union);
         if (!_morph.Begin(++_morphRun, stage, was, was, before, before.Regions, SeenRadius(from), held: null, DeviceDpi / 96f, drag: true))
         {
             EndMorph();
@@ -149,7 +151,7 @@ internal sealed partial class RecorderWindow
     {
         if (!_dragMorphing || _morph is null) return;
         var seen = Seen(going);
-        _morph.Track(_morphRun, seen, ExpectedRegions(_dragBeforeRegions, _dragBeforeSeen.Size, seen.Size));
+        _morph.Track(_morphRun, seen, ExpectedRegions(_dragBeforeRegions, _dragBeforeSeen.Size, seen.Size, allowKnown: false));
     }
 
     private void FinishDragMorph()

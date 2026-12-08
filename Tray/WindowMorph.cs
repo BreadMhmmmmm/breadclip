@@ -239,8 +239,10 @@ internal sealed class WindowMorph : IDisposable
         }
         if (sigma > .15f && _scratch is not null && _blur is not null)
         {
+            var drawW = Math.Clamp(frame.Width, 1f, _scratch.PixelSize.Width);
+            var drawH = Math.Clamp(frame.Height, 1f, _scratch.PixelSize.Height);
             d.Target = _scratch; d.BeginDraw(); d.Clear(new Color4(0, 0, 0, 0));
-            DrawContent(Matrix3x2.Identity, new RectangleF(0, 0, frame.Width, frame.Height));
+            DrawContent(Matrix3x2.Identity, new RectangleF(0, 0, drawW, drawH));
             d.EndDraw().CheckError();
 
             d.Target = _back; d.BeginDraw(); d.Clear(new Color4(0, 0, 0, 0)); d.Transform = Matrix3x2.CreateTranslation(-_stage.X, -_stage.Y);
@@ -251,7 +253,7 @@ internal sealed class WindowMorph : IDisposable
                 _blur.SetInput(0, _scratch, true);
                 _blur.StandardDeviation = sigma;
                 using var output = _blur.Output;
-                d.DrawImage(output, new Vector2(frame.X, frame.Y), Raw(new RectangleF(0, 0, frame.Width, frame.Height)), InterpolationMode.Linear, CompositeMode.SourceOver);
+                d.DrawImage(output, new Vector2(frame.X, frame.Y), Raw(new RectangleF(0, 0, drawW, drawH)), InterpolationMode.Linear, CompositeMode.SourceOver);
                 d.PopLayer();
             }
             d.EndDraw().CheckError(); _chain!.Present(1, PresentFlags.None).CheckError();

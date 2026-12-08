@@ -2533,7 +2533,7 @@ internal sealed partial class RecorderWindow : Form
 			return;
 		}
 		base.WndProc(ref message);
-		if (message.Msg == 0x47 && _morphing && !_morphHeld && IsHandleCreated) _morph?.Settle(Seen(Bounds)); // WM_WINDOWPOSCHANGED
+		if (message.Msg == 0x47 && _morphing && !_morphHeld && !_dragMorphing && IsHandleCreated) _morph?.Settle(Seen(Bounds)); // WM_WINDOWPOSCHANGED
 	}
 
 
